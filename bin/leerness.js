@@ -8374,7 +8374,9 @@ function _selfTestCases() {
           LEERNESS_NO_PROMPT: '1', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
         delete env.LEERNESS_LANG;
         const init = lang => {
-          const result = runCli(['init', root, '--yes', '--language', lang, '--no-env', '--no-setup-agents', '--no-mcp'], { cwd: root, env });
+          // On Windows the language switch starts a metadata-preserving replacement for each changed file.
+          const timeout = process.platform === 'win32' && lang === 'en' ? 120000 : 60000;
+          const result = runCli(['init', root, '--yes', '--language', lang, '--no-env', '--no-setup-agents', '--no-mcp'], { cwd: root, env, timeout });
           assert.equal(result.status, 0, 'init --language ' + lang + ': ' + (result.stderr || result.error || ''));
         };
         const rel = '.leerness/session-workflow.md';

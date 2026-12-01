@@ -10,6 +10,48 @@ const { createRequire } = require('node:module');
 const { shouldRunDoctorSelftest, runDoctorSelftest } = require('../lib/doctor-selftest');
 const good = () => ({ pass: 2, total: 2, ok: true, failed: [] });
 
+test('locale selftest allows a slow Windows rewrite and still detects child errors and lost user text', () => {
+  const cp = require('node:child_process');
+  const cli = require('../bin/leerness.js');
+  const scenario = cli._selfTestCases().find(item => item.name.startsWith('언어 전환 병합 (1.36.60'));
+  const original = cp.spawnSync;
+  try {
+    for (const outcome of ['preserved', 'command failed', 'owner text lost']) {
+      const calls = [];
+      let korean;
+      cp.spawnSync = function (exe, args, options) {
+        if (exe !== process.execPath || args[0] !== require.resolve('../bin/leerness.js') || args[1] !== 'init') {
+          return original.apply(this, arguments);
+        }
+        const root = args[2], lang = args[args.indexOf('--language') + 1];
+        const rel = '.leerness/session-workflow.md', file = path.join(root, rel);
+        const template = cli.coreFiles(root, lang, [])[rel];
+        calls.push([lang, options.timeout]);
+        if (lang === 'ko') {
+          korean = template;
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, korean);
+        } else {
+          if (process.platform === 'win32' && options.timeout < 65000) {
+            return { status: null, error: new Error('simulated rewrite timed out') };
+          }
+          if (outcome === 'command failed') return { status: 1, stderr: 'rewrite refused' };
+          const ownerText = fs.readFileSync(file, 'utf8').slice(korean.length);
+          fs.writeFileSync(file, template + (outcome === 'preserved' ? ownerText : ''));
+        }
+        return { status: 0 };
+      };
+      const result = cli._runSelftestCase(scenario);
+      assert.equal(result.ok, outcome === 'preserved', result.err);
+      assert.deepEqual(calls, [['ko', 60000], ['en', process.platform === 'win32' ? 120000 : 60000]]);
+      if (outcome === 'command failed') assert.match(result.err, /rewrite refused/);
+      if (outcome === 'owner text lost') assert.match(result.err, /owner UTF-8 content retained exactly once/);
+    }
+  } finally {
+    cp.spawnSync = original;
+  }
+});
+
 function fixture(overrides = {}) {
   const calls = { isolated: 0, inline: 0, control: 0, restore: 0 };
   return {
