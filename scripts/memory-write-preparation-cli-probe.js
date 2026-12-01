@@ -23,7 +23,7 @@ let sequence=0;
 for(const s of ['decisions','lessons'])for(const kind of ['update','drop','restore','duplicate','force'])test(s+': actual '+kind+' uses preparation under canonical lock',()=>{
   const archived=row(s,'revive'),p=fixture(s,[row(s,'base')],'\nPRIVATE suffix\n',{[s+'.archive.md']:'# Archive\n\n## 제거 2026-09-01 (target: "recover")\n'+renderLosslessArchiveEntries(s,[archived])+'\n'});
   const noun=s==='decisions'?'decision':'lesson';
-  const args=kind==='drop'?[noun,'drop','base']:kind==='restore'?['memory','restore',s,'recover']:[noun,s==='decisions'?'add':'save',kind==='update'?'fresh':'base',...(kind==='force'?['--force']:[])];
+  const args=kind==='drop'?[noun,'drop','base']:kind==='restore'?['memory','restore',s,'recover', '--archive-group']:[noun,s==='decisions'?'add':'save',kind==='update'?'fresh':'base',...(kind==='force'?['--force']:[])];
   const traceFile=path.join(arena,'trace-'+sequence+++'.json'),before=snapshot(p);
   const result=cp.spawnSync(process.execPath,['--require',hook,entry,...args,'--path',p,'--json'],{
     cwd:p,env:{...env,LEERNESS_PREPARED_FIXTURE:JSON.stringify({module:preparation,trace:traceFile,limits:options()})},encoding:'utf8',timeout:45000,maxBuffer:1048576,windowsHide:true});

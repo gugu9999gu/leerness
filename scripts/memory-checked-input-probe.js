@@ -88,7 +88,7 @@ try {
     const op=f=>[
       ['add',[...f.args,'fresh']],['duplicate',[...f.args,'survivor']],['force',[...f.args,'survivor','--force']],
       ['drop',[surface==='decisions'?'decision':'lesson','drop','selected']],
-      ['restore',['memory','restore',surface,'restore-me']],['restore-force',['memory','restore',surface,'restore-me','--force']]
+      ['restore',['memory','restore',surface,'restore-me', '--archive-group']],['restore-force',['memory','restore',surface,'restore-me', '--archive-group','--force']]
     ];
     for(const legacy of [false,true]) {
       for(const mode of ['stat-error','read-error','change-during-read']) {
@@ -147,7 +147,7 @@ try {
     const concurrentSeed=f.load(); delete concurrentSeed[1].extension;
     fs.writeFileSync(f.p('json'),JSON.stringify(concurrentSeed));
     const parallelArgs=[0,1,2,3].map(i=>[...f.args,'parallel-'+i]);
-    parallelArgs.push([surface==='decisions'?'decision':'lesson','drop','selected'],['memory','restore',surface,'restore-me']);
+    parallelArgs.push([surface==='decisions'?'decision':'lesson','drop','selected'],['memory','restore',surface,'restore-me', '--archive-group']);
     const replies=await Promise.all(parallelArgs.map(args=>new Promise(resolve=>{
       const started=Date.now();cp.execFile(process.execPath,[cli,...args,'--path',f.project,'--json'],{cwd:f.project,env,encoding:'utf8',timeout:120000,maxBuffer:2*1024*1024},(error,stdout,stderr)=>{
         const result={args,error:error?String(error.code):null,signal:error?.signal||null,ms:Date.now()-started,stdout:String(stdout||'').slice(0,1200),stderr:String(stderr||'').slice(0,600)};

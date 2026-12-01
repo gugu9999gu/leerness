@@ -1,4 +1,5 @@
 'use strict';
+require('./temp-cleanup').trackTemp(module);
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -131,6 +132,130 @@ for (const [label, flag, smoke] of [
   const r = finishContext(smoke, {[flag]: true});
   assert.equal(r.context.failed, 1);
   assert.equal(r.context.process.exitCode, 1);
+});
+function tempLeakCase(failCommand, failure, occurrence = 1) {
+  const source = fs.readFileSync(path.join(__dirname, 'e2e.js'), 'utf8').replace(/\r\n/g, '\n');
+  const marker = "if (e2eShard.take('I(1.36.106/T-0090)')) {";
+  const start = source.indexOf(marker), end = source.indexOf('\nif (e2eShard.take(', start + marker.length);
+  assert(start >= 0 && end > start && source.indexOf(marker, start + marker.length) === -1);
+  const directories = new Map(), lines = [];
+  let sequence = 0, matched = 0, injected = 0;
+  const makeDirectory = directory => {
+    directories.set(directory, new Set());
+    directories.get(path.dirname(directory))?.add(path.basename(directory));
+    return directory;
+  };
+  const context = {
+    ...helper, performance, path, CLI: path.join(root, 'bin/leerness.js'), SELFTEST_SPAWN_MS: 900000,
+    total: 0, failed: 0, process: { execPath: process.execPath, env: {} },
+    os: { tmpdir: () => path.join(root, 'controlled-temp') },
+    fs: { mkdtempSync: prefix => makeDirectory(prefix + (++sequence)), mkdirSync: makeDirectory,
+      writeFileSync() {}, readdirSync: directory => [...(directories.get(directory) || [])],
+      rmSync: directory => directories.delete(directory) },
+    e2eShard: { take: key => key === 'I(1.36.106/T-0090)' },
+    console: { log: (...args) => lines.push(args.join(' ')) },
+    cp: { spawnSync: (_file, args, options) => {
+      assert.equal(options.timeout, 900000);
+      const command = args[1], tmpName = path.basename(options.env.TMPDIR);
+      const match = command === failCommand || (command === 'doctor'
+        && ((failCommand === 'fbox' && tmpName.startsWith('leerness-fbox-'))
+          || (failCommand === 'cbox' && tmpName.startsWith('leerness-cbox-'))));
+      if (match && ++matched === occurrence) { injected++; return failure; }
+      const count = [...(directories.get(options.env.TMPDIR) || [])].filter(name => /^(__leerness_|leerness-)/i.test(name)).length;
+      const data = { healthy: null, selftest: { status: 'not_run', failed: [] }, tmpLeftover: count >= 200 ? { count } : null };
+      return { status: 0, signal: null, stdout: command === 'doctor' ? JSON.stringify(data) : 'success', stderr: '' };
+    } },
+  };
+  vm.runInNewContext(source.slice(start, end), context, { timeout: 3000 });
+  assert.equal(context.total, 1);
+  assert.equal(injected, failCommand ? 1 : 0);
+  return { failed: context.failed, lines };
+}
+check('temp-leak E2E retains its healthy control and all leak assertions', () => {
+  assert.equal(tempLeakCase(null).failed, 0);
+});
+for (const [label, command, failure, occurrence] of [
+  ['selftest rejection', 'selftest', exited, 1],
+  ['repeated selftest rejection', 'selftest', exited, 2],
+  ['selftest timeout', 'selftest', timeout, 1],
+  ['selftest spawn error', 'selftest', missing, 1],
+  ['selftest error with zero status', 'selftest', { status: 0, error: { code: 'ETIMEDOUT' } }, 1],
+  ['initialization rejection', 'init', exited, 1],
+  ['handoff rejection', 'handoff', exited, 1],
+  ['audit rejection', 'audit', exited, 1],
+  ['file-count doctor rejects despite valid JSON', 'fbox', { status: 7, stdout: '{"tmpLeftover":null}' }, 1],
+  ['case-count doctor rejects despite valid JSON', 'cbox', { status: 7, stdout: '{"tmpLeftover":{"count":210}}' }, 1],
+]) check('temp-leak E2E rejects ' + label, () => {
+  const result = tempLeakCase(command, failure, occurrence);
+  assert.equal(result.failed, 1);
+  assert(result.lines.some(line => line.startsWith('✗')));
+});
+function gitBoundaryCase(fault) {
+  const source = fs.readFileSync(path.join(__dirname, 'e2e.js'), 'utf8').replace(/\r\n/g, '\n');
+  const marker = "if (e2eShard.take('AD(1.36.140)')) {";
+  const start = source.indexOf(marker), end = source.indexOf('\nif (e2eShard.take(', start + marker.length);
+  assert(start >= 0 && end > start && source.indexOf(marker, start + marker.length) === -1);
+  const repositories = new Map(), lines = [];
+  let injected = 0;
+  const success = stdout => ({ status: 0, signal: null, stdout: stdout || '', stderr: '' });
+  function git(args, options) {
+    assert.equal(options.timeout, 60000);
+    const name = path.basename(options.cwd);
+    if (fault?.kind === 'branch' && name === 'victim' && args[0] === 'branch' && args[1] === 'release/1.0.0') {
+      injected++; return fault.result;
+    }
+    if (fault?.kind === 'list' && name === 'victim' && args[1] === '--list') { injected++; return fault.result; }
+    if (args[0] === 'init') repositories.set(options.cwd, new Set());
+    if (args[0] === 'branch') {
+      const branches = repositories.get(options.cwd);
+      if (args[1] === '--list') return success([...branches].join('\n'));
+      branches.add(args[1]);
+    }
+    return success();
+  }
+  const context = {
+    ...helper, performance, path, __dirname, CLI: path.join(root, 'bin/leerness.js'),
+    total: 0, failed: 0, process: { execPath: process.execPath, platform: process.platform, env: {} },
+    os: { tmpdir: () => path.join(root, 'controlled-temp') },
+    fs: { mkdtempSync: prefix => prefix + 'fixture', mkdirSync() {}, writeFileSync() {}, rmSync() {},
+      readdirSync: directory => path.basename(directory) === 'bin' ? ['leerness.js'] : ['git.js', 'other.js'],
+      readFileSync: file => path.basename(file) === 'git.js' ? "spawnPortableSync('git', args)" : '',
+      realpathSync: Object.assign(value => value, { native: value => value }) },
+    e2eShard: { take: key => key === 'AD(1.36.140)' }, gitSpawn: git,
+    console: { log: (...args) => lines.push(args.join(' ')) },
+    require: file => { assert.equal(path.basename(file), 'git.js'); return {
+      gitSpawn: (_args, options) => success(path.join(options.cwd, '.git')),
+    }; },
+    cp: { spawnSync: (_file, args, options) => {
+      assert.equal(options.timeout, 300000);
+      const command = args[1];
+      if (fault?.kind === command && path.basename(options.cwd) === 'work') { injected++; return fault.result; }
+      if (command === 'drift') {
+        const branches = repositories.get(options.cwd);
+        if (branches.size >= 50) for (const branch of [...branches].slice(0, branches.size - 10)) branches.delete(branch);
+      }
+      return success();
+    } },
+  };
+  vm.runInNewContext(source.slice(start, end), context, { timeout: 3000 });
+  assert.equal(context.total, 1);
+  assert(fault ? injected > 0 : injected === 0);
+  return { failed: context.failed, lines };
+}
+check('Git boundary E2E retains protected victims and the own-repository cleanup control', () => {
+  assert.equal(gitBoundaryCase(null).failed, 0);
+});
+for (const [label, kind, result] of [
+  ['branch rejection', 'branch', exited], ['branch timeout', 'branch', timeout],
+  ['branch spawn error', 'branch', missing],
+  ['branch error with zero status', 'branch', { status: 0, error: { code: 'ETIMEDOUT' } }],
+  ['successful but missing branch', 'branch', { status: 0, signal: null, stdout: '', stderr: '' }],
+  ['branch list rejection', 'list', exited], ['initialization rejection', 'init', exited],
+  ['drift rejection', 'drift', exited],
+]) check('Git boundary E2E rejects ' + label, () => {
+  const resultCase = gitBoundaryCase({ kind, result });
+  assert.equal(resultCase.failed, 1);
+  assert(resultCase.lines.some(line => line.startsWith('✗')));
 });
 console.log(`Smoke observation controls: ${passed}/${passed + failed} passed`);
 process.exitCode = failed ? 1 : 0;

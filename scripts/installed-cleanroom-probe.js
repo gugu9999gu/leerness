@@ -13,7 +13,7 @@ const path = require('path');
 const { childDiagnostics } = require('./e2e-child-diagnostics');
 
 const sourceRoot = path.resolve(__dirname, '..');
-const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-installed-cleanroom-'));
+const tempRoot = require.main === module ? fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-installed-cleanroom-')) : os.tmpdir();
 const packDir = path.join(tempRoot, 'packs');
 const consumer = path.join(tempRoot, 'consumer');
 const project = path.join(tempRoot, 'project');
@@ -21,7 +21,6 @@ const legacy = path.join(tempRoot, 'legacy-project');
 const expectedVersion = require(path.join(sourceRoot, 'package.json')).version;
 let failed = 0;
 let total = 0;
-let preserveTempRoot = false;
 
 function check(label, condition, detail = '') {
   total += 1;
@@ -96,14 +95,16 @@ function isolatedHandoffEnv(sessionId) {
   };
 }
 
-function spawnHandoff(cli, sessionId) {
+function spawnHandoff(cli, sessionId, {
+  root = project, env = isolatedHandoffEnv, execFile = cp.execFile, startTimer = setTimeout,
+} = {}) {
   return new Promise((resolve) => {
     const timeoutMs = 180000;
     const started = Date.now();
     let timedOut = false;
     let settled = false;
      
-    const timer = setTimeout(() => { timedOut = true; }, timeoutMs);
+    const timer = startTimer(() => { timedOut = true; }, timeoutMs);
     const finish = (error, stdout = '', stderr = '') => {
       if (settled) return;
       settled = true;
@@ -115,9 +116,9 @@ function spawnHandoff(cli, sessionId) {
     try {
        
        
-      const child = cp.execFile(process.execPath,
-        [cli, 'handoff', project, '--record', '--quiet', '--no-drift-check'], {
-          cwd: project, env: isolatedHandoffEnv(sessionId), shell: false,
+      const child = execFile(process.execPath,
+        [cli, 'handoff', root, '--record', '--quiet', '--no-drift-check'], {
+          cwd: root, env: env(sessionId), shell: false,
           timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024,
           encoding: 'utf8', windowsHide: true,
         }, finish);
@@ -126,7 +127,29 @@ function spawnHandoff(cli, sessionId) {
   });
 }
 
-async function main() {
+async function checkHandoffSessions(project, cli, spawn = spawnHandoff) {
+  const sessionIds = ['cleanroom-codex-01', 'cleanroom-claude-01', 'cleanroom-cursor-01', 'cleanroom-agent-04'];
+
+  const handoffs = await Promise.all(sessionIds.map((id) => spawn(cli, id, { root: project })));
+  const sessionsDir = path.join(project, '.leerness', 'cache', 'sessions');
+  const observedSessions = Object.fromEntries(sessionIds.map((id) => {
+    const file = path.join(sessionsDir, `${id}.json`);
+    if (!fs.existsSync(file)) return [id, null];
+    try { return [id, JSON.parse(fs.readFileSync(file, 'utf8'))]; }
+    catch (error) { return [id, { readError: String(error && error.message || error) }]; }
+  }));
+  const isolated = sessionIds.every((id) => {
+    const record = observedSessions[id];
+    return record && record.sessionKey === id && record.handoffCount === 1
+      && Array.isArray(record.handoffHistory) && record.handoffHistory.length === 1;
+  });
+  return {
+    handoffs, observedSessions,
+    ok: handoffs.every(item => item.status === 0 && !item.error && !item.signal && !item.timedOut) && isolated,
+  };
+}
+
+async function prepareInstalled() {
   fs.mkdirSync(packDir, { recursive: true });
   fs.mkdirSync(consumer, { recursive: true });
   write(path.join(consumer, 'package.json'), JSON.stringify({
@@ -149,6 +172,11 @@ async function main() {
   check('packed artifact installs into a separate consumer', installed.status === 0,
     `exit=${installed.status} ${installed.stderr || installed.stdout}`);
   if (installed.status !== 0) return;
+  check('npm installation creates no .env or publishing-token template',
+    !fs.existsSync(path.join(consumer, '.env'))
+      && !fs.existsSync(path.join(consumer, 'node_modules', 'leerness', '.env'))
+      && !fs.existsSync(path.join(consumer, 'node_modules', 'leerness', '.env.example')),
+    'npm installation must not create .env or distribute npm publishing credentials.');
 
   const installedRoot = path.join(consumer, 'node_modules', 'leerness');
   const cli = path.join(installedRoot, 'bin', 'leerness.js');
@@ -157,6 +185,27 @@ async function main() {
   check('installed package and CLI match the release version',
     installedPackage.version === expectedVersion && fs.existsSync(cli),
     `expected=${expectedVersion} actual=${installedPackage.version}`);
+
+  const host = runNode('-e', [`
+    const assert = require('node:assert/strict');
+    const writer = process.stdout.write, listeners = process.listeners('exit');
+    const warnings = process.listeners('warning'), options = process.env.NODE_OPTIONS;
+    for (const name of ['leerness', 'leerness/lib/review-control', 'leerness/lib/github-login']) {
+      assert.ok(require(name));
+      assert.equal(process.stdout.write, writer);
+      assert.deepEqual(process.listeners('exit'), listeners);
+      assert.deepEqual(process.listeners('warning'), warnings);
+      assert.equal(process.env.NODE_OPTIONS, options);
+    }
+    process.exitCode = 23;
+  `, '--', '--json']);
+  check('installed imports preserve host stdout, exit listeners and exit status',
+    host.status === 23 && host.stdout === '' && host.stderr === '', `exit=${host.status} ${host.stderr || host.stdout}`);
+  const invalid = runNode(cli, ['agent-mode', '__unknown_mode__', '--json']);
+  const failure = parseJson(invalid.stdout);
+  check('installed CLI reports one JSON error with a failing exit code',
+    invalid.status === 1 && failure?.ok === false && failure.code === 'error' && failure.error.includes('__unknown_mode__'),
+    `exit=${invalid.status} ${invalid.stdout} ${invalid.stderr}`);
 
   const version = runNode(cli, ['--version']);
   check('installed CLI reports the release version',
@@ -167,8 +216,13 @@ async function main() {
    
   const selftest = runNode(cli, ['selftest', '--json'], { timeout: 900000 });
   const selftestJson = parseJson(selftest.stdout);
+  const failedRows = Array.isArray(selftestJson?.results) ? selftestJson.results.filter(row => row?.ok === false) : [];
+  const failedNames = failedRows.map(row => row.name).join(', ').slice(0, 600);
+  const causes = failedRows.filter(row => typeof row.err === 'string' && row.err).slice(0, 3)
+    .map(row => ({ name: String(row.name).slice(0, 160), error: row.err.slice(0, 1400) }));
+  const detail = failedNames || (selftest.stderr || selftest.stdout).slice(-600);
   check('installed selftest passes', selftest.status === 0 && selftestJson && selftestJson.ok === true,
-    `exit=${selftest.status} ${(selftest.stderr || selftest.stdout).slice(-600)}`);
+    `exit=${selftest.status} ${detail}${causes.length ? ' ' + JSON.stringify(causes) : ''}`);
 
   fs.mkdirSync(project, { recursive: true });
   const init = runNode(cli, [
@@ -179,6 +233,51 @@ async function main() {
       && fs.existsSync(path.join(project, '.leerness', 'HARNESS_VERSION'))
       && !fs.existsSync(path.join(project, '.harness')),
     `exit=${init.status} ${(init.stderr || init.stdout).slice(-600)}`);
+  const examplePath = path.join(project, '.env.example');
+  check('fresh init creates neither .env nor npm publishing-token variables',
+    !fs.existsSync(path.join(project, '.env'))
+      && (!fs.existsSync(examplePath) || !/^\s*(?:LEERNESS_NPM_TOKEN|NPM_TOKEN)\s*=/m.test(fs.readFileSync(examplePath, 'utf8'))),
+    'Project init must not create .env or npm publishing credentials.');
+
+  const homeEnv = Object.fromEntries(['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']
+    .map((key) => [key, path.join(tempRoot, 'home', key.toLowerCase())]));
+  for (const dir of Object.values(homeEnv)) fs.mkdirSync(dir, { recursive: true });
+  const fullInstall = ['--yes', '--language', 'en', '--no-stale-check', '--no-setup-agents', '--no-mcp',
+    '--no-auto-update', '--no-official-skills', '--no-banner'];
+  const tokenLine = /^\s*(?:LEERNESS_NPM_TOKEN|NPM_TOKEN|LEERNESS_GITHUB_TOKEN)\s*=/m;
+  const filesUnder = (dir) => fs.readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => e.isDirectory() ? filesUnder(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+  const freshDefault = path.join(tempRoot, 'fresh-default-project');
+  fs.mkdirSync(freshDefault, { recursive: true });
+  const freshDefaultInit = runNode(cli, ['init', freshDefault, ...fullInstall], { cwd: freshDefault, env: homeEnv });
+  const tokenFiles = freshDefaultInit.status === 0
+    ? filesUnder(freshDefault).filter((file) => tokenLine.test(fs.readFileSync(file, 'utf8'))) : [];
+  check('default init creates no .env, .env.example or publishing-token variables',
+    freshDefaultInit.status === 0 && !fs.existsSync(path.join(freshDefault, '.env'))
+      && !fs.existsSync(path.join(freshDefault, '.env.example')) && tokenFiles.length === 0,
+    `exit=${freshDefaultInit.status} tokenFiles=${tokenFiles.map((f) => path.relative(freshDefault, f)).join(',')} ${(freshDefaultInit.stderr || freshDefaultInit.stdout).slice(-600)}`);
+
+  const existingEnvProject = path.join(tempRoot, 'existing-env-project');
+  fs.mkdirSync(existingEnvProject, { recursive: true });
+  const ownerSecret = 'owner-fixture-secret-7f3a';
+  const ownerFiles = {
+    '.env': Buffer.from(`LEERNESS_NPM_TOKEN=${ownerSecret}\r\nAPP_CONFIG=keep-me\r\n`, 'utf8'),
+    '.env.example': Buffer.from('OWNER_EXAMPLE=\n# owner text\n', 'utf8'),
+  };
+  for (const [name, bytes] of Object.entries(ownerFiles)) fs.writeFileSync(path.join(existingEnvProject, name), bytes);
+  const envRuns = [
+    ['init', existingEnvProject, '--minimal', ...fullInstall],
+    ['init', existingEnvProject, ...fullInstall],
+    ['migrate', existingEnvProject, ...fullInstall],
+    ['update', existingEnvProject, '--yes', '--force'],
+  ].map((args) => ({ args, result: runNode(cli, args, { cwd: existingEnvProject, env: homeEnv, timeout: 300000 }) }));
+  const envFailures = envRuns.filter(({ result }) => result.status !== 0);
+  const envLeaks = envRuns.filter(({ result }) => `${result.stdout}${result.stderr}`.includes(ownerSecret));
+  const envChanged = Object.entries(ownerFiles)
+    .filter(([name, bytes]) => !fs.readFileSync(path.join(existingEnvProject, name)).equals(bytes)).map(([name]) => name);
+  check('init, migrate and update keep owner .env/.env.example byte-identical without printing values',
+    envFailures.length === 0 && envChanged.length === 0 && envLeaks.length === 0,
+    `failed=${envFailures.map(({ args, result }) => `${args[0]}:${result.status} ${(result.stderr || result.stdout).slice(-300)}`).join(' | ')} changed=${envChanged.join(',')} leaked=${envLeaks.map(({ args }) => args[0]).join(',')}`);
 
   const workspace = runNode(cli, ['workspace-dir', 'get', '--path', project, '--json'], { cwd: project });
   const workspaceJson = parseJson(workspace.stdout);
@@ -186,34 +285,10 @@ async function main() {
     workspace.status === 0 && workspaceJson && workspaceJson.current === '.leerness',
     workspace.stdout || workspace.stderr);
 
-  const sessionIds = ['cleanroom-codex-01', 'cleanroom-claude-01', 'cleanroom-cursor-01', 'cleanroom-agent-04'];
-   
-  preserveTempRoot = true;
-  const handoffs = await Promise.all(sessionIds.map((id) => spawnHandoff(cli, id)));
-  const sessionsDir = path.join(project, '.leerness', 'cache', 'sessions');
-  const observedSessions = Object.fromEntries(sessionIds.map((id) => {
-    const file = path.join(sessionsDir, `${id}.json`);
-    if (!fs.existsSync(file)) return [id, null];
-    try { return [id, JSON.parse(fs.readFileSync(file, 'utf8'))]; }
-    catch (error) { return [id, { readError: String(error && error.message || error) }]; }
-  }));
-  const isolated = sessionIds.every((id) => {
-    const record = observedSessions[id];
-    return record && record.sessionKey === id && record.handoffCount === 1
-      && Array.isArray(record.handoffHistory) && record.handoffHistory.length === 1;
-  });
-  const handoffsPassed = check('parallel installed handoffs keep four independent session records',
-    handoffs.every((item) => item.status === 0 && !item.error && !item.signal && !item.timedOut) && isolated,
-    JSON.stringify({
-      inheritedSuppressionEnv: Object.fromEntries(Object.entries(process.env)
-        .filter(([key]) => PRESENCE_CONTROL_ENV.has(key.toLowerCase()))),
-      handoffs: handoffs.map((item) => ({ sessionId: item.sessionId, timedOut: item.timedOut,
-        ...childDiagnostics(item, item.elapsedMs, item.timeoutMs) })),
-      observedSessions,
-    }));
-  if (!handoffsPassed) return;
-  preserveTempRoot = false;
+  return { cli, installedRoot, commandSurface };
+}
 
+async function verifyInstalled({ cli, installedRoot, commandSurface }) {
   write(path.join(legacy, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
   write(path.join(legacy, '.harness', 'progress-tracker.md'), '# legacy authoritative state\n');
   write(path.join(legacy, '.harness', 'runs', 'codex.jsonl'), '{"agent":"codex"}\n');
@@ -261,19 +336,47 @@ async function main() {
   }
 }
 
-(async () => {
+function disposeWorkspace(tempRoot, preserveTempRoot) {
+  const resolved = path.resolve(tempRoot);
+  const temp = path.resolve(os.tmpdir());
+  if (path.dirname(resolved) !== temp || !resolved.startsWith(temp + path.sep)) {
+    throw new Error(`unsafe cleanup target: ${resolved}`);
+  }
+  if (preserveTempRoot) process.stderr.write(`Retained installed handoff evidence: ${resolved}\n`);
+  else fs.rmSync(resolved, { recursive: true, force: true });
+}
+
+async function runCleanroom({
+  workspace, projectDir, prepare, finish, collectHandoffs = checkHandoffSessions, report = check,
+}) {
+  let preserveTempRoot = false;
   try {
-    await main();
+    const installed = await prepare();
+    if (!installed) return;
+    preserveTempRoot = true;
+    const { ok, handoffs, observedSessions } = await collectHandoffs(projectDir, installed.cli);
+    const handoffsPassed = report('parallel installed handoffs keep four independent session records',
+      ok,
+      JSON.stringify({
+        inheritedSuppressionEnv: Object.fromEntries(Object.entries(process.env)
+          .filter(([key]) => PRESENCE_CONTROL_ENV.has(key.toLowerCase()))),
+        handoffs: handoffs.map((item) => ({ sessionId: item.sessionId, timedOut: item.timedOut,
+          ...childDiagnostics(item, item.elapsedMs, item.timeoutMs) })),
+        observedSessions,
+      }));
+    if (!handoffsPassed) return;
+    preserveTempRoot = false;
+    await finish(installed);
+  } finally { disposeWorkspace(workspace, preserveTempRoot); }
+}
+
+module.exports = { spawnHandoff, checkHandoffSessions, disposeWorkspace, runCleanroom };
+
+if (require.main === module) (async () => {
+  try {
+    await runCleanroom({ workspace: tempRoot, projectDir: project, prepare: prepareInstalled, finish: verifyInstalled });
   } catch (error) {
     check('installed cleanroom probe does not throw', false, error && error.stack ? error.stack : String(error));
-  } finally {
-    const resolved = path.resolve(tempRoot);
-    const temp = path.resolve(os.tmpdir());
-    if (path.dirname(resolved) !== temp || !resolved.startsWith(temp + path.sep)) {
-      throw new Error(`unsafe cleanup target: ${resolved}`);
-    }
-    if (preserveTempRoot) process.stderr.write(`Retained installed handoff evidence: ${resolved}\n`);
-    else fs.rmSync(resolved, { recursive: true, force: true });
   }
   if (failed) {
     process.stderr.write(`INSTALLED_CLEANROOM_FAILED ${failed}/${total}\n`);

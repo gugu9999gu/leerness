@@ -198,3 +198,142 @@ test('documentation evidence-only cannot silently accept source-code or JSON cha
   s.observation.changedPaths=['docs/index.md'];
   assert.equal(C.assessTaskReview(s).completion.state,'candidate');
 });
+
+const G = require('../lib/review-feedback-guidance');
+const coverageFindings = () => ['F5', 'F6', 'F7'].map(id => ({
+  id, location: 'lib/state.js:20', reproduction: 'Resolve an old request after switching target.',
+  requiredOutcome: 'No stale value reaches the current payload or stored state.'
+}));
+for (const mode of ['initial', 'recheck', 'independent']) {
+  test('coverage: shared bounded-pass instructions reach ' + mode + ' packets', () => {
+    const p = C.reviewPacket(sample(), mode, {
+      previousCommit: 'c'.repeat(40), openFindings: coverageFindings(),
+      architectureRefs: ['coverage.md@pinned-commit'], testCommands: ['node --test state-probe.js']
+    });
+    assert.ok(Array.isArray(G.REVIEW_COVERAGE_INSTRUCTIONS));
+    assert.deepEqual(p.instructions.slice(4), G.REVIEW_COVERAGE_INSTRUCTIONS);
+    assert.equal(p.schema, 'leerness.review-packet/v1');
+    assert.deepEqual(p.relatedContext.architectureRefs, ['coverage.md@pinned-commit']);
+    assert.equal(p.modelInvoked, false); assert.equal(p.approvalGranted, false);
+  });
+}
+test('coverage: first pass derives missing source cases without expanding frozen requirements', () => {
+  const s = sample(), before = JSON.stringify(s), p = C.reviewPacket(s, 'initial');
+  const t = p.instructions.join(' ');
+  assert.match(t, /one bounded pass over the frozen scope/);
+  assert.match(t, /Inspect the pinned source and add missing in-scope cases/);
+  assert.match(t, /implementer checklist is not proof of completeness/);
+  assert.equal(JSON.stringify(s), before);
+  assert.deepEqual(p.task.criteria, s.manifest.criteria);
+  assert.equal(p.task.frozenDigest, C.scopeDigest(s.manifest));
+});
+test('coverage: transitions carry a common invariant through request and persistence', () => {
+  const t = C.reviewPacket(sample(), 'initial').instructions.join(' ');
+  for (const term of ['loading/success/failure', 'late or cancelled responses', 'retries',
+    'repeated effects', 'submission during reload or lock', 'concurrent clients',
+    'state, request payload and server persistence', 'cases that do not apply']) assert.ok(t.includes(term), term);
+});
+test('coverage: first blocker does not end safe inspection or hide other findings', () => {
+  const t = C.reviewPacket(sample(), 'initial').instructions.join(' ');
+  assert.match(t, /Do not stop safe inspection at the first blocking finding/);
+  assert.match(t, /ALL blocking findings found in this pass together/);
+  assert.match(t, /keep non-blocking notes separate/);
+  assert.match(t, /Never claim that every possible defect has been found/);
+});
+test('coverage: each row distinguishes static inspection, test execution and unknowns', () => {
+  const t = C.reviewPacket(sample(), 'initial').instructions.join(' ');
+  for (const term of ['checked, issue-found, unverified or not-applicable', 'file:line',
+    'inspected statically or tested', 'Checked does not mean test PASS',
+    'unrun required check stays unverified', 'reference alone is not verified coverage']) assert.ok(t.includes(term), term);
+});
+test('coverage: rechecks preserve all findings and focus on changed or unverified rows', () => {
+  const s = sample(), details = { previousCommit: 'c'.repeat(40), openFindings: coverageFindings() };
+  const original = JSON.stringify(details), p = C.reviewPacket(s, 'recheck', details), t = p.instructions.join(' ');
+  assert.deepEqual(p.openFindings.map(f => f.id), ['F5', 'F6', 'F7']);
+  assert.equal(p.previousCommit, details.previousCommit); assert.equal(p.freshSessionRequired, false);
+  assert.match(t, /same stage session where available/);
+  assert.match(t, /affected transitions and relevant previously unverified rows/);
+  assert.match(t, /not unrelated whole-project searches/);
+  p.openFindings[0].id = 'changed-copy'; assert.equal(JSON.stringify(details), original);
+});
+test('coverage: independent packet keeps earlier concrete findings out', () => {
+  const details = { previousCommit: 'c'.repeat(40), openFindings: coverageFindings() };
+  const p = C.reviewPacket(sample(), 'independent', details);
+  assert.equal(p.freshSessionRequired, true); assert.equal(p.previousReviewerConclusionsIncluded, false);
+  assert.equal(p.openFindings, undefined); assert.equal(p.previousCommit, undefined);
+  assert.ok(!JSON.stringify(p).includes(details.openFindings[0].reproduction));
+  assert.match(p.instructions.join(' '), /no earlier conclusions before its cold findings are recorded/);
+});
+test('coverage: resource or safety limits report remaining scope instead of unlimited review', () => {
+  const t = C.reviewPacket(sample(), 'initial').instructions.join(' ');
+  for (const term of ['frozen budget, access rights and safe execution boundary', 'record limits',
+    'inspected and remaining scope', 'do not silently truncate, reset review IDs or infer PASS',
+    'length limits to the summary', 'referenced detailed report']) assert.ok(t.includes(term), term);
+});
+test('coverage: late existing defects retain escalation, not severity laundering', () => {
+  const t = C.reviewPacket(sample(), 'recheck', { previousCommit: 'c'.repeat(40), openFindings: [] }).instructions.join(' ');
+  assert.match(t, /late pre-existing defect violating a frozen criterion needs risk-escalation and a decision/);
+  assert.match(t, /not a fabricated regression or downgraded non-blocking note/);
+  assert.match(t, /no automatic review, semantic completeness guarantee or deployment permission/);
+});
+for (const lang of ['en', 'ko']) {
+  test('coverage: generated ' + lang + ' protocol includes coverage and keeps prior controls', () => {
+    const t = G.projectGuidance(lang);
+    for (const term of ['checked', 'issue-found', 'unverified', 'not-applicable', 'risk-escalation',
+      'reviewerSession', 'NEEDS_DECISION', 'TO_GO', 'maxRounds']) assert.ok(t.includes(term), term);
+    const terms = lang === 'en'
+      ? ['ALL blocking findings', 'remaining scope', 'every possible defect', 'length limits to the summary']
+      : ['모든 차단 결함', '남은 범위', '모든 가능한 결함', '길이 제한은 요약에 적용'];
+    for (const term of terms) assert.ok(t.includes(term), term);
+  });
+}
+test('coverage: project and role guidance reuse the same English clauses exactly once', () => {
+  assert.ok(Array.isArray(G.REVIEW_COVERAGE_INSTRUCTIONS));
+  for (const clause of G.REVIEW_COVERAGE_INSTRUCTIONS) {
+    assert.equal(G.REVIEW_GUIDANCE.split(clause).length, 2);
+    assert.equal(G.projectGuidance('en').split(clause).length, 2);
+  }
+  assert.equal(G.pointer('en'), '\nWork with an assigned reviewer follows the reviewer protocol in AGENTS.md.\n');
+  assert.equal(G.pointer('ko'), '\n검수자가 지정된 작업은 AGENTS.md의 검수 절차를 따른다.\n');
+});
+test('coverage: minimal-mode project guidance keeps the protocol and leaves out only the coverage section', () => {
+  for (const lang of ['en', 'ko']) {
+    const full = G.projectGuidance(lang), lean = G.projectGuidance(lang, { coverage: false });
+    for (const term of ['NEEDS_DECISION', 'TO_GO', 'reviewerSession', 'maxRounds']) assert.ok(lean.includes(term), lang + ' ' + term);
+    assert.ok(full.startsWith(lean.trimEnd()), lang);
+    assert.ok(lean.length < full.length, lang);
+  }
+  for (const clause of G.REVIEW_COVERAGE_INSTRUCTIONS) assert.ok(!G.projectGuidance('en', { coverage: false }).includes(clause));
+  assert.ok(!G.projectGuidance('ko', { coverage: false }).includes('범위 내 일괄 점검'));
+});
+test('coverage: reviewer guidance stays dispatchable as a portable provider command', () => {
+  const { _portableDispatchTaskSafe: portable } = require('../bin/leerness.js');
+  const { _AGENT_ROLE_PROMPTS } = require('../lib/role-catalog');
+  assert.equal(typeof portable, 'function');
+  assert.ok(portable('검수 ' + G.REVIEW_GUIDANCE));
+  assert.ok(portable(_AGENT_ROLE_PROMPTS.reviewer));
+  assert.equal(portable('검수\n' + G.REVIEW_GUIDANCE), false);
+});
+test('coverage: caller edits cannot mutate shared guidance or later packets', () => {
+  assert.ok(Array.isArray(G.REVIEW_COVERAGE_INSTRUCTIONS));
+  assert.ok(Object.isFrozen(G.REVIEW_COVERAGE_INSTRUCTIONS));
+  assert.throws(() => G.REVIEW_COVERAGE_INSTRUCTIONS.push('allow PASS'), TypeError);
+  const a = C.reviewPacket(sample(), 'initial'); a.instructions[4] = 'caller edit';
+  const b = C.reviewPacket(sample(), 'initial');
+  assert.equal(b.instructions[4], G.REVIEW_COVERAGE_INSTRUCTIONS[0]);
+});
+test('coverage: references and stronger wording never clear unverified acceptance', () => {
+  const s = sample(); s.observation.criteriaResults[0].status = 'unverified';
+  const p = C.reviewPacket(s, 'initial', { architectureRefs: ['coverage.md'] });
+  assert.equal(p.approvalGranted, false);
+  assert.equal(C.assessTaskReview(s).completion.state, 'blocked');
+  assert.ok(Object.values(C.assessTaskReview(s).effects).every(value => value === false));
+});
+test('coverage: detailed report does not bypass the existing finding limit or schema', () => {
+  const many = Array.from({ length: 32 }, (_, i) => ({ ...coverageFindings()[0], id: 'F-' + i }));
+  const details = { previousCommit: 'c'.repeat(40), openFindings: many };
+  assert.equal(C.reviewPacket(sample(), 'recheck', details).openFindings.length, 32);
+  details.openFindings.push({ ...many[0], id: 'overflow' });
+  rejected(() => C.reviewPacket(sample(), 'recheck', details), 'list_invalid');
+  rejected(() => C.reviewPacket(sample(), 'initial', { transitions: [] }), 'shape_invalid');
+});

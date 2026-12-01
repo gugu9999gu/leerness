@@ -163,7 +163,7 @@ try {
     "const conflictMarker = process.env.LEERNESS_NPM_PROBE_CONFLICT_MARKER;",
     "if (args[0] === '--version') process.stdout.write('99.0.0\\n');",
     "else if (args[0] === 'view' && args.includes('dist-tags')) process.stdout.write(JSON.stringify({ latest: '9.9.9', next: '10.0.0-next.1' }) + '\\n');",
-    "else if (args[0] === 'view') process.stdout.write((conflictMarker && fs.existsSync(conflictMarker) ? '9.9.10' : '9.9.9') + '\\n');",
+    "else if (args[0] === 'view') process.stdout.write((process.env.LEERNESS_NPM_PROBE_VERSION || (conflictMarker && fs.existsSync(conflictMarker) ? '9.9.10' : '9.9.9')) + '\\n');",
     "else if (args[0] === 'pack') { const filename = 'release-runtime-probe-9.9.9.tgz'; const content = process.env.LEERNESS_NPM_PROBE_PACK_CONTENT || 'packed-artifact'; fs.writeFileSync(path.join(process.cwd(), filename), content); if (process.env.LEERNESS_NPM_PROBE_POSTPACK_DELETE) { try { fs.rmSync(process.env.LEERNESS_NPM_PROBE_POSTPACK_DELETE, { force: true }); } catch {} } process.stdout.write(args.includes('--json') ? JSON.stringify([{ filename }]) + '\\n' : filename + '\\n'); }",
     "else if (args[0] === 'publish') process.stdout.write('+ release-runtime-probe@9.9.9\\n');",
     "if (args[0] === 'publish' && process.env.LEERNESS_NPM_PROBE_REQUIRE_PACK_CONTENT) { const artifact = args[1]; let content = ''; try { content = fs.readFileSync(artifact, 'utf8'); } catch {} if (content !== process.env.LEERNESS_NPM_PROBE_REQUIRE_PACK_CONTENT) { process.stderr.write('PUBLISHED_ARTIFACT_MISMATCH\\n'); process.exit(11); } }",
@@ -403,13 +403,28 @@ try {
     failures.push(`project .env 프로세스 제어 trust boundary 실패: ${JSON.stringify({ init: dotenvInit.status, agents: dotenvAgents.status, handoff: dotenvHandoff.status, loaderChild: dotenvLoaderChild.status, loader: dotenvLoader, preloadMarker: fs.existsSync(dotenvPreloadMarker), npmMarker: fs.existsSync(dotenvNpmMarker), agentsErr: String(dotenvAgents.stderr || '').slice(0, 300), handoffErr: String(dotenvHandoff.stderr || '').slice(0, 300), childErr: String(dotenvLoaderChild.stderr || '').slice(0, 300) })}`);
   }
 
+  const configTrustRoot = path.join(sandbox, 'config-trust');
+  fs.mkdirSync(path.join(configTrustRoot, '.leerness'), { recursive: true });
+  fs.writeFileSync(path.join(configTrustRoot, '.leerness', 'leerness-config.json'), JSON.stringify({
+    NODE_OPTIONS: `--require=${dotenvPreload.replace(/\\/g, '/')}`, LEERNESS_TEAM_DEPLOY: '1', LEERNESS_AUTO_APPLY_DELIVERED: '1',
+    testCommand: 'npm test', LEERNESS_ENABLE_AGY: '1',
+  }));
+  const configLoaderChild = cp.spawnSync(process.execPath, ['-e', [
+    `const cli = require(${JSON.stringify(cliPath)});`,
+    `cli._loadEnvFile(${JSON.stringify(configTrustRoot)});`,
+    "process.stdout.write(JSON.stringify(['NODE_OPTIONS','LEERNESS_TEAM_DEPLOY','LEERNESS_AUTO_APPLY_DELIVERED','testCommand','LEERNESS_ENABLE_AGY'].map(k => process.env[k] || null)));",
+  ].join('\n')], { cwd: configTrustRoot, env: Object.fromEntries(Object.entries(cleanDotenvEnv).filter(([k]) => !['LEERNESS_TEAM_DEPLOY', 'LEERNESS_AUTO_APPLY_DELIVERED', 'TESTCOMMAND', 'LEERNESS_ENABLE_AGY'].includes(k.toUpperCase()))), encoding: 'utf8', timeout: 60000 });
+  if (configLoaderChild.status !== 0 || String(configLoaderChild.stdout).trim() !== JSON.stringify([null, null, null, null, '1'])) {
+    failures.push(`leerness-config.json 은 문서에 있는 비시크릿 LEERNESS_* 키만 환경변수로 올려야 함: ${JSON.stringify({ status: configLoaderChild.status, out: String(configLoaderChild.stdout || '').slice(0, 300), err: String(configLoaderChild.stderr || '').slice(0, 300) })}`);
+  }
+
   const { _benchLaunchSpec } = require(agentsModulePath);
   const { EXTERNAL_AGENTS } = require(agentRegistryPath);
   const benchTask = 'bench task %NO_EXPAND% & pipe|';
   const expectedBenchSpecs = {
     claude: { file: 'claude', args: ['--print', benchTask] },
-    codex: { file: 'codex', args: ['exec', '--skip-git-repo-check', benchTask] },
-    agy: { file: 'agy', args: ['-p', benchTask] },
+    codex: { file: 'codex', args: ['exec', '--skip-git-repo-check', '--', benchTask] },
+    agy: { file: 'agy', args: ['--input-format', 'stream-json', '--output-format', 'stream-json'] },
     grok: { file: 'grok', args: [benchTask] },
     opencode: { file: 'opencode', args: ['run', benchTask] },
     qwen: { file: 'qwen', args: ['-p', benchTask] },
@@ -424,7 +439,8 @@ try {
       continue;
     }
     const expected = expectedBenchSpecs[agent.id];
-    if (!expected || spec.file !== expected.file || spec.stdin !== 'ignore'
+    if (!expected || spec.file !== expected.file || spec.stdin !== (agent.id === 'agy' ? 'pipe' : 'ignore')
+        || (agent.id === 'agy' && JSON.parse(spec.input).message.content !== benchTask)
         || JSON.stringify(spec.args) !== JSON.stringify(expected.args)) {
       failures.push(`agents bench ${agent.id} argv spec 불일치: ${JSON.stringify(spec)}`);
     }
@@ -446,8 +462,8 @@ try {
     '    const fakeSpawn = (file, args, options) => {',
     '      calls.push({ file, args, stdin: options && options.stdio && options.stdio[0] });',
     '      const child = new EventEmitter();',
-    '      child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => {};',
-    "      process.nextTick(() => { child.stdout.end('ok'); child.stderr.end(); child.emit('close', 0); });",
+    '      child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => {};',
+    "      process.nextTick(() => { child.stdout.end(target.id === 'agy' ? JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'ok' } }) : 'ok'); child.stderr.end(); child.emit('close', 0); });",
     '      return child;',
     '    };',
     "    const arg = (_name, fallback) => fallback; const has = () => false;",
@@ -488,7 +504,7 @@ try {
           || row.results[0].id !== row.id
           || !Array.isArray(row.checked) || row.checked.length !== 1 || row.checked[0] !== row.id
           || row.results[0].auditWritten !== true || row.results[0].auditError !== null
-          || (supported && (row.calls.length !== 1 || row.calls[0].stdin !== 'ignore' || row.results[0].ok !== true))
+          || (supported && (row.calls.length !== 1 || row.calls[0].stdin !== (row.id === 'agy' ? 'pipe' : 'ignore') || row.results[0].ok !== true))
           || (!supported && (row.calls.length !== 0 || row.results[0].ok !== false
             || !/explicit model/.test(String(row.results[0].error || ''))))) {
         failures.push(`agents bench ${row.id} 단독-ready settled 결과 오류: ${JSON.stringify(row)}`);
@@ -833,6 +849,8 @@ try {
     failures.push(`release channel 실제 npm view 경로 실패: exit=${channel.status} calls=${JSON.stringify(channelCalls)}`);
   }
 
+  require('./release-version-checks').releaseVersionChecks({ root, sandbox, failures, fakeNpmCli });
+
   const failingEnv = { ...fakeEnv, LEERNESS_NPM_PROBE_EXIT: '7' };
   const channelFailure = runCli(['release', 'channel', sandbox, '--json'], failingEnv);
   let channelFailureJson = null;
@@ -1176,10 +1194,7 @@ try {
       || /_spawnShellArgv|spawnShellArgv/.test(cliSource + agentsSource)) {
     failures.push('AI CLI의 비스트리밍/bench/stream 실행 경로가 공용 portable argv runner로 수렴하지 않음');
   }
-  const benchmarkStart = cliSource.indexOf('async function _benchmarkMeasure');
-  const benchmarkEnd = cliSource.indexOf('\nfunction benchmarkCmd', benchmarkStart);
-  const benchmarkBlock = benchmarkStart >= 0 && benchmarkEnd > benchmarkStart
-    ? cliSource.slice(benchmarkStart, benchmarkEnd) : '';
+  const benchmarkBlock = cliSource.match(/^async function _benchmarkMeasure\([\s\S]*?(?=^(?:async )?function \w+\()/m)?.[0] || '';
   if (!benchmarkBlock.includes('runCommandSafe(cmd, cliArgs') || /allowShell\s*:\s*true/.test(benchmarkBlock)) {
     failures.push('benchmark --measure가 portable argv 실행 경로로 수렴하지 않음');
   }

@@ -1205,7 +1205,7 @@ try {
     assert.strictEqual(actualGit.length, 1);
     assert(calls.every(call => /^(git|git\.exe|where\.exe)$/i.test(path.basename(call.file))));
     assert.strictEqual(actualGit[0].options.shell, false);
-    assert.strictEqual(actualGit[0].options.timeout, 5000);
+    assert.strictEqual(actualGit[0].options.timeout, process.platform === 'win32' ? 15000 : 5000);
     assert.strictEqual(actualGit[0].options.maxBuffer, 65536);
     assert(actualGit[0].args.includes('--no-optional-locks'));
     assert(!Object.keys(actualGit[0].options.env).some(G._shouldDrop));

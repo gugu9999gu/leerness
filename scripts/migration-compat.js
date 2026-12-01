@@ -9,8 +9,8 @@ const { spawnNpmSync } = require('../lib/npm-process');
 const CUR = require('path').join(__dirname, '..', 'bin', 'leerness.js');    
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mh2-'));
 const E = (sb) => Object.assign({}, process.env, { LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTO_ROADMAP: '1', TMPDIR: sb, TEMP: sb, TMP: sb });
-let bad = 0;
-const t = (k, ok, n) => { if (!ok) bad++; console.log((ok ? '  ok  ' : '  ✗   ') + k.padEnd(52) + (n || '')); };
+let bad = 0, checked = 0;
+const t = (k, ok, n) => { checked++; if (!ok) bad++; console.log((ok ? '  ok  ' : '  ✗   ') + k.padEnd(52) + (n || '')); };
 const FILES = ['AGENTS.md', 'CLAUDE.md', '.leerness/current-state.md', '.leerness/plan.md', '.leerness/decisions.md', '.leerness/project-brief.md'];
 const plant = (proj, tag) => { const done = []; for (const rel of FILES) { const p = path.join(proj, rel); if (!fs.existsSync(p)) continue; fs.appendFileSync(p, `\nUSERMARK-${tag}-${rel.replace(/[^\w]/g, '')}\n`); done.push(rel); } return done; };
 const liveHas = (proj, tag, rel) => { const p = path.join(proj, rel); if (!fs.existsSync(p)) return false; return fs.readFileSync(p, 'utf8').includes(`USERMARK-${tag}-${rel.replace(/[^\w]/g, '')}`); };
@@ -90,5 +90,6 @@ console.log('\n■ (d) 사용자가 템플릿과 같은 문장을 쓴 경우 (�
     t('템플릿 복제본 옆 사용자 표식 생존', anywhere(s.proj, 'USERMARK-DUP-copy'), '앵커=' + JSON.stringify(first.slice(0, 40)));
   }
 }
-console.log('\n실패 ' + bad + '건 · ' + root);
-process.exit(bad ? 1 : 0);
+console.log('\n실패 ' + bad + '건 · 검사 ' + checked + '건 · ' + root);
+if (!checked) console.log('검사 0건: 이전 버전 설치(npm registry)가 모두 실패해 아무것도 확인하지 못했다. 통과가 아니다.');
+process.exit(bad || !checked ? 1 : 0);

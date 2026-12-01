@@ -1,6 +1,6 @@
 # Worktree runtime migration: compatibility before relocation
 
-Status: **P-0021 approved; T-0180 compatibility implementation under verification** (2026-09-06).
+Status: **historical design record (2026-09-06, v1.36.186).** Part A shipped as `leerness state compatibility`; storage relocation remains an unimplemented proposal.
 T-0179 records the original source audit. T-0175 / M-0015 remain incomplete.
 Only A is authorized: diagnosis and observed-layout rejection. Storage relocation,
 descriptor creation, activation, common control, finalize and cleanup are not implemented.

@@ -4,6 +4,25 @@
 `--timeout` accepts a whole number from 1 to 3600 seconds (default 60), validated
 before provider discovery or execution-ledger writes.
 
+## Codex workspace writes
+
+Use an operator-controlled Ed25519 signing key. Install its **public** key in PEM SubjectPublicKeyInfo format at `.leerness/bench-write-approver.pem` under the operating system account’s home directory, outside the project. On POSIX the home, the key directory and the key must be owned by the account and deny group/other writes. On Windows protect the key and its directory with the account’s ACL. Keep the private key with the operator or approval service, outside the agent’s account or sandbox. Leerness reads only the public key.
+
+Enable the built-in Codex provider and grant at least the `shell-write` tier in the selected workspace. Pin the execution model and use the **same task ID and request text** for the benchmark. For example, in an already authorized workspace:
+
+```sh
+leerness agents pin --id T-0042 --provider codex --model gpt-5.5 -- "Update the example table"
+leerness agents bench --write --only codex --id T-0042 -- "Update the example table"
+```
+
+The CLI displays the workspace, task, pin, model, nonce and expiry. A trusted operator reviews these fields and signs the exact bytes obtained by base64-decoding the stderr line prefixed with `LEERNESS_BENCH_WRITE_APPROVAL `. Enter the base64 Ed25519 signature followed by a newline within 120 seconds. A host that forwards this exchange to an operator can use `--approval-stdin`. Each launch generates a fresh challenge. Retries require a new signature. Generic confirmation switches and past approval records cannot authorize a write.
+
+The final policy and model checks share locks with their respective writers through child creation. Provider discovery runs no version or authentication commands on this path. The built-in adapter resolves Codex from the host’s absolute PATH outside the workspace. It starts Codex with the approved directory, exact model, `workspace-write`, escalation disabled, no additional writable roots or temporary-directory exceptions, and shell network access disabled. The prompt travels on stdin. Codex must support these options and its platform sandbox. Trust the host’s Codex installation, PATH, account permissions and signing service. The recorded model identifies the CLI argument. It does not attest to the model served by a remote endpoint.
+
+Codex applies this sandbox to model-generated shell commands. The host controls its own hooks, MCP services and other integrations. If the execution guard cannot release a lock after creating a child, Leerness withholds the task and stops the child. An unconfirmed termination leaves the pinned attempt open and blocks another launch for the task.
+
+When other providers are enabled, select `--only codex` so the signed write cannot fan out. Default read-only benchmarks keep their existing provider selection and require no signing key. The repository regression suite runs with `npm run test:agents-bench-write`.
+
 ## Unicode and bounded collection
 
 Each stdout/stderr stream is decoded independently as strict UTF-8, preserving
@@ -56,10 +75,11 @@ and releasing its pipes. An unconfirmed termination stays explicit; this is not 
 guarantee that every descendant process stopped. Ledger/file operations outside
 the collector are not covered by this output deadline.
 
-This fix covers `agents bench`. Other streaming paths, byte-valid garbled text,
-generated project encoding guidance, and optional English authoring have separate
-follow-up work. It does not repair previously damaged documents or identify the
-historical cause of a project's garbled text.
+This covers `agents bench`. The interactive chat stream is described in
+[agent-chat-stream.md](agent-chat-stream.md), encoding checks in
+[encoding-diagnostics.md](encoding-diagnostics.md) and English authoring in
+[authoring-language.md](authoring-language.md). It does not repair previously
+damaged documents or identify the historical cause of a project's garbled text.
 
 Run the deterministic regression cases with `npm run test:agent-bench-output`.
 They use synthetic providers and local Node children, without paid model calls.

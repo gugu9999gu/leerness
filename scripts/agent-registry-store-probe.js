@@ -145,6 +145,37 @@ for (const [file,args] of [['providers.json',['provider','add','fixture','--bin'
 }
 test('roles already refuses corrupt input without source changes', () => rejected(fixture('agent-roles.json','{bad'), ['roles','set','coder','--provider','codex'], 'store_corrupt'));
 
+test('provider sync follows a relative redirect and refuses an excessive redirect chain', async t => {
+  const f = fixture('providers.json', JSON.stringify({ providers: [provider] }));
+  let redirects = 0;
+  const server = require('node:http').createServer((req, res) => {
+    if (req.url === '/list/final') {
+      res.end(JSON.stringify([{ id: 'redirected', bin: 'node', desc: '상대 경로' }]));
+      return;
+    }
+    if (req.url === '/cycle') redirects++;
+    res.writeHead(302, { Location: req.url === '/cycle' ? '/cycle' : 'final' });
+    res.end();
+  });
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const sync = suffix => new Promise(resolve => cp.execFile(process.execPath,
+    [cli, 'provider', 'sync', origin + suffix, '--path', f.root], {
+      cwd: f.root, encoding: 'utf8', timeout: 15000, windowsHide: true,
+      env: { ...process.env, LEERNESS_OFFLINE: '0', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_NO_STALE_CHECK: '1' },
+    }, (error, stdout, stderr) => resolve({ error, output: stdout + stderr })));
+  const first = await sync('/list/start');
+  assert.equal(first.error, null, first.output);
+  assert.equal(JSON.parse(fs.readFileSync(f.target)).providers.find(p => p.id === 'redirected').desc, '상대 경로');
+  const before = fs.readFileSync(f.target);
+  const loop = await sync('/cycle');
+  assert.equal(loop.error?.code, 1, loop.output);
+  assert.match(loop.output, /redirect/i);
+  assert.equal(redirects, 6);
+  assert.deepEqual(fs.readFileSync(f.target), before);
+});
+
 const httpFixture = entries => `process.env.LEERNESS_OFFLINE='0';const E=require('events');require('http').get=(url,options,callback)=>{const request=new E();request.destroy=()=>{};setImmediate(()=>{const response=new E();response.statusCode=200;response.headers={'content-type':'application/json'};callback(response);response.emit('data',${JSON.stringify(JSON.stringify(entries))});response.emit('end');});return request;};`;
 for (const corrupt of [false, true]) test('provider sync rechecks under its lock: ' + (corrupt ? 'corruption' : 'unrelated edit'), () => {
   const f = fixture('providers.json', JSON.stringify({ providers: [provider], extension: 'root-kept' }));

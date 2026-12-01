@@ -94,7 +94,7 @@ try {
     check(`${surface} restore preserves exact appended Markdown suffix`, () => {
       const f = fixture(surface); appendSuffix(f);
       fs.writeFileSync(f.p('archive.md'), archiveBlock(surface, 'restored'));
-      success(run(f.project, ['memory', 'restore', surface, 'restore-me']));
+      success(run(f.project, ['memory', 'restore', surface, 'restore-me', '--archive-group']));
       assertSuffixExact(f);
       assert.deepStrictEqual(f.load().map(v => v.title || v.text), ['base', 'restored']);
     });

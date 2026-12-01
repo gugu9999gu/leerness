@@ -264,12 +264,12 @@ test('skill publish stops while drift needs attention, --no-security-check skips
   trackerDated(stale, -2); trackerDated(fresh, 1);
   const refused = run(stale, ['skill', 'publish', '--path', stale]);
   assert.strictEqual(refused.status, 1, both(refused));
-  assert.ok(/보안 사전 점검 \(1\.9\.98\): \d+건 issue/.test(refused.stdout) && /⚠ drift/.test(refused.stdout), both(refused));
+  assert.ok(/보안 사전 점검: \d+건 issue/.test(refused.stdout) && /⚠ drift/.test(refused.stdout), both(refused));
   assert.ok(!fs.existsSync(store(stale, 'skills-publish', 'manifest.json')), 'a refused publish wrote its bundle');
   must(run(stale, ['skill', 'publish', ...NO_PRECHECK, '--path', stale]), 'publish --no-security-check');
   assert.ok(fs.existsSync(store(stale, 'skills-publish', 'manifest.json')), '--no-security-check did not publish');
   const passedCheck = must(run(fresh, ['skill', 'publish', '--path', fresh]), 'publish with a fresh tracker');
-  assert.ok(/보안 사전 점검 \(1\.9\.98\): 통과/.test(passedCheck), passedCheck);
+  assert.ok(/보안 사전 점검: 통과/.test(passedCheck), passedCheck);
 });
 
 test('--json keeps the stored values', () => {
@@ -343,10 +343,11 @@ test('the graph page reads skill fields as text', () => {
    
   skill(dir, 'g-nl', { id: 'a' + String.fromCharCode(10) + 'b', displayNameKo: '줄바꿈 id', capabilities: ['zebra export'] });
   skill(dir, 'g-sp', { id: 'a b', displayNameKo: '공백 id', capabilities: ['zebra export'] });
-  must(run(dir, ['graph', '--html', '--path', dir]), 'graph --html');
+  const graph = json(run(dir, ['graph', '--html', '--json', '--path', dir]), 'graph --html');
+  assert.strictEqual(graph.counts.skill, 4, 'each skill must have a distinct graph node');
   const html = fs.readFileSync(path.join(dir, 'leerness.html'), 'utf8');
-  assert.ok(html.includes('skill:g-one') && html.includes('skill:g-two'), 'both skill nodes');
-  assert.strictEqual((html.match(/"id":"skill:/g) || []).length, 4, 'one graph node per skill');
+  const snapshot = JSON.parse(/^var DATA = (.+);$/m.exec(html)[1]);
+  assert.deepStrictEqual(snapshot.roadmap.skills.map(s => s.name).sort(), ['g-nl', 'g-one', 'g-sp', 'g-two']);
   assert.ok(!html.includes('[object Object]'), 'leerness.html printed an object');
 });
 

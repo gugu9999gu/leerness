@@ -1,6 +1,6 @@
 # Explicit memory candidate budgets
 
-Unreleased 1.36.196 introduces the internal pure API
+Leerness 2.0.0 includes the internal pure API
 `assessMemoryCandidateBudget(surface, candidateJson, limitsJson)` from
 `lib/memory-candidate-budget.js`. Both JSON arguments must be strings. The surface
 is `decisions` or `lessons`. This API assesses a caller-supplied candidate array;

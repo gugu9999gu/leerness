@@ -1,4 +1,4 @@
-# Test execution plan and local prerequisite probes (TEST-01)
+# Test execution plan and local prerequisite probes
 
 `leerness test-plan assess --stdin --json` builds a read-only plan from explicitly declared checks. It selects the check containing each failed test, checks mapped as related to the selected focused checks, then every declared final check. It does not run commands, inspect service health, verify script contents, reuse results, or mark any test passed. The caller remains responsible for running the selected commands and saving actual exit results.
 

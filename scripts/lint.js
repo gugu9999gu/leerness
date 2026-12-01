@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 
+async function main() {
 const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..'));    
  
 if (!fs.existsSync(ROOT) || !fs.statSync(ROOT).isDirectory()) {
@@ -23,14 +24,14 @@ function listFiles(dir, ext) {
       if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith(ext)) out.push(p);
+      else if ((Array.isArray(ext) ? ext : [ext]).some(suffix => e.name.endsWith(suffix))) out.push(p);
     }
   };
   if (fs.existsSync(dir)) walk(dir);
   return out;
 }
 
-const jsFiles = TARGET_DIRS.flatMap(d => listFiles(path.join(ROOT, d), '.js'));
+const jsFiles = TARGET_DIRS.flatMap(d => listFiles(path.join(ROOT, d), ['.js', '.cjs', '.mjs']));
  
 if (!jsFiles.length) {
   console.log(`✗ lint: no js files found under ${TARGET_DIRS.join('/')} in ${ROOT} — nothing was checked`);
@@ -38,8 +39,21 @@ if (!jsFiles.length) {
 }
 
  
-for (const f of jsFiles) {
-  const r = cp.spawnSync(process.execPath, ['--check', f], { encoding: 'utf8', timeout: 30000 });
+const syntaxResults = new Array(jsFiles.length);
+let cursor = 0;
+async function worker() {
+  while (cursor < jsFiles.length) {
+    const index = cursor++;
+    syntaxResults[index] = await new Promise(resolve => {
+      cp.execFile(process.execPath, ['--check', jsFiles[index]], {encoding:'utf8', timeout:30000, windowsHide:true}, (error, stdout, stderr) => {
+        resolve({status:error ? (typeof error.code === 'number' ? error.code : null) : 0, error:error && typeof error.code !== 'number' ? error : null, stdout, stderr});
+      });
+    });
+  }
+}
+await Promise.all(Array.from({length:Math.min(4, jsFiles.length)}, () => worker()));
+for (let index = 0; index < jsFiles.length; index++) {
+  const f = jsFiles[index], r = syntaxResults[index];
   if (r.error) { failures.push(`syntax-check spawn failed: ${path.relative(ROOT, f)} — ${r.error.code || r.error.message}`); continue; }    
   if (r.status !== 0) {
     const lines = (r.stderr || '').split('\n');
@@ -94,3 +108,5 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(`✓ lint: ${jsFiles.length} js (syntax/U+2028/BOM) + ${jsonFiles.length} json + npm test ${testSteps} steps (no repeats) — clean`);
+}
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

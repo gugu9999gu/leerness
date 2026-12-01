@@ -44,7 +44,7 @@ for(const surface of ['decisions','lessons']) {
   for(const [name,args] of [['duplicate',[...add(surface),'existing']],['force',[...add(surface),'existing','--force']],
     ['drop',[surface==='decisions'?'decision':'lesson','drop','existing']],
     ['drop no match',[surface==='decisions'?'decision':'lesson','drop','not-found']],
-    ['restore',['memory','restore',surface,'selected']],['force restore',['memory','restore',surface,'selected','--force']]]) {
+    ['restore',['memory','restore',surface,'selected', '--archive-group']],['force restore',['memory','restore',surface,'selected', '--archive-group','--force']]]) {
     test(surface+' invalid whole array blocks '+name,()=>reject(surface,[normal(surface),invalid],args,1,surface==='decisions'?'reason':'tag'));
   }
   if(baselineOnly) continue;
@@ -54,7 +54,7 @@ for(const surface of ['decisions','lessons']) {
     const field=surface==='decisions'?'reason':'tag';
     const rows=[normal(surface)],root=fixture(surface,rows),before=snapshot(root);
     const prefix=hook('const p=require('+modulePath('pure-utils')+'),original=p.'+name+';p.'+name+'=text=>{const rows=original(text);if(text.includes("restored"))for(const row of rows)row.'+field+'=7;return rows};');
-    const r=run(root,['memory','restore',surface,'selected','--force'],prefix);
+    const r=run(root,['memory','restore',surface,'selected', '--archive-group','--force'],prefix);
     assert.equal(r.status,1,r.stdout+r.stderr);assert.equal(r.json.code,'store_item_unsupported');
     assert.equal(r.json.index,1);assert.equal(r.json.field,field);assert.deepEqual(snapshot(root),before);
   });
@@ -85,8 +85,8 @@ for(const surface of ['decisions','lessons']) {
   });
   test(surface+' restore conflict and force preserve canonical values',()=>{
     const rows=[normal(surface,'restored')], root=fixture(surface,rows), before=snapshot(root);
-    const r=run(root,['memory','restore',surface,'selected']); assert.equal(r.json.code,'restore_conflict',r.stdout); assert.deepEqual(snapshot(root),before);
-    assert.equal(run(root,['memory','restore',surface,'selected','--force']).status,0);
+    const r=run(root,['memory','restore',surface,'selected', '--archive-group']); assert.equal(r.json.code,'restore_conflict',r.stdout); assert.deepEqual(snapshot(root),before);
+    assert.equal(run(root,['memory','restore',surface,'selected', '--archive-group','--force']).status,0);
     const after=JSON.parse(fs.readFileSync(file(root,surface))); assert.equal(after.length,2); assert.deepEqual(after[0],rows[0]);
   });
   test(surface+' list retains permissive read behavior for unsupported items',()=>{
@@ -102,7 +102,7 @@ if(!baselineOnly) {
   });
   test('decision restore duplicate identity does not use decision text',()=>{
     const root=fixture('decisions',[{...normal('decisions','unique'),'decision':'restored'}]);
-    const r=run(root,['memory','restore','decisions','selected']); assert.equal(r.status,0,r.stdout);
+    const r=run(root,['memory','restore','decisions','selected', '--archive-group']); assert.equal(r.status,0,r.stdout);
     assert.equal(JSON.parse(fs.readFileSync(file(root,'decisions'))).length,2);
   });
 }

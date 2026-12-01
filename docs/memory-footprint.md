@@ -1,6 +1,6 @@
 # Read-only memory footprint observation
 
-Unreleased 1.36.197 adds the internal development API
+Leerness 2.0.0 includes the internal diagnostic API
 `inspectMemoryFootprint(root, surface, limitsJson)` in `lib/memory-footprint.js`.
 There is no new CLI/MCP command or default writer limit. The surface is
 `decisions` or `lessons`. `root` and `limitsJson` must be primitive strings.

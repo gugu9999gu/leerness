@@ -1,6 +1,6 @@
 # UI Boundary policy assessment
 
-`lib/ui-boundary.js` implements the UIB-01 pure policy contract. It assesses one
+`lib/ui-boundary.js` implements the pure UI boundary policy contract. It assesses one
 caller's metadata declaration. It does not read text, scan a repository, render a
 page, verify intent, call a model, approve a review or enable enforcement.
 
@@ -10,7 +10,7 @@ is not automatically product copy. Clearly required new copy is allowed without
 a central string allowlist when its user-facing purpose is established.
 
 ```js
-const { assessUiBoundary, INPUT_SCHEMA, POLICY_VERSION } = require('../lib/ui-boundary');
+const { assessUiBoundary, INPUT_SCHEMA, POLICY_VERSION } = require('leerness/lib/ui-boundary');
 const result = assessUiBoundary(JSON.stringify({
   schema: INPUT_SCHEMA,
   policyVersion: POLICY_VERSION,
@@ -102,9 +102,10 @@ The named policy version does not certify deployment or review completion.
 copy in those fixtures is explanatory test data and is not semantically read by
 the assessor. Passing the fixtures is not a measured scanner precision/recall
 result or actual DOM/accessibility validation. Optional Role/Task/Review adapters are documented in
-[UI Boundary contracts](ui-boundary-contracts.md). Deterministic text scanning,
-security deduplication across external scanners,
-snapshot-bound independent review and rendered UI inspection are later stages.
+[UI Boundary contracts](ui-boundary-contracts.md). Text scanning
+([scanner](ui-boundary-scanner.md)), snapshot-bound review ([UI review](ui-review-api.md))
+and rendered inspection ([browser collection](ui-boundary-browser-api.md)) are
+separate APIs; security deduplication across external scanners is not provided.
 Framework/provider names and administrative model/status fields have no keyword
 ban. Existing runtime policy, global role prompts and UI remain unchanged. Missing
 optional fields retain the original task/review behavior.

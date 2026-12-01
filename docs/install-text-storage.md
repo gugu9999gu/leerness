@@ -1,9 +1,9 @@
 # Installer text preservation
 
 Installation and migration use the shared checked text boundary for
-`.gitignore`, `.gitattributes`, `.env.example`, `.env`, README synchronization,
-the migration report and nonsecret Leerness configuration. Standalone
-`leerness readme sync` uses the same README boundary.
+`.gitignore`, `.gitattributes`, README synchronization, the migration report,
+nonsecret Leerness configuration and the nonsecret move out of an existing
+`.env`. Standalone `leerness readme sync` uses the same README boundary.
 
 Invalid UTF-8, unsafe targets, oversized input/output or invalid generated
 Unicode stop the selected step. They are not silently replaced with different
@@ -22,11 +22,12 @@ power-loss durability.
 
 ## Environment and configuration
 
-Environment merges keep existing key values. A failed environment or config
+`init`, `migrate` and `update` do not create `.env` or `.env.example` and do
+not add token placeholders to them. `--no-env` is accepted for compatibility
+and has no remaining effect. The existing migration of nonsecret settings from
+an existing environment file still runs, using the same strict text checks; a
+file without those settings keeps its bytes. A failed environment or config
 step stops installation, so later steps cannot overwrite the rejected source.
-`--no-env` and minimal mode retain their existing meaning: skip environment
-generation. The existing migration of nonsecret settings from an existing
-environment file still runs, using the same strict text checks.
 
 Nonsecret migration locks the environment before configuration. It checks the
 planned environment edit, saves configuration first, then removes the copied

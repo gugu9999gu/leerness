@@ -7,6 +7,24 @@ const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 const git = require('../lib/git');
+const { inspect, getSystemErrorMap } = require('node:util');
+
+const RAW_MARKERS = ['raw-message-sentinel', 'raw-path-sentinel', 'raw-stderr-sentinel'];
+const EIO_ERRNO = [...getSystemErrorMap()].find(([, value]) => value[0] === 'EIO')[0];
+function nativeFault(root) {
+  return Object.assign(new Error(RAW_MARKERS[0]), { code: 'EIO', syscall: 'lstat', errno: EIO_ERRNO,
+    path: path.join(root, RAW_MARKERS[1]), stderr: RAW_MARKERS[2] });
+}
+function failureDiagnostic(error) {
+  return error?.diagnostic ? '\nunderlying storage error: ' + JSON.stringify(error.diagnostic) : '';
+}
+function renderError(error) {
+  let consoleOutput = '';
+  const write = process.stderr.write;
+  try { process.stderr.write = function (chunk) { consoleOutput += String(chunk); return true; }; console.error(error); }
+  finally { process.stderr.write = write; }
+  return [error.message, JSON.stringify(error), inspect(error), inspect(error, { showHidden: true }), consoleOutput];
+}
 
 if (process.argv[2] === '--worker') {
   const [, , , root, json, mode] = process.argv;
@@ -30,15 +48,20 @@ if (process.argv[2] === '--worker') {
     if (publishing && mode === 'after' && value.status === 0) { process.send({ phase: 'after' }); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000); }
     return value;
   };
+  if (mode === 'native-error') {
+    require('../lib/review-control-git').context = () => { throw nativeFault(root); };
+  }
   const { writeReviewControl } = require('../lib/review-control');
   process.on('message', () => {
     let result;
     try { result = { ok: true, value: writeReviewControl(root, json) }; }
-    catch (error) { result = { ok: false, code: error.code }; }
+    catch (error) {
+      result = { ok: false, code: error.code, ...(error.diagnostic ? { diagnostic: error.diagnostic } : {}) };
+    }
     process.send({ result }, () => process.exit(0));
   });
   process.send({ ready: true });
-} else main().catch(error => { console.error(error.stack); process.exitCode = 1; });
+} else main().catch(error => { console.error(error.stack + failureDiagnostic(error)); process.exitCode = 1; });
 
 async function main() {
   const API = require('../lib/review-control');
@@ -51,7 +74,7 @@ async function main() {
   async function test(name, fn) {
     total++;
     try { await fn(); passed++; console.log(`PASS ${name}`); }
-    catch (error) { console.error(`FAIL ${name}: ${error.stack}`); }
+    catch (error) { console.error(`FAIL ${name}: ${error.stack}${failureDiagnostic(error)}`); }
   }
   function command(root, args, options = {}) {
     const argv = ['-C', root, ...args];
@@ -128,8 +151,87 @@ async function main() {
     const branch = command(repo, ['rev-parse', 'HEAD']);
     const sourceBefore = fs.readFileSync(path.join(repo, 'source.txt'));
     const indexBefore = fs.readFileSync(path.join(repo, '.git', 'index'));
+    await test('unexpected store errors keep only validated native diagnostics under default renderers', () => {
+      const before = stamp(repo), original = G.context;
+      const input = request('B-diagnostic'), fault = nativeFault(repo);
+      let getterReads = 0;
+      const accessor = Object.defineProperty({}, 'code', { get() { getterReads++; throw new Error(RAW_MARKERS[0]); } });
+      const proxy = new Proxy({}, { getPrototypeOf() { throw new Error(RAW_MARKERS[0]); },
+        getOwnPropertyDescriptor() { throw new Error(RAW_MARKERS[0]); } });
+      const scenarios = [
+        [fault, { code: 'EIO', syscall: 'lstat', errno: EIO_ERRNO }],
+        [{ code: 'ENOENT', message: RAW_MARKERS[0], path: RAW_MARKERS[1], stderr: RAW_MARKERS[2] }, { code: 'ENOENT' }],
+        [{ code: 'EIO', syscall: 'spawnSync ' + RAW_MARKERS[1], errno: Number.MAX_SAFE_INTEGER }, { code: 'EIO' }],
+        [{ code: 'EIO', syscall: {}, errno: String(EIO_ERRNO) }, { code: 'EIO' }],
+        [{ code: 'EIO', syscall: 'spawnSync', errno: EIO_ERRNO }, { code: 'EIO', syscall: 'spawnSync', errno: EIO_ERRNO }],
+        [{ code: true, syscall: 'lstat', errno: EIO_ERRNO }, null],
+        [{ code: { toString() { throw new Error(RAW_MARKERS[0]); } }, syscall: 'lstat' }, null],
+        [accessor, null], [proxy, null],
+        [Object.create({ code: 'EIO', syscall: 'lstat', errno: EIO_ERRNO }), null],
+        [{ code: 'raw-code-sentinel', cause: fault, message: RAW_MARKERS[0], path: RAW_MARKERS[1], stderr: RAW_MARKERS[2] }, null],
+        [new Error(RAW_MARKERS[0]), null],
+        ...[undefined, null, false, true, 0, 1, RAW_MARKERS[0], Symbol(RAW_MARKERS[0]), 1n, () => RAW_MARKERS[0]].map(value => [value, null]),
+      ];
+      function check(action, thrown, expected, code = 'store_unavailable') {
+        assert.throws(action, error => {
+          assert.ok(error instanceof API.ReviewControlError);
+          assert.equal(error.code, code);
+          assert.equal(error.message, 'Review control rejected (' + code + ').');
+          assert.equal(JSON.stringify(error), JSON.stringify({ name: 'ReviewControlError', code }));
+          assert.deepEqual(Object.keys(error), ['name', 'code']);
+          assert.equal(Object.hasOwn(error, 'cause'), false);
+          assert.ok(Reflect.ownKeys(error).every(key => error[key] !== thrown));
+          assert.equal(Object.hasOwn(error, 'diagnostic'), !!expected);
+          if (expected) {
+            assert.deepEqual(error.diagnostic, expected);
+            assert.ok(Object.isFrozen(error.diagnostic));
+            assert.equal(Object.getOwnPropertyDescriptor(error, 'diagnostic').enumerable, false);
+          }
+          const outputs = renderError(error);
+          assert.ok(outputs.every(text => RAW_MARKERS.every(marker => !text.includes(marker))));
+          assert.equal(failureDiagnostic(error), expected ? '\nunderlying storage error: ' + JSON.stringify(expected) : '');
+          return true;
+        });
+      }
+      try {
+        for (const [value, expected] of scenarios) {
+          G.context = () => { throw value; };
+          for (const action of [() => API.readReviewControl(repo, input.batchId), () => write(repo, input)]) check(action, value, expected);
+        }
+        assert.equal(getterReads, 0);
+        for (const code of ['E_DRY_RUN_WRITE', 'E_RUNTIME_LAYOUT_INCOMPATIBLE']) {
+          const value = Object.assign(new Error(RAW_MARKERS[0]), { code, path: RAW_MARKERS[1], stderr: RAW_MARKERS[2] });
+          G.context = () => { throw value; };
+          for (const action of [() => API.readReviewControl(repo, input.batchId), () => write(repo, input)]) check(action, value, null, code);
+        }
+        const typed = new API.ReviewControlError('revision_conflict');
+        G.context = () => { throw typed; };
+        for (const action of [() => API.readReviewControl(repo, input.batchId), () => write(repo, input)]) assert.throws(action, error => error === typed);
+      } finally { G.context = original; }
+      assert.deepEqual(stamp(repo), before);
+    });
+    await test('worker transfers only sanitized native diagnostic data', async () => {
+      const before = stamp(repo), w = worker(repo, request('B-worker-diagnostic'), 'native-error');
+      await w.ready; w.start();
+      const { result } = await w.done;
+      assert.deepEqual(result, { ok: false, code: 'store_unavailable', diagnostic: { code: 'EIO', syscall: 'lstat', errno: EIO_ERRNO } });
+      assert.ok(RAW_MARKERS.every(marker => !JSON.stringify(result).includes(marker)));
+      assert.deepEqual(stamp(repo), before);
+    });
     await test('empty read has no writes including Git metadata', () => {
-      const before = stamp(repo); assert.equal(API.readReviewControl(repo, 'B-empty').head, null); assert.deepEqual(stamp(repo), before);
+      const before = stamp(repo), cp = require('node:child_process'), original = cp.spawnSync, observed = [];
+      cp.spawnSync = function(file, args, options) {
+        if (/^git(?:\.exe)?$/i.test(path.basename(String(file))) && (args.includes('symbolic-ref') || args.includes('for-each-ref'))) {
+          observed.push({ operation: args.includes('symbolic-ref') ? 'symbolic-ref' : 'for-each-ref', timeout: options.timeout });
+        }
+        return original.apply(this, arguments);
+      };
+      try { assert.equal(API.readReviewControl(repo, 'B-empty').head, null); }
+      finally { cp.spawnSync = original; }
+      assert.ok(observed.some(call => call.operation === 'symbolic-ref'));
+      assert.ok(observed.some(call => call.operation === 'for-each-ref'));
+      assert.ok(observed.every(call => call.timeout === (process.platform === 'win32' ? 15000 : 5000)));
+      assert.deepEqual(stamp(repo), before);
     });
     await test('a project folder too deep for Git refs on Windows is refused before any write and works once core.longpaths is on', () => {
        

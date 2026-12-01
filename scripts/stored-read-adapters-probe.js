@@ -197,7 +197,8 @@ test('MCP invalid session keys stay protocol errors and read-only policy stays e
   const result = f.rpc([['leerness_state_show', { sessionKey: 'bad' }], ['leerness_task_list', { sessionKey: 'test-session-0001' }]]);
   assert.equal(result[0].error.code, -32602); assert.equal(result[1].error.code, -32602);
   const source = fs.readFileSync(CLI, 'utf8');
-  assert(source.indexOf('_policyEnforce(targetPath, cliArgs.join') < source.indexOf('const directStoredRead ='));
+  const policy = source.indexOf('_policyEnforce(targetPath, cliArgs,');
+  assert(policy >= 0 && policy < source.indexOf('const directStoredRead ='));
 }));
 test('default CLI and MCP stored reads make no network attempt or CLI child with OFFLINE absent', () => fixture(f => {
   const guard = path.join(f.root, 'guard.cjs'), events = path.join(f.root, 'events.log');
@@ -293,10 +294,10 @@ test('a loop ledger is read outside the snapshot, so a peer recording a round ca
   assert.equal(init.status, 0, init.stderr);
   assert.equal(read().data.loopGuard.state, 'absent');
   assert.equal(f.run(['loop', 'open', 'peer subject']).status, 0);
-  for (const spot of ['a', 'b']) assert.equal(f.run(['loop', 'round', 'L-0001', '--spot', spot]).status, 0);
+  for (const spot of ['a', 'a']) assert.equal(f.run(['loop', 'round', 'L-0001', '--spot', spot]).status, 0);
   const result = read();
-  assert.deepEqual(result.data.loopGuard.open, [{ id: 'L-0001', subject: 'peer subject', rounds: 2, cap: 3 }]);
-  assert.equal(f.run(['loop', 'round', 'L-0001', '--spot', 'c']).status, 3);
+  assert.deepEqual(result.data.loopGuard.open, [{ id: 'L-0001', subject: 'peer subject', rounds: 2, cap: 10 }]);
+  assert.equal(f.run(['loop', 'round', 'L-0001', '--spot', 'a']).status, 3);
   assert.doesNotThrow(() => result.snapshot.verify());
   assert.equal(read().data.loopGuard.stopped[0].id, 'L-0001');
   fs.appendFileSync(path.join(f.root, '.leerness', 'plan.md'), '\n');

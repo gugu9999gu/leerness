@@ -707,6 +707,26 @@ try {
         && usage?.mcp?.tools?.leerness_task_add === 1
         && !fs.existsSync(path.join(canonicalMcpServer, '.leerness', 'cache', 'usage-stats.json')),
       writable.processResult);
+
+    const policyFile = path.join(canonicalMcpTarget, '.leerness', 'policy.json');
+    fs.writeFileSync(policyFile, '{"allowedTier": "read-only", "enforce": tr', 'utf8');
+    const trackerFile = path.join(canonicalMcpTarget, '.leerness', 'progress-tracker.md');
+    const trackerBefore = digest(trackerFile);
+    const blockedWrite = mcpCall(canonicalMcpServer, 'leerness_task_add', { path: canonicalMcpTarget, text: 'must not be added under an unreadable policy' });
+    let usageAfter = null;
+    try { usageAfter = JSON.parse(fs.readFileSync(path.join(canonicalMcpTarget, '.leerness', 'cache', 'usage-stats.json'), 'utf8')); } catch {}
+    check('an unreadable policy.json blocks writable MCP tools before any write, usage counter included',
+      blockedWrite.processResult.status === 0
+        && blockedWrite.message?.result?.isError === true
+        && /정책 차단/.test(blockedWrite.message?.result?.content?.[0]?.text || '')
+        && digest(trackerFile) === trackerBefore
+        && usageAfter?.mcp?.tools?.leerness_task_add === 1,
+      blockedWrite.processResult);
+    const readUnderBadPolicy = mcpCall(canonicalMcpServer, 'leerness_pulse', { path: canonicalMcpTarget });
+    check('an unreadable policy.json still allows read-only MCP tools',
+      readUnderBadPolicy.processResult.status === 0 && readUnderBadPolicy.message?.result?.isError === false,
+      readUnderBadPolicy.processResult);
+    fs.rmSync(policyFile, { force: true });
   } finally {
     fs.rmSync(canonicalMcpServer, { recursive: true, force: true });
     fs.rmSync(canonicalMcpTarget, { recursive: true, force: true });
@@ -1084,7 +1104,7 @@ try {
     function humanApprovalScopes(output, surface) {
       const lines = String(output || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
       if (surface === 'compact') {
-        const workspace = lines.find(line => line.startsWith('leerness compact ')) || '';
+        const workspace = lines.find(line => /^leerness compact\b/.test(line)) || '';
         const projectLine = lines.find(line => line.startsWith('projects:')) || '';
         const projects = projectLine.replace(/^projects:\s*/, '').split('|').map(part => part.trim());
         return {
@@ -1545,6 +1565,48 @@ try {
     result.status === 1
       && parsed?.code === 'store_invalid'
       && digest(previews) === invalidIdBefore,
+    result);
+
+  const contractLinkTarget = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-preview-contract-outside-'));
+  const contractLink = path.join(root, 'linked-contract');
+  try {
+    fs.writeFileSync(path.join(contractLinkTarget, 'secret.tsx'), '<div className="outside-secret-class">x</div>\n', 'utf8');
+    fs.symlinkSync(contractLinkTarget, contractLink, process.platform === 'win32' ? 'junction' : 'dir');
+    fs.writeFileSync(path.join(root, 'inside.tsx'), '<div className="inside-class">x</div>\n', 'utf8');
+    fs.writeFileSync(previews, JSON.stringify([{ id: 'P-0001', title: 'contract', status: 'approved', history: [],
+      contract: { at: '2026-11-10T00:00:00.000Z', classes: ['outside-secret-class', 'inside-class'], tokens: [], tags: [], drawnChars: 1, untouched: false } }]), 'utf8');
+    result = run(root, ['preview', 'verify', 'P-0001', '--files', 'linked-contract/secret.tsx,inside.tsx', '--json']);
+    parsed = json(result);
+    check('preview verify skips an implementation file reached through an outward link and still reads an inside file',
+      result.status === 0
+        && JSON.stringify(parsed?.filesRead) === '["inside.tsx"]'
+        && parsed.filesSkipped.some(x => x.startsWith('linked-contract/secret.tsx') && x.includes('루트 밖'))
+        && parsed.classes.found === 1 && parsed.classes.missing[0] === 'outside-secret-class',
+      result);
+
+    for (const [target, mustInclude, mustExclude] of [['linked-contract/secret.tsx', null, 'outside-secret-class'], ['inside.tsx', 'inside-class', null]]) {
+      fs.writeFileSync(previews, JSON.stringify([{ id: 'P-0001', title: 'target', status: 'proposed', history: [] }]), 'utf8');
+      result = run(root, ['preview', 'mockup', 'P-0001', '--target', target, '--force', '--json']);
+      parsed = json(result);
+      const mockText = parsed?.mockupPath ? fs.readFileSync(path.join(root, parsed.mockupPath), 'utf8') : '';
+      check(`preview mockup --target ${target} reads only targets whose real path is inside the project`,
+        result.status === 0 && mockText.includes('leerness:draw-start')
+          && (!mustInclude || mockText.includes(mustInclude))
+          && (!mustExclude || !mockText.includes(mustExclude)),
+        result);
+    }
+  } finally {
+    removeDirLink(contractLink);
+    fs.rmSync(contractLinkTarget, { recursive: true, force: true });
+  }
+
+  fs.writeFileSync(path.join(root, 'broken-contract.html'),
+    '<!doctype html><body><div class="head-only">h</div>\n<!-- leerness:draw-start\n<div class="drawn">d</div>\nleerness:draw-end\n</body>\n', 'utf8');
+  fs.writeFileSync(previews, JSON.stringify([{ id: 'P-0001', title: 'broken', status: 'proposed', history: [], mockupPath: 'broken-contract.html' }]), 'utf8');
+  result = run(root, ['preview', 'approve', 'P-0001', '--json']);
+  parsed = json(result);
+  check('preview approve fixes no contract from the document head when the draw-start comment is unclosed',
+    result.status === 0 && parsed?.status === 'approved' && parsed.contract === null && /계약 미고정/.test(parsed.contractNote || ''),
     result);
 } finally {
   fs.rmSync(root, { recursive: true, force: true });

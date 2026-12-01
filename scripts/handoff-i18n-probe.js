@@ -209,28 +209,28 @@ function main() {
   };
   const SECTIONS = [
     ['## ⚡ Active User Rules (shown every session', '## ⚡ Active User Rules (사용자가 명시 중지/제거 요청 전까지 매 세션 자동 노출)'],
-    ['## Pre-wake audit before the last sleep (', '## 직전 sleep pre-wake-audit (1.9.209,'],
-    ['Abnormal shutdown detected (severity: high)', '비정상 종료 감지 (1.9.220, severity: high)'],
+    ['## Pre-wake audit before the last sleep (', '## 직전 sleep pre-wake-audit ('],
+    ['Abnormal shutdown detected (severity: high)', '비정상 종료 감지 (severity: high)'],
     ['in-progress task(s), progress-tracker not updated for', '건 in-progress task, progress-tracker'],
     ['→ resume guide: leerness session-resume', '→ 재개 가이드: leerness session-resume'],
-    ['## ⚠ Shell script encoding risk in 1 file(s) (UR-0014)', '## ⚠ 셸 스크립트 인코딩 위험 1건 (1.9.241, UR-0014)'],
+    ['## ⚠ Shell script encoding risk in 1 file(s)', '## ⚠ 셸 스크립트 인코딩 위험 1건'],
     ['non-ASCII Windows shell script — BOM-less UTF-8 may be misread', 'Windows 비-ASCII 셸 스크립트 — BOM 없는 UTF-8'],
-    ['## 1 related API skill(s) found (UR-0015)', '## 관련 API skill 1건 발견 (1.9.245, UR-0015)'],
+    ['## 1 related API skill(s) found', '## 관련 API skill 1건 발견'],
     ['## 51 merged release/* branches (50+)', '## release/* branches 누적 51개 (50+)'],
-    ['## User requests that can be auto-completed (1)', '## 사용자 요청 자동 완료 가능 (1.9.224, 1건)'],
-    ['## Past lessons recalled — keyword "organize"', '## 과거 lessons 자동 재상기 (1.9.56) — 키워드 "organize"'],
-    ['## Skills matching the current task — keyword "organize"', '## 현재 task와 매칭되는 skill 자동 추천 (1.9.67) — 키워드 "organize"'],
-    ['## Earlier skill match history — keyword "organize"', '## 이전 skill match 이력 (1.9.69) — 키워드 "organize" 관련'],
-    ['## Brainstorm hits — keyword "organize"', '## brainstorm 자동 hits (1.9.88) — 키워드 "organize"'],
-    ['## Official organization skills matched — keyword "organize"', '## 공식 organization 스킬 자동 매칭 (1.9.192/193) — 키워드 "organize"'],
-    ['## Suggested next steps — keyword "organize"', '## 다음 단계 자동 제안 (1.9.194 E축 — 게으름 방지) — 키워드 "organize"'],
-    ['## ⚠ No progress detected — progress-tracker last changed', '## ⚠ 진척 정체 감지 (1.9.194 E축)'],
+    ['## User requests that can be auto-completed (1)', '## 사용자 요청 자동 완료 가능 (1건)'],
+    ['## Past lessons recalled — keyword "organize"', '## 과거 lessons 자동 재상기 — 키워드 "organize"'],
+    ['## Skills matching the current task — keyword "organize"', '## 현재 task와 매칭되는 skill 자동 추천 — 키워드 "organize"'],
+    ['## Earlier skill match history — keyword "organize"', '## 이전 skill match 이력 — 키워드 "organize" 관련'],
+    ['## Brainstorm hits — keyword "organize"', '## brainstorm 자동 hits — 키워드 "organize"'],
+    ['## Official organization skills matched — keyword "organize"', '## 공식 organization 스킬 자동 매칭 — 키워드 "organize"'],
+    ['## Suggested next steps — keyword "organize"', '## 다음 단계 자동 제안 (E축 — 게으름 방지) — 키워드 "organize"'],
+    ['## ⚠ No progress detected — progress-tracker last changed', '## ⚠ 진척 정체 감지 (E축)'],
     ['stalled for 7+ days', '7일+ 장기 정체'],
-    ['## Best agent for this task — keyword "organize"', '## task 매칭 best agent (1.9.198 B축) — 키워드 "organize"'],
-    ['## Long-term lessons — ', '## 장기 lessons 회고 (1.9.196 D축)'],
-    ['## ⏰ ScheduleWakeup missed — scheduled fire was', '## ⏰ ScheduleWakeup miss 확정 (1.9.205)'],
-    ['## auto-resume-plan loaded — saved', '## auto-resume-plan 로드 (1.9.203)'],
-    ['archived in the last 24h: D1', '최근 24h archive (1.9.129): D1'],
+    ['## Best agent for this task — keyword "organize"', '## task 매칭 best agent (B축) — 키워드 "organize"'],
+    ['## Long-term lessons — ', '## 장기 lessons 회고 (D축)'],
+    ['## ⏰ ScheduleWakeup missed — scheduled fire was', '## ⏰ ScheduleWakeup miss 확정'],
+    ['## auto-resume-plan loaded — saved', '## auto-resume-plan 로드'],
+    ['archived in the last 24h: D1', '최근 24h archive: D1'],
     ['h ago — AI agents should try the new tools first', '시간 전 migrate 차분 — AI 에이전트는 신규 도구 우선 시도'],
   ];
   const koSink = kitchenSink('ko'), enSink = kitchenSink('en');
@@ -246,6 +246,25 @@ function main() {
     assert.ok(koJson.abnormalShutdown.resumeGuide.includes('1. leerness handoff . — 현재 상태 종합 확인'), JSON.stringify(koJson.abnormalShutdown));
   });
 
+  test('handoff --inspect leaves user requests untouched even with LEERNESS_AUTO_APPLY_DELIVERED=1', () => {
+    const dir = kitchenSink('en'), file = path.join(dir, '.leerness', 'user-requests.json'), before = fs.readFileSync(file);
+    const out = must(run(dir, ['handoff', dir, '--no-record', '--inspect'], { LEERNESS_LANG: 'en', LEERNESS_AUTO_APPLY_DELIVERED: '1' }), 'handoff inspect auto-apply');
+    assert.ok(fs.readFileSync(file).equals(before), 'user-requests.json changed under --inspect:\n' + out);
+    assert.ok(out.includes('## User requests that can be auto-completed (1)'), out);
+    assert.ok(/oldest: 2026-07-01 /.test(out) && /most recent of those: 2026-07-02 /.test(out), 'long-term lesson dates are labelled the wrong way round:\n' + out);
+  });
+
+  test('a .env covered by a wildcard .gitignore pattern is not reported as exposed', () => {
+    const dir = project('en', 'minimal');
+    fs.writeFileSync(path.join(dir, '.env'), 'LEERNESS_OLLAMA_MODEL=x\n');
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n.env*\n');
+    const covered = must(run(dir, ['handoff', dir, '--no-record', '--inspect'], { LEERNESS_LANG: 'en', LEERNESS_AUTO_SECURITY_FIX: '0' }), 'handoff wildcard env');
+    assert.ok(!/\.env is not in \.gitignore|\.env not ignored/.test(covered), covered);
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n');
+    const exposed = must(run(dir, ['handoff', dir, '--no-record', '--inspect'], { LEERNESS_LANG: 'en', LEERNESS_AUTO_SECURITY_FIX: '0' }), 'handoff exposed env');
+    assert.ok(/\.env is not in \.gitignore/.test(exposed), exposed);
+  });
+
   test('terminal encoding notice is English in English projects and unchanged in Korean ones', () => {
     let pre = null, extra = {};
     if (process.platform === 'win32') {
@@ -258,10 +277,10 @@ function main() {
     const en = must(run(dirEn, ['handoff', dirEn, '--no-record', '--inspect'], { LEERNESS_LANG: 'en', ...extra }, pre), 'handoff en');
     const ko = must(run(dirKo, ['handoff', dirKo, '--no-record', '--inspect'], { LEERNESS_LANG: 'ko', ...extra }, pre), 'handoff ko');
     if (process.platform === 'win32') {
-      assert.match(en, /## ⚠ Terminal encoding — Korean Windows \+ CP949 \(UR-0018\)/);
-      assert.match(ko, /## ⚠ 터미널 인코딩 — 한국어 Windows \+ CP949 \(1\.9\.249, UR-0018\)/);
+      assert.match(en, /## ⚠ Terminal encoding — Korean Windows \+ CP949\r?$/m);
+      assert.match(ko, /## ⚠ 터미널 인코딩 — 한국어 Windows \+ CP949\r?$/m);
     } else {
-      assert.match(en, /## ⚠ Terminal encoding — POSIX(?: \(WSL\))? locale has no UTF-8 \(UR-0018\)/);
+      assert.match(en, /## ⚠ Terminal encoding — POSIX(?: \(WSL\))? locale has no UTF-8\r?$/m);
       assert.match(ko, /## ⚠ 터미널 인코딩 — POSIX/);
     }
     assert.deepStrictEqual(koreanLines(en, dirEn), [], en);

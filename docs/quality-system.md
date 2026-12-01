@@ -10,7 +10,7 @@ Leerness already does most of what a quality system does: it checks a request be
 - New blocking switches start off (`leerness toggle`). An advisory result never grants approval.
 - Leerness is cooperative by default. A required CI check that runs `leerness gate` is what makes it a guardrail.
 
-## Task boundaries and hybrid reviewer packets (opt-in candidate)
+## Task boundaries and hybrid reviewer packets (opt-in developer API)
 
 The pure task-review assessor proposes a scope lock from a frozen manifest,
 checks the caller-supplied acceptance/test evidence, flags repeated stalls,
@@ -52,7 +52,7 @@ These are the gaps that would add the most without repeating what exists:
 
 1. **Acceptance criteria per task**, each with an optional check command, so `verify-claim` reports every criterion as passed or unverified. Criteria exist today in plan `Done-When` text, in `review-checkpoint` input and in `review-feedback` (frozen criteria and each finding's acceptance criteria), but none is tied to a task's verify-claim evidence.
 2. **One quality-policy section** in the project configuration that `gate` and `ci init` read: the checks a project requires. Today these are spread over toggles, enforce settings and referees.
-3. **Lessons tied to code areas**: since T-0330 a bugfix receipt can name the files it is about, and verify-claim brings a finished fix back for later tasks on those files. Lessons cannot name files yet. The areas must be declared, not guessed: guessed file scopes were measured and rejected before.
+3. **Lessons tied to code areas**: a bugfix receipt can name the files it is about, and verify-claim brings a finished fix back for later tasks on those files. Lessons cannot name files yet. The areas must be declared, not guessed: guessed file scopes were measured and rejected before.
 4. **Recorded verdicts**: verify-claim and gate failures kept as non-conformance records, so metrics such as first-pass rate and rounds to a GO come from them.
 5. **Request-to-task links** set explicitly (user requests already have a field for them).
 

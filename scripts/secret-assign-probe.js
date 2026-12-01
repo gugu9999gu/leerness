@@ -9,7 +9,7 @@ const FAKE = ['gh', 'p_', 'abcdefghijklmnopqrstuvwxyz', '0123456789'].join('');
 function test(name, fn) { try { fn(); passed++; console.log('PASS ' + name); } catch (e) { failed++; console.error('FAIL ' + name + ': ' + e.message); } }
 
 test('reproduced false positives keep their text', () => {
-  for (const text of ['idempotency_key=run:phase:step', "auth_scheme=''", 'PROJECT_DEV_HEADER_AUTH=false', 'idempotency_key: "run:phase:step"',
+  for (const text of ['idempotency_key=run:phase:step', "auth_scheme=''", 'AEGIRINE_DEV_HEADER_AUTH=false', 'idempotency_key: "run:phase:step"',
     'SORT_KEY=createdAt', 'secret: ""', 'FEATURE_AUTH=true', 'primary_key: null']) assert.strictEqual(redactSecrets(text), text, text);
 });
 test('secret values stay masked', () => {

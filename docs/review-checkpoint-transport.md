@@ -1,6 +1,6 @@
 # Review checkpoint CLI and MCP adapter (RB-01)
 
-Status: local development feature. This is an adapter over the existing `lib/review-checkpoint.js` assessor, not a second assessor and not a review/approval service. It has not been published to npm or enabled as an automatic gate. See [the input and assessment contract](review-checkpoint-api.md).
+Status: shipped in Leerness 2.0.0 as an opt-in adapter over the existing `lib/review-checkpoint.js` assessor, not a second assessor or a review/approval service. It is not enabled as an automatic gate. See [the input and assessment contract](review-checkpoint-api.md).
 
 ## CLI
 
@@ -11,7 +11,7 @@ leerness review-checkpoint --help
 
 The command accepts one complete UTF-8 JSON document on standard input. The first positional token must be `review-checkpoint`. Paths, file arguments, `--apply`, extra flags, duplicate flags and automatic dispatch are not accepted. Output is JSON even without `--json`. The command requires a pipe/non-interactive stdin; it never prompts. Input must finish within 5 seconds of reading starting (a total deadline, not an idle timer). Limit: 65,536 input bytes, including whitespace. Invalid UTF-8, BOMs, malformed JSON and duplicate object keys (including escaped-equivalent keys) are rejected.
 
-From this checkout, in POSIX shells or Windows cmd.exe (not PowerShell redirection syntax):
+In POSIX shells or Windows cmd.exe (not PowerShell redirection syntax):
 
 ```sh
 node bin/leerness.js review-checkpoint assess --stdin < docs/review-checkpoint-example.json

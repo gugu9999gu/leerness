@@ -33,27 +33,53 @@ const send = (r, res, status = 200, value) => {
 };
 const reclaim = s => C.writeReviewControl(s.root, F.encode({ ...s.common, operation: 'reclaim', operationId: 'new-owner', expectedHead: s.control.head, generation: 1, snapshot: null }));
 const dispatch = (s, config) => { const h = F.prepare(s, config); return F.API.dispatchOpenAiUiReviewRun(h, h.requestDigest, key); };
+const workerExecutionBudgetMs = process.platform === 'win32' ? 180000 : 60000;
+function workerDetails(out) {
+  return { ...out.diagnostics, exitCode: out.exitCode, signal: out.signal,
+    resultOk: out.result?.ok ?? null, valueOk: out.result?.value?.ok ?? null,
+    code: out.result?.code ?? null, state: out.result?.value?.state ?? null, stderr: out.stderr.slice(-2048) };
+}
 function worker(s, mode, gate = path.join(arena, 'g' + sequence++)) {
   const child = fork(path.join(__dirname, 'openai-ui-review-worker.js'), [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
-  children.add(child); let resolvePhase, resolveDone, result, stderr = '', contractErrors = [];
-  const phase = new Promise(r => { resolvePhase = r; }), done = new Promise(r => { resolveDone = r; });
-  const timer = setTimeout(() => child.kill(), 60000);
+  children.add(child); let resolvePhase, rejectPhase, resolveDone, result, stderr = '', contractErrors = [];
+  const phase = new Promise((resolve, reject) => { resolvePhase = resolve; rejectPhase = reject; }), done = new Promise(r => { resolveDone = r; });
+  phase.catch(() => {});
+  const started = Date.now(), stages = [];
+  let timer, stage, executionAt = null, executionMs = 0, timeoutStage = null, reachedPhase = false;
+  function watch(next) {
+    const now = Date.now();
+    if (executionAt !== null) executionMs += now - executionAt;
+    executionAt = next === 'execution' ? now : null;
+    stage = next; stages.push({ stage, elapsedMs: now - started, executionMs });
+    clearTimeout(timer);
+    let remaining = 60000;
+    if (next === 'gate') remaining = 120000;
+    if (next === 'execution') remaining = Math.max(0, workerExecutionBudgetMs - executionMs);
+    timer = setTimeout(() => { timeoutStage = stage; child.kill(); }, remaining);
+  }
   child.stderr.on('data', b => { stderr += b; });
+  child.on('error', error => { stderr += String(error.stack || error) + '\n'; });
   child.on('message', m => {
-    if (m.ready) child.send({ s, mode, gate, port: server.address().port, cert: cert.toString(), key });
-    if (m.phase) resolvePhase(m.phase);
-    if (m.result) { result = m.result; contractErrors = m.contractErrors; }
+    if (m.ready) { watch('prepare'); child.send({ s, mode, gate, port: server.address().port, cert: cert.toString(), key }); }
+    if (m.stage === 'prepared' || m.stage === 'resumed') watch('execution');
+    if (m.phase) { reachedPhase = true; watch('gate'); resolvePhase(m.phase); }
+    if (m.result) { result = m.result; contractErrors = m.contractErrors; watch('exit'); }
   });
-  child.on('exit', (exitCode, signal) => {
-    clearTimeout(timer); children.delete(child); resolvePhase('exited');
-    resolveDone({ result, exitCode, signal, stderr, contractErrors });
+  child.on('close', (exitCode, signal) => {
+    if (executionAt !== null) executionMs += Date.now() - executionAt;
+    clearTimeout(timer); children.delete(child);
+    const out = { result, exitCode, signal, stderr, contractErrors,
+      diagnostics: { mode, stage, timeoutStage, elapsedMs: Date.now() - started, executionMs, stages } };
+    if (!reachedPhase) rejectPhase(new Error('Worker exited before checkpoint: ' + JSON.stringify(workerDetails(out))));
+    resolveDone(out);
   });
+  watch('boot');
   return { child, phase, done };
 }
 async function lookedUp(s) {
   const before = F.snapshot(s.root), n = posts(), out = await worker(s, 'lookup').done;
-  assert.equal(out.exitCode, 0, out.stderr); assert.deepEqual(out.contractErrors, []);
-  assert.equal(out.result.ok, true, JSON.stringify(out.result));
+  assert.equal(out.exitCode, 0, JSON.stringify(workerDetails(out))); assert.deepEqual(out.contractErrors, []);
+  assert.equal(out.result.ok, true, JSON.stringify(workerDetails(out)));
   assert.equal(out.result.value.observation.ok, true);
   assert.equal(posts(), n); assert.deepEqual(F.snapshot(s.root), before);
   return out.result.value;
@@ -155,7 +181,7 @@ async function main() {
       const history = F.read(s);
       if (phase === 'before-intent') assert.equal(history, null);
       else assert.equal(history.state, beforeStart ? 'reserved' : phase === 'after-locator' ? 'response-located' : 'execution-unknown');
-      if (beforeStart) { const resumed = await worker(s, 'normal').done; assert.equal(resumed.result.value.ok, true); assert.equal(posts(), n + 1); }
+      if (beforeStart) { const resumed = await worker(s, 'normal').done; assert.equal(resumed.exitCode, 0, JSON.stringify(workerDetails(resumed))); assert.equal(resumed.result.value.ok, true, JSON.stringify(workerDetails(resumed))); assert.equal(posts(), n + 1); }
       else { code(() => F.prepare(s), 'execution_unknown'); if (phase === 'after-locator') await lookedUp(s); else await rejected(() => F.lookup(s, key), 'dispatch_locator_missing'); }
     }, phase === 'after-locator');
   }
@@ -180,8 +206,8 @@ async function main() {
     const a = worker(s, 'before-start', gate), b = worker(s, 'before-start', gate);
     assert.equal(await a.phase, 'before-start'); assert.equal(await b.phase, 'before-start'); fs.writeFileSync(gate, 'go');
     const results = await Promise.all([a.done, b.done]);
-    for (const out of results) assert.deepEqual(out.contractErrors, []);
-    assert.equal(results.filter(r => r.result?.ok && r.result.value.ok).length, 1); assert.equal(posts(), n + 1);
+    for (const out of results) { assert.equal(out.exitCode, 0, JSON.stringify(workerDetails(out))); assert.deepEqual(out.contractErrors, []); }
+    assert.equal(results.filter(r => r.result?.ok && r.result.value.ok).length, 1, JSON.stringify(results.map(workerDetails))); assert.equal(posts(), n + 1);
     await lookedUp(s);
   });
   await test('POST accepted but response socket lost leaves unknown without locator or retry', async () => {
@@ -192,7 +218,11 @@ async function main() {
   await test('process killed after socket delivery cannot recover an unobserved response ID', async () => {
     const s = setup(), n = posts(); let received;
     const delivered = new Promise(r => { received = r; }); handler = () => received();
-    const w = worker(s, 'normal'); await delivered; w.child.kill(); await w.done;
+    const w = worker(s, 'normal');
+    await Promise.race([delivered, w.done.then(out => {
+      throw new Error('Worker exited before socket delivery: ' + JSON.stringify(workerDetails(out)));
+    })]);
+    w.child.kill(); await w.done;
     assert.equal(posts(), n + 1); assert.equal(F.read(s).state, 'execution-unknown');
     code(() => F.prepare(s), 'execution_unknown'); await rejected(() => F.lookup(s, key), 'dispatch_locator_missing');
   });

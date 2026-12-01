@@ -1,6 +1,6 @@
 # UI Boundary Role / Task / Review contracts
 
-UIB-02 adds optional, versioned metadata to existing role definitions, review
+These contracts add optional, versioned metadata to existing role definitions, review
 checkpoint tasks and execution ledger review records. Missing fields preserve
 the old contracts. This does not enable agent dispatch or UI enforcement.
 
@@ -122,10 +122,12 @@ reject accessors/hidden/symbol/unknown properties, and emit fixed error codes an
 schema paths without input values. Proxies and hostile modified JS intrinsics
 are outside this contract, as with the existing object-based schema APIs. Flat
 role/task objects and the 32-row fixed review shape are bounded before traversal.
-Serialized assessment input retains UIB-01's 4096-byte limit.
+Serialized assessment input keeps the assessment's 4096-byte limit.
 
-UIB-03 scanning/security deduplication, UIB-04 source/spec/render verification and
-independence, and UIB-05 actual render/accessibility validation are separate work.
+Text scanning, snapshot-bound review and rendered checks are separate APIs:
+[scanner](ui-boundary-scanner.md), [UI review](ui-review-api.md) and
+[browser collection](ui-boundary-browser-api.md). Security deduplication across
+external scanners is not provided.
 
 ## Pattern scan projection
 

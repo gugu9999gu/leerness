@@ -1,6 +1,6 @@
 # Task Scope Lock and hybrid review: opt-in operating contract
 
-**Development status: candidate, 2026-11-06.** This contract adds a small pure
+**Available in Leerness 2.0.0 as an opt-in developer API.** This contract adds a small pure
 assessor and independent review-packet generator. It is NOT a new mandatory
 model review, task database, job scheduler, reviewer engine, release gate or
 provider dispatcher. It reuses the current tracker, review-checkpoint,
@@ -55,7 +55,7 @@ Never infer spending or token usage from test counts.
 ## 3. Bottleneck and scope-split review (advisory)
 
 The initial pilot limits are 48 elapsed hours, three checkpoints, two
-no-progress checkpoints, two repeated failures, three review rounds, or
+no-progress checkpoints, two repeated failures, ten review rounds, or
 1,800,000 ms of validation execution. These are operational trial thresholds,
 not validated optima, new mandatory gates or automatic split instructions.
 The returned bottleneck state distinguishes known threshold crossings from
@@ -176,5 +176,5 @@ plus B's fresh independent final stage; avoid imposing it on every task.
 
 See [Lean defaults and native-first migration](lean-defaults-20261107.md).
 Existing project files and owner rules are never silently rewritten by this
-opt-in source candidate; they need a separate migration and evidence-based
+opt-in guidance; they need a separate migration and evidence-based
 acceptance. A candidate is not automated task closure.

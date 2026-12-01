@@ -42,7 +42,7 @@ check('--version', ['--version'], { match: s => /^\d+\.\d+\.\d+/.test(s.trim()) 
 
  
 check('init', ['init', tmp, '--yes', '--language', 'ko', '--skills', 'recommended']);
-check('status', ['status', tmp], { match: s => /present|존재|설치/.test(s) || true });
+check('status', ['status', tmp], { match: s => /present|존재|설치/.test(s) });
 check('verify (필수 파일)', ['verify', tmp]);
 
  

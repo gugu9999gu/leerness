@@ -9,6 +9,7 @@ process.on('message', async ({ s, mode, gate, port, cert, key, recoveryPolicy, r
   function pause(phase) {
     process.send({ phase }); const deadline = Date.now() + 120000;
     while (!fs.existsSync(gate)) { if (Date.now() > deadline) throw new Error('fixture_gate_timeout'); Atomics.wait(sleep, 0, 0, 10); }
+    process.send({ stage: 'resumed' });
   }
   G.run = (...args) => {
     const txn = String(args[2]);
@@ -32,6 +33,7 @@ process.on('message', async ({ s, mode, gate, port, cert, key, recoveryPolicy, r
   };
   let result;
   try {
+    if (['lookup', 'receipt', 'observe-receipt', 'before-observation', 'after-observation', 'recover-receipt', 'read', 'recover'].includes(mode)) process.send({ stage: 'prepared' });
     if (mode === 'lookup') result = { ok: true, value: await F.lookup(s, key) };
     else if (mode === 'receipt') result = { ok: true, value: await F.API.retrieveOpenAiUiReviewReceipt(s.root, F.encode(s.run), F.encode(s.input), F.encode(config.profile), key) };
     else if (['observe-receipt', 'before-observation', 'after-observation'].includes(mode)) result = { ok: true, value: await F.API.observeOpenAiUiReviewReceipt(s.root, F.encode(s.run), F.encode(s.input), F.encode(config.profile), key) };
@@ -46,6 +48,7 @@ process.on('message', async ({ s, mode, gate, port, cert, key, recoveryPolicy, r
       const h = F.API.prepareOpenAiUiReviewDispatch(s.root, F.encode(s.run), F.encode(s.request), F.encode(s.input),
         F.encode(config), recoveryPolicy === undefined ? undefined : F.encode(recoveryPolicy), receiptPolicy === undefined ? undefined : F.encode(receiptPolicy),
         observationPolicy === undefined ? undefined : F.encode(observationPolicy));
+      process.send({ stage: 'prepared' });
       result = { ok: true, value: await F.API.dispatchOpenAiUiReviewRun(h, h.requestDigest, key) };
     }
   } catch (e) { result = { ok: false, code: e.code || e.message }; }

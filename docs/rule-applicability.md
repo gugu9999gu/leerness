@@ -1,4 +1,4 @@
-# Rule applicability advisory (P-0023 A)
+# Rule applicability advisory
 
 `leerness rule assess --input '<JSON>' --json` evaluates explicit caller assertions.
 The input is a JSON literal, not a filename. Do not include credentials or personal

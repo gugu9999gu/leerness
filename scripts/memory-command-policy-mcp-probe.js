@@ -17,7 +17,7 @@ const call = (name,args,id=1) => ({ jsonrpc: '2.0', id, method: 'tools/call', pa
 function domain(p,s) { return Object.fromEntries(Object.entries(snapshot(p)).filter(([k])=>['.json','.md','.archive.md'].some(suffix=>k==='./.leerness/'+s+suffix))); }
 for (const s of ['decisions','lessons']) for (const kind of ['update','drop','restore']) {
   const name=kind==='restore'?'leerness_memory_restore':'leerness_'+(s==='decisions'?'decision_':'lesson_')+(kind==='drop'?'drop':s==='decisions'?'add':'save');
-  const args=kind==='restore'?{surface:s,target:'recover'}:kind==='drop'?{target:'base'}:s==='decisions'?{title:'fresh'}:{text:'fresh'};
+  const args=kind==='restore'?{surface:s,target:'revive'}:kind==='drop'?{target:'base'}:s==='decisions'?{title:'fresh'}:{text:'fresh'};
   for(const deny of [false,true])test('actual MCP '+s+' '+kind+' '+(deny?'rejection':'publication'),()=>{
     const p=fixture(s,[row(s,'base')],'\nPRIVATE suffix\n',{[s+'.archive.md']:'# Archive\n\n## 제거 2026-09-01 (target: "recover")\n'+renderLosslessArchiveEntries(s,[row(s,'revive')])+'\n'});
     const pol=policy();if(deny)pol.limits.source.maxInputBytes=1;const before=domain(p,s);

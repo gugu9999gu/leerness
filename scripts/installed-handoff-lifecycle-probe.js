@@ -8,16 +8,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const cp = require('child_process');
-const vm = require('vm');
-const assert = require('assert');
-const { childDiagnostics } = require('./e2e-child-diagnostics');
+const option = process.argv[2];
+const implementation = option && option !== '--watchdog-child'
+  ? path.resolve(option) : require.resolve('./installed-cleanroom-probe');
+const { spawnHandoff, checkHandoffSessions, disposeWorkspace, runCleanroom } = require(implementation);
 const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-installed-lifecycle-'));
  
-const filename = path.resolve(process.argv[2] || path.join(__dirname, 'installed-cleanroom-probe.js'));
-const source = fs.readFileSync(filename, 'utf8');
-const anchor = 'function spawnHandoff(cli, sessionId) {';
-assert.strictEqual(source.split(anchor).length, 2, 'unique handoff implementation');
-const helper = source.slice(source.indexOf(anchor), source.indexOf('\nasync function main()'));
 const results = [];
 const children = [];
 let failed = 0;
@@ -52,19 +48,15 @@ function load(options = {}) {
         ? (...values) => setTimeout(() => callback(...values), 850) : callback)
       : cp.spawn(actualFile, args, actualConfig));
   };
-  const context = {
-    cp: {
-      spawn: (...args) => intercepted('spawn', ...args),
+  const run = (cli, id) => {
+    if (process.argv.includes('--watchdog-child') && id === 'c') return new Promise(() => {});
+    return spawnHandoff(cli, id, {
+      root: arena, env: sessionId => ({ ...process.env, LEERNESS_SESSION_ID: sessionId }),
       execFile: (...args) => intercepted('execFile', ...args),
-    },
-    process, project: arena, childDiagnostics,
-    isolatedHandoffEnv: id => ({ ...process.env, LEERNESS_SESSION_ID: id }),
-    setTimeout: (fn, delay) => setTimeout(fn, delay === 180000 ? 750 : delay),
-    clearTimeout,
+      startTimer: (fn, delay) => setTimeout(fn, delay === 180000 ? 750 : delay),
+    });
   };
-  vm.createContext(context);
-  vm.runInContext(helper + '\nthis.run = spawnHandoff;', context, { filename });
-  return { run: context.run, calls, launched };
+  return { run, calls, launched };
 }
 
 async function measure(label, script, options, predicate) {
@@ -131,13 +123,27 @@ async function main() {
     && mixed.length === 3 && mixed[0].status === 0 && mixed[1].error?.code === 'EAGAIN'
     && mixed[2].status === 0 && good.launched.every(entry => entry.closed));
   await checkHandoffGate();
+  for (const ok of [false, true]) {
+    const evidence = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-retention-fixture-'));
+    const receipt = path.join(evidence, 'receipt.json');
+    fs.writeFileSync(receipt, '{"fixture":"handoff"}');
+    let result, finished = false;
+    try {
+      await runCleanroom({
+        workspace: evidence, projectDir: evidence, prepare: () => ({ cli: 'controlled' }),
+        collectHandoffs: async () => ({ ok, handoffs: [], observedSessions: {} }),
+        report: (_name, passed) => { result = passed; return passed; },
+        finish: () => { finished = true; },
+      });
+      if (ok) check('successful handoff continues and releases its workspace', result === true && finished && !fs.existsSync(evidence));
+      else check('failed handoff stops and retains evidence bytes', result === false && !finished
+        && fs.existsSync(receipt) && fs.readFileSync(receipt, 'utf8') === '{"fixture":"handoff"}');
+    } finally { if (fs.existsSync(evidence)) disposeWorkspace(evidence, false); }
+  }
 }
 
 function checkWatchdog() {
-  const mutant = path.join(arena, 'unsettled-handoff.cjs');
-  fs.writeFileSync(mutant, source.replace(anchor,
-    anchor + "\n  if (sessionId === 'c') return new Promise(() => {});"));
-  const child = cp.spawnSync(process.execPath, [__filename, mutant, '--watchdog-child'], {
+  const child = cp.spawnSync(process.execPath, [__filename, implementation, '--watchdog-child'], {
     encoding: 'utf8', timeout: 20000, maxBuffer: 1024 * 1024, windowsHide: true,
   });
   check('unsettled parallel packet fails with final verdict', child.status === 1
@@ -149,11 +155,6 @@ function checkWatchdog() {
 async function checkHandoffGate() {
    
    
-  const start = "  const sessionIds = ['cleanroom-codex-01'";
-  const end = '  preserveTempRoot = false;';
-  assert.strictEqual(source.split(start).length, 2);
-  assert.strictEqual(source.split(end).length, 2);
-  const block = source.slice(source.indexOf(start), source.indexOf(end) + end.length);
   const sessions = path.join(arena, '.leerness/cache/sessions');
   fs.mkdirSync(sessions, { recursive: true });
   for (const id of ['cleanroom-codex-01', 'cleanroom-claude-01', 'cleanroom-cursor-01', 'cleanroom-agent-04']) {
@@ -166,25 +167,19 @@ async function checkHandoffGate() {
     ['zero-with-signal', { signal: 'SIGKILL' }, false],
     ['nonzero-status', { status: 9 }, false],
   ]) {
-    let passed;
-    const context = { fs, path, project: arena, cli: 'controlled', process: { env: {} },
-      PRESENCE_CONTROL_ENV: new Set(), childDiagnostics, preserveTempRoot: false,
-      check: (_label, ok) => { passed = Boolean(ok); return passed; },
-      spawnHandoff: async (_cli, id) => ({ sessionId: id, status: 0, stdout: '', stderr: '', ...patch }),
-    };
-    vm.createContext(context);
-    await vm.runInContext('(async () => {\n' + block + '\n})()', context, { filename });
-    check('result gate and evidence retention: ' + label,
-      passed === expected && context.preserveTempRoot === !expected);
+    const verdict = await checkHandoffSessions(arena, 'controlled',
+      async (_cli, id, options) => {
+        if (options?.root !== arena) throw new Error('Handoff launched outside the supplied workspace');
+        return { sessionId: id, status: 0, stdout: '', stderr: '', ...patch };
+      });
+    check('installed handoff gate: ' + label, verdict.ok === expected && verdict.handoffs.length === 4);
   }
-  check('cleanup branch preserves failed handoff evidence', source.includes(
-    'if (preserveTempRoot) process.stderr.write(`Retained installed handoff evidence: ${resolved}\\n`);\n    else fs.rmSync(resolved, { recursive: true, force: true });'));
 }
 
 (async () => {
   try {
     await main();
-    if (process.argv[3] !== '--watchdog-child') checkWatchdog();
+    if (!process.argv.includes('--watchdog-child')) checkWatchdog();
   }
   finally {
      

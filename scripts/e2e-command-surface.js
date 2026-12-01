@@ -212,6 +212,10 @@ async function main() {
   r = run(root, ['policy', 'check', 'release publish', '--json']);
   const policyCheck = parseJson(r);
   check('policy check blocks publish and signals exit 1', r.status === 1 && policyCheck?.allowed === false, r.stdout || r.stderr);
+  for (const [command, allowed] of [['verify-claim T-0001', true], ['verify-claim T-0001 --referee ci', false], ['gate --require-referee ci', false]]) {
+    r = run(root, ['policy', 'check', command, '--json']);
+    check(`policy at read-only ${allowed ? 'allows' : 'blocks'}: ${command}`, r.status === (allowed ? 0 : 1) && parseJson(r)?.allowed === allowed, r.stdout || r.stderr);
+  }
 
    
   r = run(root, ['path-setup', '--json'], { timeout: 30000 });
@@ -254,7 +258,7 @@ async function main() {
   });
   children.add(webhook);
   try {
-    await waitForOutput(webhook, /listening on port/);
+    await waitForOutput(webhook, new RegExp(`listening on 127\\.0\\.0\\.1:${port}\\b`));
     const health = await request(port, 'GET', '/health');
     const healthJson = JSON.parse(health.body);
     check('webhook serve answers localhost health', health.status === 200 && healthJson.ok === true && healthJson.port === port, health.body);

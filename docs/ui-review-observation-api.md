@@ -1,6 +1,6 @@
 # UI review byte observations
 
-`lib/ui-review-observation.js` implements UIB-04B: it checks selected local bytes
+`lib/ui-review-observation.js` checks selected local bytes
 against a [UI review packet](ui-review-api.md), supplies private copies to one
 host callback, rechecks the originals, and validates the returned review receipt.
 The callback may be asynchronous. This is an operation-local library API with no

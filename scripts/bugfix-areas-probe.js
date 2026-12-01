@@ -285,6 +285,40 @@ test('an unreadable store is reported only when the evidence names files, and ch
   assert.ok(!none.stdout.includes('bugfix-receipts.json'), show(none));
 });
 
+test('a store made unreadable while the probe runs is refused, not overwritten', () => {
+  const P = fresh();
+  const A = fix(P, 'order status fix', 'status map missing', 'src');
+  const T = addTask(P, 'second fix');
+  const bad = '<<<<<<< HEAD\n[{"id":"' + A + '"}]\n';
+  const repro = 'node -e "require(\'fs\').writeFileSync(process.env.BF_STORE,process.env.BF_BAD);console.log(\'BADSIG\');process.exit(1)"';
+  const r = runIn(P, ['bugfix', 'start', T, '--repro', repro, '--expect-bad', 'BADSIG', '--path', P, '--json'], { ...env, BF_STORE: storeFile(P), BF_BAD: bad });
+  assert.notStrictEqual(r.status, 0, show(r));
+  assert.strictEqual(json(r, 'bugfix start').code, 'store_invalid', show(r));
+  assert.strictEqual(storeBytes(P), bad, 'store bytes changed');
+});
+
+test('a receipt saved by another process after this one read the store keeps both receipts\' fields', () => {
+  const P = fresh();
+  const A = addTask(P, 'concurrent receipt'); startFix(P, A);
+  const flags = { '--areas': 'src/orders.js' };
+  const exitBefore = process.exitCode;
+  const origLog = console.log; console.log = () => {};
+  try {
+    bugfix.bugfixCmd(P, 'receipt', [A], {
+      arg: (k, d) => (k in flags ? flags[k] : d), has: k => k in flags,
+      _withLock: (f, fn) => {
+        const list = JSON.parse(fs.readFileSync(f, 'utf8'));
+        list.find(e => e.id === A).rootCause = 'saved by the other receipt';
+        fs.writeFileSync(f, JSON.stringify(list, null, 2) + '\n');
+        return fn();
+      },
+    });
+  } finally { console.log = origLog; }
+  const exitAfter = process.exitCode; process.exitCode = exitBefore;
+  assert.ok(!exitAfter, 'receipt failed with exit ' + exitAfter);
+  assert.deepStrictEqual([entry(P, A).rootCause, entry(P, A).areas], ['saved by the other receipt', ['src/orders.js']]);
+});
+
 test('lookup: segment match, numeric order, relative paths only, case on case-insensitive systems', () => {
   const P = fresh();
   const A = fix(P, 'order status fix', 'status map missing', 'src/sync');
@@ -301,6 +335,45 @@ test('lookup: segment match, numeric order, relative paths only, case on case-in
   assert.deepStrictEqual(bugfix.fixesForFiles(P, ['src/sync/a.js'], 'T-1000').fixes.map(f => f.id), ['T-999'], 'excluded id');
   assert.deepStrictEqual(bugfix.fixesForFiles(P, [], null), { readable: true, fixes: [], skipped: [] });
 });
+
+for (const fault of ['ENOBUFS', 'ETIMEDOUT', 'ENOENT', 'signal', 'missing marker', 'exit zero', 'valid']) {
+  test('repeat observation: ' + fault, () => {
+    const dir = fresh(), id = addTask(dir, 'repeat observation');
+    const repro = 'fixture-repeat-observation';
+    const before = storeBytes(dir);
+    const observation = path.join(dir, 'observation.json');
+    const preload = path.join(dir, 'repeat-probe.cjs');
+    fs.writeFileSync(preload, [
+      "const cp = require('node:child_process'), fs = require('node:fs');",
+      "const trust = require(" + JSON.stringify(require.resolve('../lib/command-trust')) + ");",
+      "const spawn = cp.spawnSync; let calls = 0;",
+      "cp.spawnSync = function(cmd, opts) {",
+      "  if (cmd !== " + JSON.stringify(repro) + " || !opts?.shell) return spawn.apply(this, arguments);",
+      "  const r = {status:1, stdout:'BADSIG', stderr:''};",
+      "  if (++calls === 1) return r;",
+      "  switch (" + JSON.stringify(fault) + ") {",
+      "    case 'signal': return {...r, status:null, signal:'SIGTERM'};",
+      "    case 'missing marker': return {...r, stdout:'other'};",
+      "    case 'exit zero': return {...r, status:0};",
+      "    case 'valid': return r;",
+      "    default: return {...r, status:null, error:{code:" + JSON.stringify(fault) + "}};",
+      "  }",
+      "};",
+      "process.on('exit', () => fs.writeFileSync(" + JSON.stringify(observation) +
+        ", JSON.stringify({calls, approved:trust.trusted(process.cwd(),'bugfix'," + JSON.stringify([id, repro]) + ")})));",
+    ].join('\n'));
+    const result = cp.spawnSync(process.execPath, ['--require', preload, CLI, 'bugfix', 'start', id,
+      '--repro', repro, '--expect-bad', 'BADSIG', '--json'], { cwd: dir, env, encoding: 'utf8', timeout: 30000, windowsHide: true });
+    const valid = fault === 'valid';
+    assert.strictEqual(result.status, valid ? 0 : 1, show(result));
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(observation)), { calls: 2, approved: valid });
+    if (valid) assert.strictEqual(entry(dir, id).baseline.reproduced, 2);
+    else {
+      assert.strictEqual(json(result, fault).code, 'probe_not_reproducing');
+      assert.strictEqual(storeBytes(dir), before);
+    }
+  });
+}
 
 test('bugfix start points to --areas', () => {
   const P = fresh();

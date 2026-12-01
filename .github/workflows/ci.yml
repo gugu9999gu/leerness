@@ -16,6 +16,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     if: github.repository == 'gugu9999gu/leerness'
@@ -51,6 +54,8 @@ jobs:
           - { os: ubuntu-latest, node: 22, shard: 2, shards: 2 }
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
@@ -84,6 +89,8 @@ jobs:
           - { os: ubuntu-latest, node: 22, shard: 1, shards: 1 }
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
@@ -107,6 +114,8 @@ jobs:
           - { os: ubuntu-latest, shard: 1, shards: 1 }
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -137,6 +146,8 @@ jobs:
           - { os: ubuntu-latest, node: 22 }
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
@@ -150,6 +161,11 @@ jobs:
         env:
           LEERNESS_OFFLINE: "1"
         run: npm run test:state-scopes
+      - name: Standalone Skill installation and CLI coexistence
+        if: matrix.node == 22
+        env:
+          LEERNESS_OFFLINE: '1'
+        run: python scripts/standalone-skill-test.py -v
       - name: runtime compatibility (reader, writer admission, diagnostics)
         env:
           LEERNESS_OFFLINE: "1"
@@ -188,6 +204,8 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -209,6 +227,8 @@ jobs:
         node: [24, 26]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}

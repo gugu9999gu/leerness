@@ -4,12 +4,12 @@
 // same-stage session continuation, the --brief re-review view and tool-error vs rejected-input errors.
 const assert = require('assert'), fs = require('fs');
 module.exports = function register({ test, C, F, L, contract, round, second, fixture, issue, reject, staged, stagedFixture, stagedRound,
-  command, resolve }) {
+  command, resolve, normalResult }) {
   const transport = require('../lib/review-feedback-transport');
   const medium = (o = {}) => ({ ...issue('M-1', 'risk-escalation'), severity: 'medium', issue: '기존 빈 ID 경로가 요청을 보냄',
     evidence: ['src/user.js:40 existed before this change; test:empty-id fails on the reviewed revision'], ...o });
   const escalation = c => ({ ...second(c), verdict: 'NEEDS_DECISION', findings: [medium()],
-    criteriaResults: [{ criterionId: 'user-id', status: 'failed', evidence: ['test:empty-id still sends a request'] }] });
+    criteriaResults: [{ criterionId: 'user-id', status: 'failed', evidence: ['test:empty-id still sends a request'] }, normalResult()] });
   test('loop: a pre-existing medium defect found after round 1 stops honestly for a decision', () => {
     const c = contract(), root = fixture(c); F.submit(root, round(c));
     const other = { ...contract(), reviewId: 'other-review', taskId: 'T-OTHER' }; F.start(root, other);
@@ -70,25 +70,26 @@ module.exports = function register({ test, C, F, L, contract, round, second, fix
     assert.deepEqual(exhausted.stopReasons, ['round-budget-exhausted']); assert.equal(exhausted.outcome, 'decision-pending');
     assert.ok(transport.summarize(exhausted, 'ko').includes('[OUTCOME] decision-pending — 판단 대기'));
   });
-  test('loop: the review-wide budget adds up stages and flags budgets above the recommended three', () => {
-    const root = stagedFixture();
-    let s = F.submit(root, stagedRound({ stageId: 'first', roundId: 'r-1', session: 'rev-1', verdict: 'FAIL', findings: [issue()] }));
-    assert.deepEqual(s.goRoute.budget, { roundsUsed: 1, maxRounds: 3, remaining: 2 });
-    assert.deepEqual(s.goRoute.reviewBudget, { roundsUsed: 1, maxRounds: 5, remaining: 4, recommendedMax: 3 });
+  test('loop: the review-wide budget adds up stages and flags budgets above the recommended ten', () => {
+    const large = staged(); large.stages[0].maxRounds = 9;
+    const root = stagedFixture(large);
+    let s = F.submit(root, stagedRound({ contract: large, stageId: 'first', roundId: 'r-1', session: 'rev-1', verdict: 'FAIL', findings: [issue()] }));
+    assert.deepEqual(s.goRoute.budget, { roundsUsed: 1, maxRounds: 9, remaining: 8 });
+    assert.deepEqual(s.goRoute.reviewBudget, { roundsUsed: 1, maxRounds: 11, remaining: 10, recommendedMax: 10 });
     const en = transport.summarize(s, 'en');
-    assert.ok(en.includes('review total 1/5'), en); assert.ok(en.includes('above the 3 recommended for ordinary work'), en);
-    assert.ok(transport.summarize(s, 'ko').includes('일반 작업 권장치 3회를 넘습니다'));
+    assert.ok(en.includes('review total 1/11'), en); assert.ok(en.includes('above the 10 recommended for ordinary work'), en);
+    assert.ok(transport.summarize(s, 'ko').includes('일반 작업 권장치 10회를 넘습니다'));
     const lean = staged(); lean.stages[0].maxRounds = 2; lean.stages[1].maxRounds = 1; const lr = stagedFixture(lean);
     s = F.submit(lr, stagedRound({ contract: lean, stageId: 'first', roundId: 'r-1', session: 'rev-1' }));
-    assert.deepEqual(s.goRoute.reviewBudget, { roundsUsed: 1, maxRounds: 3, remaining: 1, recommendedMax: 3 });
+    assert.deepEqual(s.goRoute.reviewBudget, { roundsUsed: 1, maxRounds: 3, remaining: 1, recommendedMax: 10 });
     assert.ok(!transport.summarize(s, 'en').includes('recommended for ordinary work'));
-    const v1 = F.submit(fixture(), round()); assert.deepEqual(v1.goRoute.reviewBudget, { roundsUsed: 1, maxRounds: 3, remaining: 2, recommendedMax: 3 });
+    const v1 = F.submit(fixture(), round()); assert.deepEqual(v1.goRoute.reviewBudget, { roundsUsed: 1, maxRounds: 3, remaining: 2, recommendedMax: 10 });
   });
   test('loop: a same-stage re-review may continue its session; a new stage still needs its own', () => {
     const root = stagedFixture();
     let s = F.show(root, 'review-1'); assert.equal(s.goRoute.steps.find(x => x.code === 'request-review').continueSession, null);
     s = F.submit(root, stagedRound({ stageId: 'first', roundId: 'r-1', session: 'rev-1', verdict: 'FAIL', findings: [issue()] }));
-    const request = s.goRoute.steps.find(x => x.code === 'request-review'); assert.equal(request.continueSession, 'rev-1'); assert.equal(request.newSession, true);
+    const request = s.goRoute.steps.find(x => x.code === 'request-review'); assert.equal(request.continueSession, 'rev-1'); assert.equal(request.newSession, false);
     assert.ok(transport.summarize(s, 'en').includes("continuing this stage's session rev-1 where available"));
     assert.ok(transport.summarize(s, 'ko').includes('가능하면 이 단계가 쓴 세션 rev-1을 이어서'));
     s = F.submit(root, stagedRound({ stageId: 'first', roundId: 'r-2', expectedRound: 1, attempt: 'impl-2', rev: 'b', session: 'rev-1', resolutions: [resolve()] }));
@@ -98,11 +99,11 @@ module.exports = function register({ test, C, F, L, contract, round, second, fix
   });
   test('loop: show --brief gives a re-review only open findings and names the rest', () => {
     const c = contract(), root = fixture(c);
-    const two = { ...issue('I-2'), issue: '빈 문자열 ID도 요청됨', acceptanceCriteria: [{ id: 'empty-id', outcome: '빈 문자열에서는 요청 0회' }] };
+    const two = { ...issue('I-2'), issue: '빈 문자열 ID도 요청됨' };
     F.submit(root, { ...round(c), findings: [issue(), two, { ...issue('N-1', 'non-blocking'), severity: 'low' }] });
     F.submit(root, { ...second(c), verdict: 'FAIL', resolutions: [resolve(), resolve('unresolved', 'I-2')].map(x => x.issueId === 'I-2'
-      ? { ...x, checks: [{ criterionId: 'empty-id', status: 'failed', evidence: ['empty string still requests'] }] } : x),
-    criteriaResults: [{ criterionId: 'user-id', status: 'failed', evidence: ['test:empty-id fails'] }] });
+      ? { ...x, checks: [{ criterionId: 'impact-refusal', status: 'failed', evidence: ['empty string still requests'] }, resolve().checks[1]] } : x),
+    criteriaResults: [{ criterionId: 'user-id', status: 'failed', evidence: ['test:empty-id fails'] }, normalResult()] });
     const full = command(root, ['show', c.reviewId, '--json']), short = command(root, ['show', c.reviewId, '--json', '--brief']);
     assert.equal(short.status, full.status); assert.equal(short.status, 1);
     const b = JSON.parse(short.stdout).result;
@@ -114,7 +115,7 @@ module.exports = function register({ test, C, F, L, contract, round, second, fix
     assert.ok(short.stdout.length < full.stdout.length / 2, short.stdout.length + ' vs ' + full.stdout.length);
     const text = command(root, ['show', c.reviewId, '--brief', '--language', 'en']);
     assert.equal(text.status, 1);
-    for (const line of ['[REVIEW_BRIEF]', '[OUTCOME] fix-required', 'I-2 (high, blocking, unresolved)', '[ ] empty-id', '[PREVIOUS_ROUND]', '[RE_REVIEW_FOCUS]',
+    for (const line of ['[REVIEW_BRIEF]', '[OUTCOME] fix-required', 'I-2 (high, blocking, unresolved)', '[ ] impact-refusal', '[PREVIOUS_ROUND]', '[RE_REVIEW_FOCUS]',
       'resolved I-1; non-blocking N-1; 2 round(s)', 'leerness review-feedback show review-1 --json']) assert.ok(text.stdout.includes(line), line + '\n' + text.stdout);
     assert.ok(!text.stdout.includes('[RESOLVED_ISSUES]') && !text.stdout.includes('[WHY_IT_FAILS]'));
     assert.ok(command(root, ['show', c.reviewId, '--brief', '--language', 'ko']).stdout.includes('[OUTCOME] fix-required — 수정 필요'));

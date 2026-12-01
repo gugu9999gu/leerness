@@ -253,7 +253,7 @@ try {
   check('roles set remains functional for a valid store',
     setResult.status === 0 && afterSet.roles.coder.provider === 'codex'
       && afterSet.roles.coder.model === 'new-model'
-      && afterSet.roles.coder.persona === 'new persona');
+      && afterSet.roles.coder.persona === 'new persona' && afterSet.roles.coder.assignmentSource === 'user');
   check('roles set preserves unknown top-level and per-role fields',
     afterSet.futureTopLevel.keep === true && afterSet.roles.coder.futureRoleField.keep === true);
   check('roles set preserves accepted unknown fields inside primary and matching candidates',
@@ -265,7 +265,8 @@ try {
   const afterSuggest = JSON.parse(readStore(valid).toString('utf8'));
   check('roles suggest --apply preserves accepted unknown fields inside primary',
     suggestResult.status === 0
-      && afterSuggest.roles.coder.primary.extension === 'keep-primary',
+      && afterSuggest.roles.coder.primary.extension === 'keep-primary'
+      && afterSuggest.roles.coder.model === 'new-model' && afterSuggest.roles.coder.assignmentSource === 'user',
     suggestResult.stderr || suggestResult.stdout);
 
   const protoSet = run(valid, [
@@ -375,14 +376,27 @@ try {
     schemaVersion: 1,
     roles: { coder: { provider: legacyLongProvider, model: null, persona: '' } },
   }, null, 2) + '\n');
+  const registryFile = path.join(legacyLongRoot, '.leerness', 'providers.json');
+  const originalRegistry = fs.readFileSync(registryFile);
+  const mismatched = run(legacyLongRoot, ['provider', 'add', legacyLongProvider, '--bin', 'other-cli',
+    '--env-flag', 'LEERNESS_ENABLE_LEGACY_LONG', '--version-args=--version']);
+  check('an existing legacy ID cannot replace its command during approval',
+    mismatched.status !== 0 && fs.readFileSync(registryFile).equals(originalRegistry));
+  const legacyTrustEnv = require('./provider-probe-fixture').approveVersionProbes(legacyLongRoot, [
+    [legacyLongProvider, 'legacy-provider-cli', 'LEERNESS_ENABLE_LEGACY_LONG'],
+  ]);
+  check('confirming a previous-release provider preserves its original registry bytes',
+    fs.readFileSync(registryFile).equals(originalRegistry));
   const legacyLongList = run(legacyLongRoot, ['roles', 'list', '--json']);
   const legacyLongJson = jsonOf(legacyLongList);
   const legacyLongResolve = run(legacyLongRoot, ['agents', 'resolve', 'inspect', '--role', 'coder', '--json'], {
+    ...legacyTrustEnv,
     PATH: `${legacyLongBin}${path.delimiter}${process.env.PATH || ''}`,
     LEERNESS_ENABLE_LEGACY_LONG: '1',
   });
   const legacyLongResolved = jsonOf(legacyLongResolve);
   const legacyLongDispatch = run(legacyLongRoot, ['agents', 'dispatch', 'inspect one file', '--role', 'coder', '--json'], {
+    ...legacyTrustEnv,
     PATH: `${legacyLongBin}${path.delimiter}${process.env.PATH || ''}`,
     LEERNESS_ENABLE_LEGACY_LONG: '1',
   });
@@ -419,7 +433,8 @@ try {
     legacyLongRoot,
     ['agents', 'dispatch', task, '--to', legacyLongProvider, '--raw', '--json'],
     {
-      PATH: `${legacyLongBin}${path.delimiter}${process.env.PATH || ''}`,
+      ...legacyTrustEnv,
+    PATH: `${legacyLongBin}${path.delimiter}${process.env.PATH || ''}`,
       LEERNESS_ENABLE_LEGACY_LONG: '1',
     },
   ));
@@ -814,7 +829,7 @@ try {
     parentSwapReadState = roleStore.readRoleStore(parentSwapReadRoot);
   } finally { fs.openSync = originalOpenSyncForParentSwap; }
   check('role-store read rejects a parent swap between containment validation and file open',
-    !parentReadSwapped || (parentSwapReadState?.ok === false
+    parentReadSwapped && (parentSwapReadState?.ok === false
       && parentSwapReadState?.problems?.some(problem => problem.code === 'store-parent-identity-changed')),
     JSON.stringify(parentSwapReadState));
 

@@ -1,6 +1,6 @@
 # Review checkpoint advisory (RB-01)
 
-Status: experimental API on a local development branch; not published or automatically enabled in a review workflow. The additive [CLI/MCP read-only adapter](review-checkpoint-transport.md) exposes this exact assessor without persistence, dispatch, or approval. Existing review, independence, release, and verification rules are unchanged.
+Status: included in published Leerness 2.0.0 as an opt-in advisory API; not automatically enabled in a review workflow. The additive [CLI/MCP read-only adapter](review-checkpoint-transport.md) exposes this exact assessor without persistence, dispatch, or approval. Existing review, independence, release, and verification rules are unchanged.
 
 ## API and trust boundary
 
@@ -82,7 +82,7 @@ The JSON serialization limit is 65,536 UTF-8 bytes, with defensive limits on dep
 
 High/critical risk, any risk tag, or `risk-apply` triggers a risk checkpoint. High-risk/flagged tasks request security review; destructive migration also requests data and compatibility review. Incomplete work can therefore be `checkpoint: due` and `preparation: needs-evidence` at the same time. This asks for a narrow early-review packet; it does not wait until dangerous changes are applied. The v1 final-packet preparation check still requires the declared purpose, implementations, passing verification assertions, references, known size/risk, snapshot, and satisfied external dependencies. Failed or missing tests cannot become an approval.
 
-`inputDigest` uses SHA-256 over v1 canonical JSON (sorted object keys, array order preserved). It identifies the exact supplied metadata, not filesystem content or authenticated authorship. Code/evidence/limit changes alter it. Actual stale-review handling, immutable records, commit ancestry, reviewer identity, public/private policy authorization and final gate evaluation remain later RB-02/RB-03 work. Non-Git content snapshots do not imply Git durability.
+`inputDigest` uses SHA-256 over v1 canonical JSON (sorted object keys, array order preserved). It identifies the exact supplied metadata, not filesystem content or authenticated authorship. Code/evidence/limit changes alter it. Actual stale-review handling, immutable records, commit ancestry, reviewer identity, public/private policy authorization and final gate evaluation are not part of this assessor. Non-Git content snapshots do not imply Git durability.
 
 ## Errors and verification
 

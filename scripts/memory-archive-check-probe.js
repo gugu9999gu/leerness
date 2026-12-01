@@ -29,6 +29,7 @@ function check(name, fn) {
   catch (error) { results.push({ name, ok: false, error: error.message }); console.error(`FAIL ${name}: ${error.message}`); }
 }
 function run(project, args) {
+  if (args[0] === 'memory' && args[1] === 'restore') args = [...args, '--archive-group'];
   const r = cp.spawnSync(process.execPath, [cli, ...args, '--path', project, '--json'], { cwd: project, env, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024 });
   assert.strictEqual(r.error, undefined, r.error && r.error.message);
   return r;
@@ -256,7 +257,7 @@ try {
     const archived = fs.readFileSync(f.archive, 'utf8');
     assert.strictEqual(archived.split('\n- Archive check: ').length, 2, 'only the new drop has a record');
     success(restore(f, 'legacy'));
-    success(restore(f, 'recorded'));
+    success(restore(f, 'recorded one'));
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(f.json, 'utf8')).map(l => l.text).sort(), ['legacy one', 'recorded one']);
   });
 

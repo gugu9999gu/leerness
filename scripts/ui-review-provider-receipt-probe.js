@@ -2,7 +2,6 @@
 
 const assert = require('node:assert/strict');
 const D = require('../lib/ui-review-provider-receipt');
-const U = require('../lib/ui-review');
 const Q = require('../lib/openai-ui-review-request');
 const F = require('./ui-review-fixture');
 const input = F.fixture(), config = { provider: 'openai', model: 'fixture-model', store: true };

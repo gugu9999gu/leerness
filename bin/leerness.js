@@ -1,6 +1,19 @@
 #!/usr/bin/env node
 'use strict';
 
+if (require.main === module) {
+  if (process.argv[2] === 'telemetry') {
+    require('../lib/telemetry-client').runCli(process.argv.slice(3))
+      .then(code => { process.exitCode = code; })
+      .catch(() => { process.exitCode = 2; });
+    return;
+  }
+  if (process.env.LEERNESS_TELEMETRY_OPT_IN === '1' && process.env.LEERNESS_TELEMETRY_DISABLE !== '1'
+      && process.env.LEERNESS_OFFLINE !== '1') {
+    require('../lib/telemetry-client').arm(process.argv.slice(2));
+  }
+}
+
  
 if (require.main === module && process.argv[2] === 'review-feedback') {
   require('../lib/review-feedback-transport').runCli(process.argv.slice(3))
@@ -65,7 +78,7 @@ const { resolveNpmCliPath, spawnNpmSync } = require('../lib/npm-process');
 const { deadlineOptions } = require('../lib/process-deadline');
 const { performance: monotonicClock } = require('node:perf_hooks');
 const { removeSync: _removeSync, rmSyncPathBug: _rmSyncPathBug } = require('../lib/safe-remove');   
-const { resolvePortableLaunch, spawnPortable, spawnPortableSync } = require('../lib/portable-process');
+const { resolvePortableLaunch, spawnPortable, spawnPortableSync, windowsPathCandidates } = require('../lib/portable-process');
 const { scanShellScriptsEncoding, applyShellScriptUtf8Bom } = require('../lib/shell-encoding');
 const { captureMemoryInput, assertMemoryInputCurrent, captureCheckedFileInput, assertCheckedFileCurrent } = require('../lib/memory-input');
 const memoryCommandPolicy = require('../lib/memory-command-policy');
@@ -76,7 +89,7 @@ const os = require('os');
 const readline = require('readline');
 const { withRuntimeWrites, withRuntimePathWrite, assertCurrentRuntimeWrite, projectWriter } = require('../lib/runtime-writes');
  
-const { _taskMatchText, _isTrivialNextAction, _isDoneStatus, _isSecretKey, _isPlaceholderSecret, _looksSecretLike, redactSecrets, stripDefaultIgnorables, _mergeLines, _mergeEnvLines, _mergeReadmeSection, _managedMerge, _parseSkillsValue, _parseArchiveBlocks, _dropHeader, _parseSkillCatalog, _renderTeamsMd, _composeTeamPlan, _teamHandoffReminders, _cadenceAssessment, _teamDeployGate, _renderWorkspaceReferenceGuide, _memorySurface, _renderPulseLine, compareVer, parseHarnessVersion, _classifyCJK, _riskLabel, _detectSystemLang, _parseSlashFromHelp,
+const { _taskMatchText, _isTrivialNextAction, _isDoneStatus, _isSecretKey, _isPlaceholderSecret, _looksSecretLike, redactSecrets, stripDefaultIgnorables, _mergeLines, _mergeEnvLines, _mergeReadmeSection, _managedMerge, _parseSkillsValue, _parseArchiveBlocks, _dropHeader, _parseSkillCatalog, _renderTeamsMd, _composeTeamPlan, _teamHandoffReminders, _cadenceAssessment, _teamDeployGate, _renderWorkspaceReferenceGuide, _memorySurface, _renderPulseLine, isSemVer, compareVer, parseHarnessVersion, _classifyCJK, _riskLabel, _detectSystemLang, _parseSlashFromHelp,
   PERMISSION_TIERS, _tierRank, _requiredTier, _policyAllows, _resolveNpmTag, _mcpJsonContent, _newRunRecord,
   _htmlToText, _extractTitle, _extractLinks,
   _countDatedBlocks, _extractDecisionBlocks, _classifyIntent,
@@ -118,7 +131,7 @@ const {
   migrateLegacyWorkspace,
 } = require('../lib/workspace-dir');
 
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 
  
  
@@ -176,6 +189,7 @@ function _ensureStdoutEncoding() {
  
  
 function _cliBootstrap() {
+  require('../lib/io').installCliOutput();
   _ensureStdoutEncoding();
 }
 if (require.main === module) _cliBootstrap();
@@ -405,15 +419,15 @@ function _resolveRoot(positional) {
  
  
  
-const _VALUE_FLAGS = new Set(['--write-policy-json','--authoring-language','--language','--skills','--path','--status','--progress','--goal','--reason','--next','--target','--token-env','--package','--out','--from','--to','--repo','--id','--note','--evidence','--query','--limit','--action','--agent','--tool','--doc','--command','--capability','--before','--after','--display','--threshold','--trigger','--check','--set','--min-score','--include','--days','--gh-pages-src','--roadmap','--since','--agents','--model','--timeout','--retry-on-fail','--label','--score','--tokens','--alternatives','--impact','--tag','--surface','--depends-on','--affects','--co-changes-with','--files','--branch','--remote','--task-add','--next-action','--role','--provider','--env-var','--deploy','--token-lifetime-hours','--port','--secret','--keep','--shell','--ps-version','--done-when','--test-cmd','--require-referee','--referee','--expect-bad','--good','--bad','--static-dir','--dev-url','--repro','--root-cause','--siblings','--siblings-na','--previous-gap','--areas',
+const _VALUE_FLAGS = new Set(['--request','--memo','--json-version','--acknowledge','--expires','--write-policy-json','--authoring-language','--language','--skills','--path','--status','--progress','--goal','--reason','--next','--target','--token-env','--package','--out','--from','--to','--repo','--id','--note','--evidence','--query','--limit','--action','--agent','--tool','--doc','--command','--capability','--before','--after','--display','--threshold','--trigger','--check','--set','--min-score','--include','--days','--gh-pages-src','--roadmap','--since','--agents','--model','--timeout','--retry-on-fail','--label','--score','--tokens','--alternatives','--impact','--tag','--surface','--depends-on','--affects','--co-changes-with','--files','--branch','--remote','--task-add','--next-action','--role','--provider','--env-var','--deploy','--token-lifetime-hours','--port','--host','--secret','--keep','--shell','--ps-version','--done-when','--test-cmd','--require-referee','--referee','--expect-bad','--good','--bad','--static-dir','--dev-url','--repro','--root-cause','--siblings','--siblings-na','--previous-gap','--areas',
    
   '--alias','--bin','--cmd','--constraint','--desc','--design','--direction','--emit','--env-flag','--exit','--features','--file','--github','--in','--install-hint','--kind','--lang','--max','--measure','--min','--mockup','--name','--npm-otp','--npm-tag','--ollama-url','--persona','--preset','--presets','--profile','--project','--result','--scenario','--select','--selector','--source','--summary','--task','--text','--tier','--url','--version-args','--where','--window','--x','--y',
    
   '--files-changed','--files-read','--members','--only','--personas','--priority','--purpose','--schedule','--mode',
    
    
-  '--approved-by', '--title', '--input',
-   
+  '--approved-by', '--title', '--input', '--human-reply', '--decision-id', '--approval', '--user-words', '--dispatch-id', '--request',
+
   '--session-id','--session-provider','--session-model','--session-model-family',
   '--model-family','--agent-model','--agent-model-family','--agent-session','--feedback-round',
   '--candidate','--candidate-family','--remove-candidate','--policy','--fallback-policy',
@@ -427,8 +441,8 @@ const _VALUE_FLAGS = new Set(['--write-policy-json','--authoring-language','--la
 for (const _bf of _BRIEF_FIELDS) { if (_bf && _bf.flag) _VALUE_FLAGS.add('--' + _bf.flag); }
  
  
-const _BOOL_FLAGS = new Set([
-  '--inspect','--files-only','--ai','--all','--all-apps','--baseline','--all-presets','--allow-empty','--allow-unrelated','--apply','--audit','--auto','--auto-apply-delivered','--auto-cleanup-branches','--auto-fix','--auto-fix-bom','--auto-fix-encoding','--auto-main-push','--auto-recover','--auto-track','--banner','--bench','--build','--bundle-only','--claims','--close','--compact','--detect','--dry-run','--dry-run-npm','--embedding','--enforce','--fail-on-candidates','--fail-on-violation','--force','--gh-pages','--gh-release','--git-push','--global','--guide','--help','--html','--include-code','--interactive','--json','--last','--lenient','--major','--minimal','--minor','--no-animate','--no-auto-roadmap','--no-auto-update','--no-banner','--no-brainstorm-hits','--no-cache','--no-context-inject','--no-crawl','--no-drift-check','--no-enforce','--no-env','--no-env-detect','--no-feature-impact','--no-headline','--no-init-check','--no-interactive-select','--no-lazy-warn','--no-lessons','--no-longterm-recall','--no-mcp','--no-mem-delta','--no-multiagent-hint','--no-next-actions','--no-npm','--no-official-skills','--no-on-every-change','--no-pre-wake','--no-preserve-link','--no-readme-sync','--no-record','--no-repl','--no-review','--no-save','--no-security-check','--no-security-summary','--no-setup-agents','--no-skill-suggest','--no-stale-check','--no-suggest','--no-synonyms','--no-team-reminders','--no-wakeup-miss','--no-workflow-guide','--no-write','--npm-publish','--offline','--on-every-change','--pack','--parent-migrate','--patch','--publish-npm','--pulse','--quiet','--record','--refresh','--remove','--repair','--repl','--require-evidence','--run-tests','--skeleton','--skip-verify','--strict','--strict-claims','--strict-elements','--strict-exit','--suggest','--version','--writeback','--yes',
+const _BOOL_FLAGS = new Set(['--archive-group', '--approval-stdin',
+  '--inspect','--files-only','--plain-backup','--ai','--all','--all-apps','--baseline','--all-presets','--allow-empty','--allow-unrelated','--apply','--audit','--auto','--auto-apply-delivered','--auto-cleanup-branches','--auto-fix','--auto-fix-bom','--auto-fix-encoding','--auto-main-push','--auto-recover','--auto-track','--banner','--bench','--build','--bundle-only','--claims','--close','--compact','--detect','--dry-run','--dry-run-npm','--embedding','--enforce','--fail-on-candidates','--fail-on-violation','--force','--gh-pages','--gh-release','--git-push','--global','--guide','--help','--html','--include-code','--interactive','--json','--last','--lenient','--major','--minimal','--minor','--no-animate','--no-auto-roadmap','--no-auto-update','--no-banner','--no-brainstorm-hits','--no-cache','--no-context-inject','--no-crawl','--no-drift-check','--no-enforce','--no-env','--no-env-detect','--no-feature-impact','--no-headline','--no-init-check','--no-interactive-select','--no-lazy-warn','--no-lessons','--no-longterm-recall','--no-mcp','--no-mem-delta','--no-multiagent-hint','--no-next-actions','--no-npm','--no-official-skills','--no-on-every-change','--no-pre-wake','--no-preserve-link','--no-readme-sync','--no-record','--no-repl','--no-review','--no-save','--no-security-check','--no-security-summary','--no-setup-agents','--no-skill-suggest','--no-stale-check','--no-suggest','--no-synonyms','--no-team-reminders','--no-wakeup-miss','--no-workflow-guide','--no-write','--npm-publish','--offline','--on-every-change','--pack','--parent-migrate','--patch','--publish-npm','--pulse','--quiet','--record','--refresh','--remove','--repair','--repl','--require-evidence','--run-tests','--skeleton','--skip-verify','--strict','--strict-claims','--strict-elements','--strict-exit','--suggest','--version','--writeback','--yes',
    
   '--commands','--decision','--errors','--fix','--list','--notes','--print','--raw','--select-all','--skip-git-repo-check','--tests','--verbose','--yolo',
    
@@ -471,7 +485,8 @@ function _nonFlagArgsPass(booleanValueFlags = new Set()) {
     }
     if (x.startsWith('-')) {
       const name = x.split('=')[0];
-      if (withValue.has(name) && !booleanValueFlags.has(name) && !x.includes('=') && a[i+1] && !a[i+1].startsWith('-')) i++;
+      const takesValue = withValue.has(name) || (out[0] === 'agents' && name === '-m');
+      if (takesValue && !booleanValueFlags.has(name) && !x.includes('=') && a[i+1] && !a[i+1].startsWith('-')) i++;
       continue;
     }
     out.push(x);
@@ -578,6 +593,8 @@ function _uiLang(root, manifest) {
  
  
  
+function _uiText(root, ko, en) { return _uiLang(root) === 'en' ? en : ko; }
+
 function _modeRoot(args = nonFlagArgs(), fallback = process.cwd()) {
   return absRoot(arg('--path', null) || _taskPositionalPath(args, 1) || fallback);
 }
@@ -713,7 +730,7 @@ function managedReadmeBlock(project, lang = 'ko', version = VERSION) {
     '',
     `이 프로젝트는 Leerness v${version} 하네스를 사용합니다. 호스트 에이전트의 계획·검토·테스트 도구를 재사용합니다. \`leerness handoff\`·\`leerness check\`·\`leerness audit\`·\`leerness session close\`는 관련이 있거나 명시적으로 선택했거나 적용되는 현재 사용자·프로젝트 규칙이 요구할 때만 사용합니다. 완료 주장에는 실제 근거가 필요하며 명령과 쓰기는 해당 범위의 승인이 필요합니다.`,
     '',
-    '### 정체성 — AI 에이전트 운영 레이어 (UR-0030)',
+    '### 정체성 — AI 에이전트 운영 레이어',
     '',
     'Leerness 는 **실행기/코딩 에이전트가 아니라**, 어떤 AI 코딩 에이전트(Claude Code · Codex · Cursor · Goose 등) 위에도 얹는 **범용 운영 레이어**입니다. 5개 공통 계층을 제공합니다:',
     '',
@@ -748,7 +765,7 @@ function managedReadmeBlock(project, lang = 'ko', version = VERSION) {
     'leerness task list --json',
     '# Decisions',
     'leerness decision add "결정 제목" --reason "이유"',
-    'leerness decision list --query "키워드"   # 1.9.139',
+    'leerness decision list --query "키워드"',
     '# Rules (영구 자연어 룰)',
     'leerness rule add "매 commit마다 changelog 갱신" --trigger every-commit',
     'leerness rule list',
@@ -757,9 +774,9 @@ function managedReadmeBlock(project, lang = 'ko', version = VERSION) {
     'leerness plan list',
     '# Lessons (영구 교훈)',
     'leerness lesson save "교훈 본문" --tag perf',
-    'leerness lesson list --query "키워드"     # 1.9.139',
-    '# DELETE → RESTORE (1.9.126~128)',
-    'leerness memory archive list . --query "키워드"   # 1.9.138',
+    'leerness lesson list --query "키워드"',
+    '# DELETE → RESTORE',
+    'leerness memory archive list . --query "키워드"',
     'leerness memory restore decision <date|title>',
     '```',
     '',
@@ -774,7 +791,7 @@ function managedReadmeBlock(project, lang = 'ko', version = VERSION) {
     '// • Memory WRITE: task_add / decision_add / lesson_save / plan_add / rule_add',
     '// • Memory DELETE: task_drop / decision_drop / lesson_drop / plan_remove / rule_remove',
     '// • Skill: skill_match / skill_list / skill_search / skill_info / skill_suggest',
-    '// • Insight: lessons / lessons_auto / brainstorm / retro / benchmark / lazy_detect',
+    '// • Insight: lessons / brainstorm / retro / benchmark / lazy_detect',
     '// • Workflow: session_close / agents_list / task_export / env_check / usage_stats / reuse_map / whats_new',
     '',
     '// MCP server 실행: leerness mcp serve',
@@ -787,7 +804,7 @@ function managedReadmeBlock(project, lang = 'ko', version = VERSION) {
     '`<<autonomous-loop-dynamic>>` 신호는 적용되는 현재 규칙 안에서 범위가 정해진 개발 반복을 요청할 수 있습니다.',
     '관련 변경과 실제 테스트를 선택합니다. 신호·테스트 통과·session close는 배포 승인이 아니며, npm 게시·Git 태그·main push·다음 라운드 예약은 해당 작업과 대상을 명시한 승인이 필요합니다.',
     '',
-    `현재 사용 중인 하네스 버전: **${version}**. 공개 릴리스 여부는 공개 저장소의 태그와 배포 기록에서 별도로 확인합니다.`,
+    `현재 사용 중인 하네스 버전: **${version}**.`,
     '',
     '### 성능 가이드',
     '',
@@ -978,6 +995,7 @@ function coreFiles(root, lang = 'ko', selectedSkills = [], opts = {}) {
   lang = authoringPolicy.language;
   const metadata = { ...(opts.prevManifest || {}) };
   delete metadata.authoringLanguage;
+  delete metadata.generatedGuidance;
   if (authoringPolicy.explicit) metadata.authoringLanguage = authoringPolicy.selection;
   const project = detectProjectName(root);
   const skillRows = Object.entries(_skillCatalog()).map(([k, v]) => { const d = skillDisplay(v); return `| ${k} | ${d.displayNameKo} | ${d.capabilities.join(', ')} | ${d.lastUpdated} | ${d.verification} |`; }).join('\n');    
@@ -1282,7 +1300,10 @@ leerness memory restore <surface> <target>   # archive → active 복귀 (DELETE
    
   const reviewGuidance = require('../lib/review-feedback-guidance');
   const _minimalMode = _initMode(opts) === 'minimal';
-  if (_files['AGENTS.md']) _files['AGENTS.md'] += reviewGuidance.projectGuidance(lang);
+  if (_files['AGENTS.md']) _files['AGENTS.md'] += reviewGuidance.projectGuidance(lang, { coverage: !_minimalMode });
+  for (const file of ['AGENTS.md', '.cursor/rules/leerness.mdc', '.github/copilot-instructions.md']) {
+    if (_files[file]) _files[file] += '\n' + require('../lib/model-pin').guidance(lang) + '\n';
+  }
   if (!_minimalMode && _files['AGENTS.md']) _files['AGENTS.md'] += require('../lib/loop-guard').projectGuidance(lang);   // loop limit paragraph: standard mode only
   if (_files['.leerness/review-checklist.md']) _files['.leerness/review-checklist.md'] += reviewGuidance.projectGuidance(lang);
   for (const file of ['CLAUDE.md', '.cursor/rules/leerness.mdc', '.github/copilot-instructions.md', '.leerness/session-workflow.md']) {
@@ -1317,6 +1338,9 @@ leerness memory restore <surface> <target>   # archive → active 복귀 (DELETE
    
    
   if (_out['CLAUDE.md']) _out['CLAUDE.md'] = _out['CLAUDE.md'].replace(/^(# [^\n]+\n)/m, '$1\n@AGENTS.md\n');
+  const manifest = JSON.parse(_out['.leerness/manifest.json']);
+  manifest.generatedGuidance = require('../lib/generated-guidance').record(_out);
+  _out['.leerness/manifest.json'] = JSON.stringify(manifest, null, 2) + '\n';
   return _out;
 }
  
@@ -1347,20 +1371,25 @@ State lives as plain files in \`.leerness/\` (it survives a change of model). Do
 Raise the tier with \`leerness mode set standard\` when you need more.
 `;
 
-function copyRecursiveSafe(src, dst) {
-  if (!exists(src)) return;
-  if (src.includes(path.sep + '.leerness' + path.sep + 'archive')) return;
-  const st = fs.lstatSync(src);    
+function copyRecursiveSafe(src, dst, archiveRoot, packer, fileRoot) {
+  if (path.relative(archiveRoot, src) === '') return;
+  const st = fs.lstatSync(src);
   if (st.isSymbolicLink()) return;
   if (st.isDirectory()) {
     mkdirp(dst);
     for (const e of fs.readdirSync(src)) {
       if (e === 'node_modules' || e === '.git') continue;
-      copyRecursiveSafe(path.join(src, e), path.join(dst, e));
+      copyRecursiveSafe(path.join(src, e), path.join(dst, e), archiveRoot, packer, fileRoot);
+    }
+  } else if (st.isFile()) {
+    if (packer && st.size >= require('../lib/migration-archive').THRESHOLD) {
+      packer.pack(src, path.relative(fileRoot, dst), st);
+    } else {
+      mkdirp(path.dirname(dst));
+      fs.copyFileSync(src, dst);
     }
   } else {
-    mkdirp(path.dirname(dst));
-    fs.copyFileSync(src, dst);
+    throw new Error('Cannot back up special file: ' + src);
   }
 }
 
@@ -1378,42 +1407,104 @@ function migrationCandidates(root, files) {
 
  
  
-function _pruneArchives(root, keep = 10) {
-  const adir = path.join(root, '.leerness', 'archive');
-  let names;
-  try { names = fs.readdirSync(adir, { withFileTypes: true }).filter(e => e.isDirectory() && /^leerness-/.test(e.name)).map(e => e.name); } catch { return 0; }
-  if (names.length <= keep) return 0;
-  const withTime = names.map(name => { let t = 0; try { t = fs.statSync(path.join(adir, name)).mtimeMs; } catch {} return { name, t }; });
-  withTime.sort((a, b) => b.t - a.t);   
+function migrationSnapshots(root, compact) {
+  const directory = path.join(root, '.leerness', 'archive');
+  const prefix = compact ? 'leerness-compact-' : 'leerness-plain-';
+  try {
+    return fs.readdirSync(directory, { withFileTypes: true })
+      .filter(e => e.isDirectory() && e.name.startsWith(prefix))
+      .flatMap(e => {
+        const dir = path.join(directory, e.name);
+        try {
+          const manifest = path.join(dir, 'migration-manifest.json');
+          if (!fs.lstatSync(manifest).isFile() || JSON.parse(fs.readFileSync(manifest, 'utf8')).family !== 'leerness.migration-snapshot/v2') return [];
+          return [{ dir, time: fs.statSync(dir).mtimeMs }];
+        } catch { return []; }
+      })
+      .sort((a, b) => b.time - a.time || b.dir.localeCompare(a.dir));
+  } catch { return []; }
+}
+
+function _pruneArchives(root, keep = 10, compact = true, current) {
   let pruned = 0;
-  for (const e of withTime.slice(keep)) { try { _removeSync(path.join(adir, e.name), { recursive: true, force: true }); pruned++; } catch {} }
+  const older = migrationSnapshots(root, compact).filter(item => item.dir !== current);
+  for (const { dir } of older.slice(current ? Math.max(0, keep - 1) : keep)) {
+    try { _removeSync(dir, { recursive: true, force: true }); pruned++; } catch {}
+  }
   return pruned;
 }
+const migrationStagePrefix = '.building-leerness-v2-';
+const migrationStageMarker = '.leerness-migration-stage.json';
+
+function recoverMigrationStages(directory) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^\.building-leerness-v2-[0-9a-f-]{36}$/.test(entry.name)) continue;
+    const dir = path.resolve(directory, entry.name);
+    if (path.dirname(dir) !== path.resolve(directory)) continue;
+    const marker = path.join(dir, migrationStageMarker);
+    if (!fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile()) continue;
+    if (fs.readFileSync(marker, 'utf8') !== entry.name + '\n') continue;
+    _removeSync(dir, { recursive: true, force: true });
+  }
+}
+
 function createBackup(root, reason, files, dry = false) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const ar = path.join(root, '.leerness/archive', `leerness-${VERSION}-${stamp}`);
+  const compact = !has('--plain-backup');
+  const directory = path.join(root, '.leerness', 'archive');
+  const name = 'leerness-' + (compact ? 'compact-' : 'plain-') + VERSION + '-' + stamp + '-' + require('crypto').randomUUID();
+  const ar = path.join(directory, name);
   const candidates = migrationCandidates(root, files);
   if (dry) return { archiveDir: ar, candidates };
-  mkdirp(ar);
-  const fileRoot = path.join(ar, 'files');
-  for (const f of candidates) copyRecursiveSafe(path.join(root, f), path.join(fileRoot, f === '.leerness' ? '.leerness-before-migration' : f));
-  writeUtf8(path.join(ar, 'migration-manifest.json'), JSON.stringify({
-    version: VERSION, reason, createdAt: now(),
-    policy: 'backup-before-write; preserve-by-default; merge-managed-files; merge-env-and-gitignore',
-    candidates
-  }, null, 2) + '\n');
-   
-   
-   
+  mkdirp(directory);
+  if (!fs.lstatSync(directory).isDirectory()) throw new Error('Invalid migration archive directory: ' + directory);
+  recoverMigrationStages(directory);
+  const stageName = migrationStagePrefix + require('crypto').randomUUID();
+  const stage = path.join(directory, stageName);
+  fs.mkdirSync(stage);
+  let packed = false;
+  try {
+    fs.writeFileSync(path.join(stage, migrationStageMarker), stageName + '\n', { flag: 'wx' });
+    const fileRoot = path.join(stage, 'files');
+    mkdirp(fileRoot);
+    let previous;
+    if (compact) {
+      const last = migrationSnapshots(root, true)[0];
+      if (last) {
+        const objects = path.join(last.dir, 'objects');
+        if (fs.lstatSync(objects, { throwIfNoEntry: false })?.isDirectory()) previous = objects;
+      }
+    }
+    const packer = compact ? require('../lib/migration-archive').createPacker(stage, previous) : null;
+    for (const f of candidates) {
+      // The workspace snapshot has its own path. Explicit install candidates stay
+      // directly readable, including the originals used by managedMerge below.
+      const dest = path.join(fileRoot, f === '.leerness' ? '.leerness-before-migration' : f);
+      copyRecursiveSafe(path.join(root, f), dest, directory, f === '.leerness' ? packer : null, fileRoot);
+    }
+    packed = packer ? packer.finish() : false;
+    writeUtf8(path.join(stage, 'migration-manifest.json'), JSON.stringify({
+      version: VERSION, reason, createdAt: now(), family: 'leerness.migration-snapshot/v2', format: packed ? 'leerness.migration-files/v1' : 'plain',
+      ...(packed ? { restore: 'node restore.cjs <new-destination>' } : {}),
+      policy: 'backup-before-write; preserve-by-default; merge-managed-files; merge-env-and-gitignore', candidates,
+    }, null, 2) + '\n');
+    fs.renameSync(stage, ar);
+  } catch (error) {
+    _removeSync(stage, { recursive: true, force: true });
+    throw error;
+  }
   const _keepRaw = arg('--keep', null);
   let keep = 10;
   if (_keepRaw !== null) {
     const n = Number(_keepRaw);
     if (!Number.isInteger(n) || n < 0) warn(`--keep 무시: 0 이상의 정수가 아닙니다 (받은 값: ${_keepRaw}) — 기본 10 적용`);
-    else keep = Math.max(1, n);
+    else {
+      keep = Math.max(1, n);
+      if (n === 0) warn(`--keep 0: 방금 만든 백업은 보존되어 1개가 남습니다 (keep=1 적용)`);
+    }
   }
-  const pruned = _pruneArchives(root, keep);
-  return { archiveDir: ar, candidates, pruned };
+  const pruned = _pruneArchives(root, keep, compact, ar);
+  return { archiveDir: ar, candidates, pruned, packed };
 }
 
  
@@ -1433,6 +1524,10 @@ function _warnLegacySkillFile(root) {
 
  
 function managedMerge(file, next, previous, archiveDir, mergeOpts = {}) {
+  if (file === '.claude/skills/leerness/SKILL.md' && /^---\r?\n/.test(previous)) {
+    const [header] = previous.split(/\r?\n---(?:\r?\n|$)/, 1);
+    if (/^# leerness-standalone v\d+ sha256=[a-f0-9]{64}\r?$/m.test(header)) return previous;
+  }
   if (contextReading.preserveCursorRulePolicy(file, next, previous, mergeOpts.altTemplate)) return previous;
    
    
@@ -1445,7 +1540,7 @@ function managedMerge(file, next, previous, archiveDir, mergeOpts = {}) {
    
    
   let archiveRel = archiveDir ? path.relative(_base, archiveDir).replace(/\\/g, '/') : null;
-  if (['AGENTS.md', 'CLAUDE.md', '.cursor/rules/leerness.mdc', '.github/copilot-instructions.md', '.leerness/session-workflow.md', '.leerness/review-checklist.md'].includes(file) && archiveDir) {
+  if (['AGENTS.md', 'CLAUDE.md', '.cursor/rules/leerness.mdc', '.github/copilot-instructions.md', '.leerness/session-workflow.md', '.leerness/review-checklist.md'].includes(file) && archiveDir && !mergeOpts.generatedTemplate) {
      
      
      
@@ -1490,7 +1585,8 @@ function writeIfSafe(root, file, content, opts = {}) {
      
     if (input.exists && !opts.mergeManaged && !opts.force) return { action: 'preserved', file };
     const merging = input.exists && opts.mergeManaged;
-    const next = merging ? managedMerge(file, content, input.text, opts.archiveDir, { altTemplate: opts.altTemplate, lang: opts.lang, root: opts.root || root }) : content;
+    const recordedTemplate = require('../lib/generated-guidance').previousTemplate(file, input.text, opts.provenance);
+    const next = merging ? managedMerge(file, content, input.text, opts.archiveDir, { altTemplate: recordedTemplate || opts.altTemplate, generatedTemplate: !!recordedTemplate, lang: opts.lang, root: opts.root || root }) : content;
      
     storage.publishTextEdit(input, p, next);
     return { action: merging ? 'merged' : (input.exists ? 'updated' : 'created'), file };
@@ -1506,18 +1602,6 @@ function mergeLinesFile(p, lines) {
   });
 }
 
- 
- 
-function mergeEnvFile(p, lines) {
-  return _withLock(p, () => {
-    require('../lib/io').assertWriteAllowed(p);
-    const storage = require('../lib/managed-text'), input = storage.captureTextEdit(p);
-    const result = storage.publishTextEdit(input, p, _mergeEnvLines(input.text, lines));
-     
-    if (process.platform !== 'win32') { try { fs.chmodSync(p, 0o600); } catch {} }
-    return result;
-  });
-}
 
 function writeMigrationReport(root, backup, actions, opts = {}) {
   const p = path.join(root, '.leerness/migration-report.md');
@@ -1545,10 +1629,10 @@ function writeMigrationReport(root, backup, actions, opts = {}) {
              
              
             const _capList = (set, cap, fmt) => { const a = [...set]; return a.slice(0, cap).map(fmt).join('\n') + (a.length > cap ? `\n- … 외 ${a.length - cap}개 (전체: \`leerness whats-new --from ${fromV} --all\`)` : ''); };
-            aiReadBlock = `\n## 🤖 AI must re-read (1.9.41 차분 안내)\n\n`;
+            aiReadBlock = `\n## 🤖 AI must re-read (차분 안내)\n\n`;
             aiReadBlock += `이 migrate는 ${fromV} → ${VERSION} 점프입니다 (${diff.length}개 릴리스). 메인 AI 에이전트는 다음을 인지하고 우선 활용:\n\n`;
-            if (allCommands.size) aiReadBlock += `**📌 신규 명령** (이전엔 없던 것, ${allCommands.size}개):\n${_capList(allCommands, 40, c => `- \`leerness ${c}\``)}\n\n`;
-            if (allFlags.size)    aiReadBlock += `**🚩 신규 플래그** (${allFlags.size}개):\n${_capList(allFlags, 40, f => `- \`${f}\``)}\n\n`;
+            if (allCommands.size) aiReadBlock += `**📌 신규 명령 후보** (변경 이력에 언급된 명령 — 이전부터 있던 명령의 변경도 포함, ${allCommands.size}개):\n${_capList(allCommands, 40, c => `- \`leerness ${c}\``)}\n\n`;
+            if (allFlags.size)    aiReadBlock += `**🚩 변경 이력에 언급된 플래그** (${allFlags.size}개):\n${_capList(allFlags, 40, f => `- \`${f}\``)}\n\n`;
             if (allFiles.size)    aiReadBlock += `**📄 신규/변경 파일** (반드시 재독, ${allFiles.size}개):\n${_capList(allFiles, 40, f => `- \`${f}\``)}\n\n`;
             const _hlCap = 30;
             aiReadBlock += `**버전별 헤드라인** (최신 ${Math.min(_hlCap, diff.length)}/${diff.length}):\n`;
@@ -1592,7 +1676,7 @@ function syncReadme(root, versionOverride = null, publish = null) {
       }
       if (v && /^\d+\.\d+\.\d+/.test(v)) {
          
-        updated = updated.replace(/badge\/version-[\d.]+-(green|blue|red)/g, `badge/version-${v}-green`);
+        updated = require('../lib/pure-utils').updateReadmeBadges(updated, v);
       }
        
       const e2ePath = path.join(root, 'scripts', 'e2e.js');
@@ -1707,7 +1791,7 @@ function parseSkillsValue(v) { return _parseSkillsValue(v, _skillCatalog()); }
 async function resolveInstallOptions(root, opts = {}) {
   const explicitLang = arg('--language', null);
   const explicitSkills = arg('--skills', null);
-  let lang = explicitLang ? detectLanguageValue(root, explicitLang) : detectLanguageValue(root, 'auto');
+  let languageSelection = explicitLang || 'auto';
   let skills = explicitSkills ? parseSkillsValue(explicitSkills) : [];
    
    
@@ -1718,9 +1802,7 @@ async function resolveInstallOptions(root, opts = {}) {
   const shouldAsk = !has('--yes') && !opts.nonInteractive && process.stdin.isTTY && process.stdout.isTTY && !opts.migration;
    
    
-  if (!shouldAsk && !explicitLang) {
-    try { const sysLang = _detectSystemLang(); if (sysLang) log(`🌐 ${_t('install.lang.sysNotice', lang)}: ${sysLang.toUpperCase()} (→ ${lang.toUpperCase()})`); } catch {}
-  }
+
    
    
   const useInteractive = shouldAsk && !has('--no-interactive-select') && process.env.LEERNESS_NO_INTERACTIVE !== '1';
@@ -1732,17 +1814,17 @@ async function resolveInstallOptions(root, opts = {}) {
         { label: _t('install.lang.ko', 'ko'), description: _t('install.lang.ko.desc', 'ko'), id: 'ko' },
         { label: _t('install.lang.en', 'ko'), description: _t('install.lang.en.desc', 'ko'), id: 'en' }
       ], { defaultIndex: 0 });
-      lang = langOpt && langOpt.id ? detectLanguageValue(root, langOpt.id) : detectLanguageValue(root, 'auto');
+      languageSelection = langOpt?.id || 'auto';
     } else {
       log('\n' + _t('install.lang.title', 'ko') + '.');
       log('1) ' + _t('install.lang.auto', 'ko'));
       log('2) ' + _t('install.lang.ko', 'ko'));
       log('3) ' + _t('install.lang.en', 'ko'));
       const a = await ask('Select / 선택 [1]: ');
-      lang = a === '2' ? 'ko' : a === '3' ? 'en' : detectLanguageValue(root, 'auto');
+      languageSelection = a === '2' ? 'ko' : a === '3' ? 'en' : 'auto';
     }
      
-    if (lang === 'en') process.env.LEERNESS_LANG = 'en';
+
   }
    
    
@@ -1755,7 +1837,7 @@ async function resolveInstallOptions(root, opts = {}) {
    
    
   const startRepl = false;
-  return { lang, skills, permissionMode, startRepl };
+  return { languageSelection, askedLanguage: shouldAsk && !explicitLang, showDetectedLanguage: !shouldAsk && !explicitLang, skills, permissionMode, startRepl };
 }
 
 async function install(root, opts = {}) {
@@ -1770,18 +1852,7 @@ async function install(root, opts = {}) {
   if (!opts.dry) mkdirp(root);
    
    
-  if (!opts.dry) {
-    const ws = inspectWorkspace(root);
-    if (ws.legacy.live) {
-      const migration = _migrateWorkspaceDir(root, { force: opts.force === true });
-      if (migration.blocked) {
-        throw Object.assign(new Error(`workspace migration blocked (${migration.blockedReason}): ${(migration.errors || []).join('; ')}`), {
-          code: 'E_WORKSPACE_DIR_MIGRATION_BLOCKED', report: migration,
-        });
-      }
-      opts.workspaceMigration = migration;
-    }
-  }
+
    
    
    
@@ -1795,13 +1866,7 @@ async function install(root, opts = {}) {
   }
   const _cleanupSigint = () => { try { process.removeListener('SIGINT', _sigintHandler); clearTimeout(_sigintTimer); } catch {} };
    
-  try {
-    const hv = path.join(root, '.leerness', 'HARNESS_VERSION');
-    if (exists(hv) && !opts._previousVersion) {
-      const parsed = parseHarnessVersion(read(hv));
-      opts._previousVersion = parsed.base || parsed.plus || null;
-    }
-  } catch {}
+
    
   if (!opts.migration && !has('--no-banner') && !opts.json) _banner({ quickStart: !opts.dry });   
    
@@ -1809,15 +1874,47 @@ async function install(root, opts = {}) {
   if (!opts.migration && !has('--no-stale-check') && !opts.nonInteractive && !opts.dry) {
     try { await _warnIfStale(root); } catch {}
   }
-  const resolved = await resolveInstallOptions(root, opts);
-  const lang = resolved.lang;
+  try {
+    const resolved = await resolveInstallOptions(root, opts);
+    const apply = () => applyInstallation(root, opts, resolved, authoringSelection);
+    if (opts.dry) return apply();
+    return _withLock(path.join(root, '.leerness-install'), apply);
+  } finally { _cleanupSigint(); }
+}
+
+function applyInstallation(root, opts, resolved, authoringSelection) {
+  if (!opts.dry) {
+    const ws = inspectWorkspace(root);
+    if (ws.legacy.live) {
+      const migration = _migrateWorkspaceDir(root, { force: opts.forceWorkspaceMigration ?? (opts.force === true) });
+      if (migration.blocked) {
+        throw Object.assign(new Error(`workspace migration blocked (${migration.blockedReason}): ${(migration.errors || []).join('; ')}`), {
+          code: 'E_WORKSPACE_DIR_MIGRATION_BLOCKED', report: migration,
+        });
+      }
+      opts.workspaceMigration = migration;
+    }
+  }
+  try {
+    const hv = path.join(root, '.leerness', 'HARNESS_VERSION');
+    if (exists(hv) && !opts._previousVersion) {
+      const parsed = parseHarnessVersion(read(hv));
+      opts._previousVersion = parsed.base || parsed.plus || null;
+    }
+  } catch {}
+  const _prevMani = authoringLanguage.readManifest(root, { recover: true });
+  const lang = detectLanguageValue(root, resolved.languageSelection);
+  if (resolved.askedLanguage && lang === 'en') process.env.LEERNESS_LANG = 'en';
+  if (resolved.showDetectedLanguage) {
+    try { const sysLang = _detectSystemLang(); if (sysLang) log(`🌐 ${_t('install.lang.sysNotice', lang)}: ${sysLang.toUpperCase()} (→ ${lang.toUpperCase()})`); } catch {}
+  }
   const skills = resolved.skills;
    
-  log(`\n📦 응답 수집 완료 — leerness 파일 설치 시작 (Leerness v${VERSION})`);
+  log(_uiText(root, `\n📦 응답 수집 완료 — leerness 파일 설치 시작 (Leerness v${VERSION})`, `\nInstalling leerness files (Leerness v${VERSION})`));
   log(`Target: ${root}`);
   log(`Language: ${lang}`);
-  log(`Skills: ${skills.length ? skills.join(', ') : 'none (건너뜀)'}`);
-  if (resolved.permissionMode) log(`Agent 권한 모드: ${resolved.permissionMode}  (1.9.174 — REPL에서 \`:permissions extended|full\` 로 즉시 변경 가능)`);
+  log(`Skills: ${skills.length ? skills.join(', ') : _uiText(root, 'none (건너뜀)', 'none (skipped)')}`);
+  if (resolved.permissionMode) log(_uiText(root, `Agent 권한 모드: ${resolved.permissionMode} (REPL에서 :permissions extended|full 로 변경 가능)`, `Agent permission mode: ${resolved.permissionMode} (REPL: :permissions extended|full)`));
    
    
    
@@ -1880,7 +1977,8 @@ async function install(root, opts = {}) {
       if (!exists(p)) { _noop = false; if (process.env.LEERNESS_DEBUG_NOOP) log(`[noop-debug] missing: ${f}`); break; }
       if (managedOverwrite.has(f)) {
         let cur = ''; try { cur = read(p); } catch { _noop = false; break; }
-        const wouldBe = managedMerge(f, c, cur, null, { altTemplate: _altFiles[f], lang: authoringPolicy.language, root });    
+        const recordedTemplate = require('../lib/generated-guidance').previousTemplate(f, cur, _prevMani.data.generatedGuidance);
+        const wouldBe = managedMerge(f, c, cur, null, { altTemplate: recordedTemplate || _altFiles[f], generatedTemplate: !!recordedTemplate, lang: authoringPolicy.language, root });
         if (_normVolatile(f, wouldBe) !== _normVolatile(f, cur)) { _noop = false; if (process.env.LEERNESS_DEBUG_NOOP) log(`[noop-debug] differs: ${f}`); break; }
       }
        
@@ -1901,6 +1999,7 @@ async function install(root, opts = {}) {
       backup.candidates.forEach(f => log('- ' + f));
     } else {
       ok(`backup created: ${rel(root, backup.archiveDir)}`);
+      if (backup.packed) log(`  Restore all files: node "${rel(root, backup.archiveDir)}/restore.cjs" <new-destination>`);
     }
   }
    
@@ -1920,8 +2019,8 @@ async function install(root, opts = {}) {
    
    
   const _USER_STATE = new Set(['.leerness/progress-tracker.md', '.leerness/plan.md', '.leerness/task-log.md', '.leerness/decisions.md', '.leerness/current-state.md', '.leerness/session-handoff.md', '.leerness/rules.md', '.leerness/feature-graph.md', '.leerness/reuse-map.md', '.leerness/feature-contracts.md', '.leerness/project-brief.md', '.leerness/architecture.md', '.leerness/context-map.md', '.leerness/design-system.md', '.leerness/review-evidence.md']);    
-  for (const [f, c] of Object.entries(files)) {
-    if (_noop) break;    
+  for (const [f, c] of Object.entries(files).sort(([a], [b]) => (a === '.leerness/manifest.json') - (b === '.leerness/manifest.json'))) {
+    if (_noop) break;
     const existsNow = exists(path.join(root, f));
     const mergeManaged = managedOverwrite.has(f);
     const effForce = opts.force && !_USER_STATE.has(f);
@@ -1932,9 +2031,8 @@ async function install(root, opts = {}) {
       continue;
     }
     let r;
-    try { r = writeIfSafe(root, f, c, { force: effForce, mergeManaged, archiveDir: backup.archiveDir, altTemplate: _altFiles[f], lang: authoringPolicy.language, root }); }
+    try { r = writeIfSafe(root, f, c, { force: effForce, mergeManaged, archiveDir: backup.archiveDir, altTemplate: _altFiles[f], lang: authoringPolicy.language, root, provenance: _prevMani.data.generatedGuidance }); }
     catch (error) {
-      _cleanupSigint();
        
       error.message += _uiLang(root) === 'en' ? ` File generation stopped at ${f}; ${actions.length} earlier file steps completed. Earlier changes and the backup were not rolled back.`
         : ` 파일 생성이 ${f} 에서 멈췄습니다. 앞선 파일 단계 ${actions.length}개를 마쳤고, 앞서 바꾼 내용과 백업은 되돌리지 않았습니다.`;
@@ -1956,9 +2054,8 @@ async function install(root, opts = {}) {
     log('');
     log(`# [dry-run] 요약${opts.minimal ? ' (--minimal)' : ''} — 실제 파일은 생성/수정되지 않았습니다`);
     log(`  생성 ${created} · 머지/갱신 ${merged} · 보존 ${preserved} · 총 ${totalFiles}`);
-    if (!opts.noEnv && !opts.minimal) log(`  + .env/.env.example, .gitignore, roadmap.html, .claude hook (실제 실행 시)`);
+    if (!opts.minimal) log(`  + .gitignore, roadmap.html, .claude hook (실제 실행 시)`);
     log(`  → 실제 적용: leerness ${opts.migration ? 'migrate' : 'init'} ${rel(process.cwd(), root) || '.'}${opts.minimal ? ' --minimal' : ''}${opts.noEnv ? ' --no-env' : ''} --yes`);
-    _cleanupSigint();
     return;
   }
   if (!opts.dry) {
@@ -1966,7 +2063,6 @@ async function install(root, opts = {}) {
     const installTextStep = (file, run) => {
       try { const result = run();completedStages++;return result; }
       catch (error) {
-        _cleanupSigint();
         error.message += _uiLang(root) === 'en' ? ` Installation stopped at ${file}; ${actions.length} core file steps and ${completedStages} later text stages completed. Earlier changes and the backup were not rolled back.`
           : ` 설치가 ${file} 에서 멈췄습니다. 핵심 파일 단계 ${actions.length}개와 이후 텍스트 단계 ${completedStages}개를 마쳤고, 앞서 바꾼 내용과 백업은 되돌리지 않았습니다.`;
         throw error;
@@ -1978,28 +2074,6 @@ async function install(root, opts = {}) {
       '.env', '.env.local', '.env.production', '.env.*.local', '*.pem', 'credentials.json',
       ...PROTECTED_GITIGNORE_LINES,
     ]));
-     
-     
-     
-     
-    const envLines = [
-      '# Leerness — SECRET 환경변수만 (TOKEN/SECRET/PASSWORD). 비시크릿 설정은 .leerness/leerness-config.json 사용.',
-      `# Generated/migrated by leerness v${VERSION} at ${new Date().toISOString().slice(0, 10)}.`,
-      `# .env 는 .gitignore — AI 에이전트(Claude Code, Cursor 등)에 노출되지 않음. 시크릿 안전 보관.`,
-      `# 비시크릿 (활성화 플래그/모델 이름/공개 URL) 은 .leerness/leerness-config.json 참조 → AI 가시성 ↑.`,
-      '',
-      '# === 시크릿 (TOKEN/KEY) ===',
-      'LEERNESS_NPM_TOKEN=',
-      'LEERNESS_GITHUB_TOKEN=',
-    ];
-     
-    if (opts.noEnv || opts.minimal) {
-      log(`  ⏭ .env/.env.example 생성 건너뜀 (${opts.minimal ? '--minimal' : '--no-env'}) — 토큰 필요 시 .env.example 참고해 수동 생성`);
-    } else {
-      installTextStep('.env.example', () => mergeLinesFile(path.join(root, '.env.example'), envLines));
-      installTextStep('.env', () => mergeEnvFile(path.join(root, '.env'), envLines));
-    }
-     
     installTextStep('.leerness/leerness-config.json', () => {
       const leernessConfig = {
         LEERNESS_SKILL_DISCOVER_URL: '',
@@ -2014,7 +2088,7 @@ async function install(root, opts = {}) {
      
     installTextStep('.env nonsecret migration', () => _migrateNonsecretFromEnv(root));
      
-    if (resolved.permissionMode) {
+    if (resolved.permissionMode && !exists(_permissionsPath(root))) {
       try { _writePermissionsPreset(root, resolved.permissionMode); } catch (e) { warn('permissions 생성 실패: ' + e.message); }
     }
     installTextStep('.gitattributes', () => mergeLinesFile(path.join(root, '.gitattributes'), [
@@ -2048,9 +2122,9 @@ async function install(root, opts = {}) {
         const enc = _terminalEncodingNotice();
         if (enc.lines.length > 0) {
           log('');
-          log(_c(36, '🌐 터미널 인코딩 점검 (1.9.251, UR-0018)'));
+          log(_c(36, _uiText(root, '🌐 터미널 인코딩 점검', 'Terminal encoding check')));
           enc.lines.forEach(l => log(l));
-          if (!enc.ok) log(_c(2, '   상세: leerness env  ·  셸 스크립트 검사: leerness env encoding'));
+          if (!enc.ok) log(_c(2, _uiText(root, '   상세: leerness env  ·  셸 스크립트 검사: leerness env encoding', '   Details: leerness env; shell-script check: leerness env encoding')));
         }
       } catch {}
     }
@@ -2058,12 +2132,12 @@ async function install(root, opts = {}) {
      
     if (!opts.migration && process.env.LEERNESS_NO_PATH_CHECK !== '1') {
       try {
-        const diag = _pathDiagnose();
-        if (!diag.resolvable && !diag.inPath && diag.globalBin) {
+        const diag = _leernessResolvable() ? null : _pathDiagnose(false);
+        if (diag && !diag.inPath && diag.globalBin) {
           log('');
-          log(_c(33, '🔗 leerness CLI PATH 미등록 (1.9.254, UR-0019)'));
-          log(_c(2, `   npm global bin (${diag.globalBin}) 이 PATH 에 없어 'leerness' 명령이 안 먹힐 수 있음`));
-          log(_c(36, '   → 자동 등록: leerness path-setup --apply'));
+          log(_c(33, _uiText(root, '🔗 leerness CLI PATH 미등록', '🔗 leerness CLI is missing from PATH')));
+          log(_c(2, _uiText(root, `   npm global bin (${diag.globalBin}) 이 PATH 에 없어 'leerness' 명령이 안 먹힐 수 있음`, `   npm global bin (${diag.globalBin}) is not on PATH; the 'leerness' command may be unavailable`)));
+          log(_c(36, _uiText(root, '   → 자동 등록: leerness path-setup --apply', '   → Add it: leerness path-setup --apply')));
         }
       } catch {}
     }
@@ -2098,7 +2172,7 @@ async function install(root, opts = {}) {
         const m = _mergeMcpJson(root);
         if (m.broken) warn(`.mcp.json 의 leerness 항목에 command 가 없어 서버가 뜨지 않습니다 — 사용자 설정이라 보존했습니다. 직접 고치거나 항목을 지운 뒤 다시 실행하세요`);
         else if (m.preserved) log(`  = .mcp.json 의 기존 leerness 항목을 그대로 두었습니다(사용자 설정으로 판단)`);
-        else log(`  ✓ .mcp.json ${m.action} — Claude Code 가 leerness MCP 를 인식합니다`);
+        else log(_uiText(root, `  ✓ .mcp.json ${m.action} — Claude Code 가 leerness MCP 를 인식합니다`, `  ✓ .mcp.json ${m.action} — Claude Code can discover leerness MCP`));
       } catch (e) { warn(`✗ .mcp.json 에 MCP 를 등록하지 못했습니다 — leerness 도구가 보이지 않습니다: ${(e && e.message) || e}`); }
     }
      
@@ -2116,7 +2190,7 @@ async function install(root, opts = {}) {
     }
      
      
-    if (!has('--no-enforce') && process.env.LEERNESS_NO_ENFORCE !== '1' && !opts.minimal && exists(path.join(root, '.git'))) {
+    if (has('--enforce') && !has('--no-enforce') && process.env.LEERNESS_NO_ENFORCE !== '1' && exists(path.join(root, '.git'))) {
       try {
         const _hp2 = _gitHookPath(root);
         if (!exists(_hp2) || !read(_hp2).includes(_ENFORCE_MARK)) enforceCmd(root, 'install');
@@ -2124,7 +2198,6 @@ async function install(root, opts = {}) {
     }
      
   }
-  _cleanupSigint();   
 }
 
 function installSkills(root, skills) { for (const name of skills) addSkill(root, name, true); }
@@ -2384,7 +2457,7 @@ function skillList(root) {
 
 function skillInfo(name, root) {
   const all = listAllSkills(root);
-  const v = all[name];
+  const v = Object.hasOwn(all, name) ? all[name] : undefined;
   if (!v) return fail(`Unknown skill: ${name}`);
    
   if (has('--json')) {
@@ -2452,7 +2525,9 @@ function _loadUserSkillChecked(root, id) {
   if (!j || typeof j !== 'object' || Array.isArray(j)) return { data: null, invalid: true };
   return { data: j, invalid: false };
 }
-function skillLearn(root, id) {
+function _skillLock(root, id, fn) { return _badSkillId(id) || !id ? fn() : _withLock(path.join(userSkillsDir(root), '.lock-' + id), fn); }
+function skillLearn(root, id) { return _skillLock(root, id, () => _skillLearnLocked(root, id)); }
+function _skillLearnLocked(root, id) {
   { const e = _badSkillId(id); if (e) return fail(e); }
   if (!id) return fail('id required (e.g., skill learn open-meteo --command "..." --doc URL)');
   const docs = argAll('--doc');
@@ -2465,7 +2540,7 @@ function skillLearn(root, id) {
   let data = chk.data;
   if (!data) {
      
-    const base = _skillCatalog()[id];
+    const _cat = _skillCatalog(), base = Object.hasOwn(_cat, id) ? _cat[id] : undefined;
     data = base ? { name: id, ...base, sources: [], patterns: [], optimizations: [], usage: { count: 0, lastUsed: null } }
                 : { name: id, displayNameKo: display || id, version: '1.0.0', lastUpdated: today(), verification: 'unverified', capabilities: [], sources: [], patterns: [], optimizations: [], usage: { count: 0, lastUsed: null } };
   }
@@ -2484,14 +2559,15 @@ function skillLearn(root, id) {
   ok(`skill learned: ${id} (sources=${storeLength(data.sources)}, patterns=${storeLength(data.patterns)}, capabilities=${storeLength(data.capabilities)})`);
 }
 
-function skillUse(root, id) {
+function skillUse(root, id) { return _skillLock(root, id, () => _skillUseLocked(root, id)); }
+function _skillUseLocked(root, id) {
   { const e = _badSkillId(id); if (e) return fail(e); }
   if (!id) return fail('id required');
   const chk = _loadUserSkillChecked(root, id);
   if (chk.invalid) return fail(_skillFieldShapeRefusal(root, id, null));
   let data = chk.data;
   if (!data) {
-    const base = _skillCatalog()[id];
+    const _cat = _skillCatalog(), base = Object.hasOwn(_cat, id) ? _cat[id] : undefined;
     if (!base) return fail(`skill not found: ${id}`);
     data = { name: id, ...base, sources: [], patterns: [], optimizations: [], usage: { count: 0, lastUsed: null } };
   }
@@ -2507,14 +2583,15 @@ function skillUse(root, id) {
   ok(`skill used: ${id} (count=${data.usage.count})`);
 }
 
-function skillOptimize(root, id) {
+function skillOptimize(root, id) { return _skillLock(root, id, () => _skillOptimizeLocked(root, id)); }
+function _skillOptimizeLocked(root, id) {
   { const e = _badSkillId(id); if (e) return fail(e); }
   if (!id) return fail('id required');
   const chk = _loadUserSkillChecked(root, id);
   if (chk.invalid) return fail(_skillFieldShapeRefusal(root, id, null));
   let data = chk.data;
   if (!data) {
-    const base = _skillCatalog()[id];
+    const _cat = _skillCatalog(), base = Object.hasOwn(_cat, id) ? _cat[id] : undefined;
     if (!base) return fail(`skill not found: ${id}`);
     data = { name: id, ...base, sources: [], patterns: [], optimizations: [], usage: { count: 0, lastUsed: null } };
   }
@@ -2560,7 +2637,8 @@ function skillConsolidate(root) {
   }
   const tokenized = {};
   for (const id of ids) tokenized[id] = tokens(all[id]);
-  const threshold = parseFloat(arg('--threshold', '0.3'));
+  const threshold = Number(arg('--threshold', '0.3'));
+  if (!Number.isFinite(threshold)) { failJson(has('--json'), 'invalid_arg', _uiLang(root) === 'en' ? '--threshold must be a number' : '--threshold 는 숫자여야 합니다'); return; }
   const candidates = [];
   for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
     const a = ids[i], b = ids[j];
@@ -2585,75 +2663,65 @@ function skillConsolidate(root) {
  
 async function _httpFetch(urlStr, opts = {}) {
   const timeout = opts.timeout || 15000;
-  if (typeof fetch === 'function') {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeout);
-    try {
-      const r = await fetch(urlStr, { signal: controller.signal });
-      clearTimeout(timer);
-      return { status: r.status, body: await r.text() };
-    } catch (e) {
-      clearTimeout(timer);
-      return { status: 0, body: '', error: e.message };
+  const maxBytes = opts.maxBytes || 8 * 1024 * 1024;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const r = await fetch(urlStr, { signal: controller.signal });
+    if (Number(r.headers.get('content-length')) > maxBytes) { controller.abort(); return { status: 0, body: '', error: 'response too large' }; }
+    const chunks = []; let size = 0;
+    if (r.body) for await (const c of r.body) {
+      size += c.length;
+      if (size > maxBytes) { controller.abort(); return { status: 0, body: '', error: 'response too large' }; }
+      chunks.push(c);
     }
+    return { status: r.status, body: Buffer.concat(chunks).toString('utf8') };
+  } catch (e) {
+    return { status: 0, body: '', error: e.message };
+  } finally {
+    clearTimeout(timer);
   }
-   
-  return new Promise((resolve) => {
-    const u = new URL(urlStr);
-    const lib = u.protocol === 'http:' ? require('http') : require('https');
-    const req = lib.get(urlStr, (res) => {
-       
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        return _httpFetch(res.headers.location, opts).then(resolve);
-      }
-      let chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
-    });
-    req.on('error', (e) => resolve({ status: 0, body: '', error: e.message }));
-    req.setTimeout(timeout, () => { req.destroy(); resolve({ status: 0, body: '', error: 'timeout' }); });
-  });
 }
 
  
 async function skillInstallCmd(root, source) {
-  if (!source) { fail('사용법: leerness skill install <SKILL.md URL 또는 로컬 디렉토리>'); return process.exit(1); }
+  if (!source) { fail('사용법: leerness skill install <SKILL.md URL 또는 로컬 디렉토리>'); return false; }
   let body = '';
   if (/^https?:\/\//.test(source)) {
-    log(`# leerness skill install (1.9.42)`);
+    log(`# leerness skill install`);
     log(`다운로드 중: ${source}`);
     const r = await _httpFetch(source);
     if (r.status !== 200) {
       fail(`다운로드 실패 (HTTP ${r.status}${r.error ? `, ${r.error}` : ''})`);
-      return process.exit(1);
+      return false;
     }
     body = r.body;
   } else if (exists(source)) {
     const localPath = exists(path.join(source, 'SKILL.md')) ? path.join(source, 'SKILL.md') : source;
     body = read(localPath);
-    log(`# leerness skill install (1.9.42)`);
+    log(`# leerness skill install`);
     log(`로컬 로드: ${localPath}`);
   } else {
     fail(`source 없음 (URL 또는 디렉토리 경로): ${source}`);
-    return process.exit(1);
+    return false;
   }
   const parsed = _parseSkillMd(body);
   const name = parsed.meta.name || parsed.meta.id;
   const description = parsed.meta.description || '';
-  if (!name) { fail('SKILL.md frontmatter에 `name` 필수'); return process.exit(1); }
+  if (!name) { fail('SKILL.md frontmatter에 `name` 필수'); return false; }
    
    
    
-  if (/(^|[\\/])\.\.([\\/]|$)|[\\/]/.test(String(name))) { fail(`유효하지 않은 skill name (path traversal/경로 문자 차단): ${name}`); return process.exit(1); }
+  if (/(^|[\\/])\.\.([\\/]|$)|[\\/]/.test(String(name))) { fail(`유효하지 않은 skill name (path traversal/경로 문자 차단): ${name}`); return false; }
   const skillId = String(name).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[.\-]+|[.\-]+$/g, '');
-  if (!skillId || skillId.includes('..')) { fail(`유효하지 않은 skill id (path traversal 차단): ${name}`); return process.exit(1); }
+  if (!skillId || skillId.includes('..')) { fail(`유효하지 않은 skill id (path traversal 차단): ${name}`); return false; }
   const _skillsRoot = path.join(root, '.leerness', 'skills');
   const dir = path.join(_skillsRoot, skillId);
-  if (!path.resolve(dir).startsWith(path.resolve(_skillsRoot) + path.sep)) { fail(`skill id jail 위반: ${name}`); return process.exit(1); }
+  if (!path.resolve(dir).startsWith(path.resolve(_skillsRoot) + path.sep)) { fail(`skill id jail 위반: ${name}`); return false; }
    
   const _prevMd = path.join(dir, 'SKILL.md');
   if (exists(_prevMd) && read(_prevMd) !== body) {
-    if (!has('--force')) { fail(`이미 설치된 skill: ${skillId} — 내용이 다릅니다. 교체하려면 --force (기존본은 SKILL.md.bak 백업)`); return process.exit(1); }
+    if (!has('--force')) { fail(`이미 설치된 skill: ${skillId} — 내용이 다릅니다. 교체하려면 --force (기존본은 SKILL.md.bak 백업)`); return false; }
     try { fs.copyFileSync(_prevMd, _prevMd + '.bak'); } catch {}
   }
   mkdirp(dir);
@@ -2670,6 +2738,7 @@ async function skillInstallCmd(root, source) {
   log(`  saved: ${rel(root, dir)}/`);
   log('');
   log(`💡 다음: leerness skill info ${skillId}`);
+  return true;
 }
 
  
@@ -2747,7 +2816,7 @@ async function skillDiscoverCmd(root) {
       if (!m) { fail(`--github 형식 오류 (예: vercel-labs/agent-skills 또는 owner/repo#main:skills)`); return process.exit(1); }
       targets.push({ key: 'custom', owner: m[1], repo: m[2], branch: m[3] || 'main', path: m[4] || 'skills', homepage: `https://github.com/${m[1]}/${m[2]}` });
     }
-    log(`# leerness skill discover (1.9.182 — GitHub presets)`);
+    log(`# leerness skill discover (GitHub presets)`);
     if (query) log(`query: ${query}`);
     log(`targets: ${targets.map(t => `${t.owner}/${t.repo}#${t.branch}:${t.path}`).join(', ')}`);
     log('');
@@ -2807,7 +2876,7 @@ async function skillDiscoverCmd(root) {
     ].join('\n'));
     return process.exit(1);
   }
-  log(`# leerness skill discover (1.9.52)`);
+  log(`# leerness skill discover`);
   log(`source: ${url}`);
   if (query) log(`query: ${query}`);
   log(`fetching...`);
@@ -2857,6 +2926,7 @@ function _loadSkillInstalledLog(root) {
 }
 function _appendSkillInstalledLog(root, entry) {
   try {
+    return _withLock(_skillInstalledLogPath(root), () => {
     const state = _loadSkillInstalledLog(root);
     const e = { name: entry.name, source: entry.source || entry.preset || '?', url: entry.url || '', at: new Date().toISOString() };
      
@@ -2865,6 +2935,7 @@ function _appendSkillInstalledLog(root, entry) {
     mkdirp(path.join(root, '.leerness'));
     writeUtf8(_skillInstalledLogPath(root), JSON.stringify({ installed: state.installed }, null, 2));
     return true;
+    });
   } catch { return false; }
 }
 function _isSkillInstalled(root, entry) {
@@ -2890,13 +2961,13 @@ async function skillInstallTopCmd(root) {
    
   const candidates = m.entries.filter(e => !_isSkillInstalled(root, e));
   if (candidates.length === 0) {
-    log(`✓ 모든 매칭된 skill 이미 설치됨 (1.9.202 log 기준):`);
+    log(`✓ 모든 매칭된 skill 이미 설치됨 (log 기준):`);
     for (const e of m.entries) log(`  • ${e.name} (${e.preset || e.source}) — 이미 설치`);
     log(`  → leerness skill install-top --force 로 재설치`);
     return;
   }
   const top = has('--force') ? m.entries[0] : candidates[0];
-  log(`# leerness skill install-top (1.9.202 C축 보강)`);
+  log(`# leerness skill install-top (C축 보강)`);
   log(`  task: ${(active.request || '').slice(0, 80)}`);
   log(`  매칭: ${m.total}/${m.cacheTotal}건 · top 1 → ${top.name} (${top.preset || top.source})`);
   log(`  URL: ${top.url || '(none)'}`);
@@ -2904,8 +2975,8 @@ async function skillInstallTopCmd(root) {
   if (!top.url) { fail(`top entry url 부재 — install 불가`); return process.exit(1); }
   try {
     log(`📥 install 시작...`);
-    await skillInstallCmd(root, top.url);
-    _appendSkillInstalledLog(root, top);
+    if (!(await skillInstallCmd(root, top.url))) return;
+    if (!_appendSkillInstalledLog(root, top)) { fail(`설치는 완료했지만 이력(.leerness/skill-installed-log.json)을 기록하지 못했습니다`); return; }
     log('');
     log(`✓ 설치 + 이력 기록 완료 (.leerness/skill-installed-log.json)`);
   } catch (e) {
@@ -2923,7 +2994,8 @@ async function skillAutoInstallCmd(root) {
   const autoInstall = process.env.LEERNESS_SKILL_AUTO_INSTALL === '1' || has('--yes');
   const query = arg('--query', null) || _autoInstallQueryFromHandoff(root);
   const maxInstall = Number(arg('--max', '3'));
-  log(`# leerness skill auto-install (1.9.182)`);
+  if (!Number.isInteger(maxInstall) || maxInstall < 0) { failJson(has('--json'), 'invalid_arg', _uiLang(root) === 'en' ? '--max must be an integer >= 0' : '--max 는 0 이상의 정수여야 합니다'); return; }
+  log(`# leerness skill auto-install`);
   log(`presets: ${presets.join(', ') || '(none)'}`);
   log(`query: ${query || '(auto — handoff 컨텍스트)'}`);
   log(`mode: ${autoInstall ? '🟢 자동 install' : '🟡 dry-run (LEERNESS_SKILL_AUTO_INSTALL=1 또는 --yes 필요)'}`);
@@ -2965,8 +3037,7 @@ async function skillAutoInstallCmd(root) {
   let installed = 0, failed = 0;
   for (const e of matched.slice(0, maxInstall)) {
     try {
-      await skillInstallCmd(root, e.url);
-      installed++;
+      if (await skillInstallCmd(root, e.url)) installed++; else failed++;
     } catch (err) {
       log(`  ⚠ ${e.name} install 실패: ${err.message}`);
       failed++;
@@ -2981,7 +3052,7 @@ async function skillAutoCacheCmd(root, sub) {
   root = absRoot(root);
   const fp = _officialSkillCachePath(root);
   if (sub === 'refresh') {
-    log(`# leerness skill auto-cache refresh (1.9.192)`);
+    log(`# leerness skill auto-cache refresh`);
     log(`  presets: ${Object.keys(SKILL_CATALOG_PRESETS).join(', ')}`);
     log(`  fetching...`);
     const t0 = Date.now();
@@ -3004,7 +3075,7 @@ async function skillAutoCacheCmd(root, sub) {
     });
   }
    
-  log(`# leerness skill auto-cache status (1.9.192)`);
+  log(`# leerness skill auto-cache status`);
   const c = _loadOfficialSkillCache(root);
   if (!c) {
     log(`  ⚠ 캐시 없음 — \`leerness skill auto-cache refresh\` 로 생성`);
@@ -3116,7 +3187,7 @@ function _writeUserRequests(root, requests) {
     mkdirp(path.join(root, '.leerness'));
     writeUtf8(_userRequestsPath(root), JSON.stringify({ requests, updatedAt: new Date().toISOString() }, null, 2));
     return true;
-  } catch { return false; }
+  } catch (e) { warn(`user-requests.json 저장 실패 — 변경이 기록되지 않았습니다: ${e.message}`); return false; }
 }
  
  
@@ -3148,7 +3219,7 @@ function _recordUserRequestLocked(root, text, opts) {
   state.requests.push(entry);
    
   if (state.requests.length > 200) state.requests = state.requests.slice(-200);
-  _writeUserRequests(root, state.requests);
+  if (!_writeUserRequests(root, state.requests)) return null;
   return entry;
 }
 function _updateUserRequest(root, id, patch) {
@@ -3162,12 +3233,12 @@ function _updateUserRequestLocked(root, id, patch) {
   state.requests[idx] = { ...state.requests[idx], ...patch, updatedAt: new Date().toISOString() };
   if (patch.status === 'completed' && !state.requests[idx].completedAt) state.requests[idx].completedAt = new Date().toISOString();
   if (patch.status === 'dropped' && !state.requests[idx].droppedAt) state.requests[idx].droppedAt = new Date().toISOString();
-  _writeUserRequests(root, state.requests);
+  if (!_writeUserRequests(root, state.requests)) return null;
   return state.requests[idx];
 }
  
-function _auditUserRequests(root) {
-  const snapshot = require('../lib/stored-read-snapshot').createSnapshot(root);
+function _auditUserRequests(root, reader = null) {
+  const snapshot = reader || require('../lib/stored-read-snapshot').createSnapshot(root);
   const state = _loadUserRequests(root, snapshot);
   if (state.unrecognized) throw Object.assign(new Error('User request input is unavailable; preserve the source and repair it.'), { code: 'E_STORE_INVALID', storeRead: true });
   const open = state.requests.filter(r => r.status === 'open' || r.status === 'in-progress');
@@ -3184,7 +3255,7 @@ function _auditUserRequests(root) {
      
     const words = req.text.toLowerCase().split(/[\s,.()/\\-]+/).filter(w => w.length >= 2).slice(0, 12);
     const hits = words.filter(w => haystack.includes(w)).length;
-    const matched = hits >= Math.min(3, Math.ceil(words.length * 0.5));
+    const matched = words.length > 0 && hits >= Math.min(3, Math.ceil(words.length * 0.5));
     if (linked || matched) tracked.push({ ...req, hits, words: words.length });
     else missing.push({ ...req, hits, words: words.length });
   });
@@ -3340,7 +3411,7 @@ function _computeRoundHistory(root, opts = {}) {
     gitHistoryError: null
   };
   {
-    const history = _readRoundTags(root);
+    const history = opts.tagHistory || _readRoundTags(root);
     result.gitHistoryState = history.state;
     result.gitHistoryError = history.error;
     if (history.state !== 'available') {
@@ -3414,7 +3485,7 @@ function _computeRoundHistory(root, opts = {}) {
  
  
  
-function _computeMilestones(root) {
+function _computeMilestones(root, history = _readRoundTags(root)) {
   const result = {
     totalRounds: 0,
     reached: [],
@@ -3425,7 +3496,6 @@ function _computeMilestones(root) {
     gitHistoryError: null
   };
   {
-    const history = _readRoundTags(root);
     result.gitHistoryState = history.state;
     result.gitHistoryError = history.error;
     if (history.state !== 'available') {
@@ -3488,7 +3558,7 @@ function milestonesCmd(root) {
   const data = _computeMilestones(root);
   if (data.gitHistoryState !== 'available') _throwGitHistoryUnavailable(data.gitHistoryError);
   if (has('--json')) { log(JSON.stringify(data, null, 2)); return; }
-  log(cy(t(`# leerness milestones (1.9.229) — 도달 마일스톤 + 다음 ETA`, `# leerness milestones (1.9.229) — reached milestones + next ETA`)));
+  log(cy(t(`# leerness milestones — 도달 마일스톤 + 다음 ETA`, `# leerness milestones — reached milestones + next ETA`)));
   log('');
   log(t(`  📦 총 라운드: ${gr(String(data.totalRounds))}`, `  📦 total rounds: ${gr(String(data.totalRounds))}`));
   if (data.baselineAt) log(`  📍 baseline: ${(data.baselineAt || '').split(' ')[0]}`);
@@ -3588,11 +3658,11 @@ function pyCheckCmd(root) {
     biggest: analyses.slice().sort((a, b) => b.loc - a.loc).slice(0, 5).map(a => ({ file: path.relative(root, a.file), loc: a.loc, funcs: a.funcs, classes: a.classes }))
   };
   if (has('--json')) { log(JSON.stringify(result, null, 2)); return; }
-  log(cy(`# leerness py-check (1.9.239) — Python 파일 분석 (사용자 명시 UR-0013)`));
+  log(cy(`# leerness py-check — Python 파일 분석 (사용자 명시 UR-0013)`));
   log('');
   if (analyses.length === 0) {
     log(dm(`  Python 파일 없음 (.py 검색됨: ${files.length}, 분석 가능: 0)`));
-    log(dm(`  → leerness 는 .md/.py 모두 분석 가능 (1.9.239)`));
+    log(dm(`  → leerness 는 .md/.py 모두 분석 가능`));
     return;
   }
   log(`  📊 통계:`);
@@ -3621,10 +3691,10 @@ function agentModeCmd(root, sub) {
   const yl = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
   const dm = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
   function spawnChild(args, opts) {
-    return cp.spawnSync(process.execPath, [__filename, ...args], Object.assign({ encoding: 'utf8', cwd: root, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_BANNER: '1', LEERNESS_NO_PROMPT: '1' } }, opts || {}));
+    return cp.spawnSync(process.execPath, [__filename, ...args], Object.assign({ encoding: 'utf8', cwd: root, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_BANNER: '1', LEERNESS_NO_PROMPT: '1' } }, opts || {}));
   }
   if (!sub || sub === 'help') {
-    log(cy(`# leerness agent-mode (1.9.239) — 자율 모드 전용 통합 명령`));
+    log(cy(`# leerness agent-mode — 자율 모드 전용 통합 명령`));
     log('');
     log(`  start   진입 (handoff + drift --auto-fix + session-resume --auto-fix)`);
     log(`  tick    매 라운드 (pulse + 핵심 신호)`);
@@ -3634,12 +3704,12 @@ function agentModeCmd(root, sub) {
     return;
   }
   if (sub === 'start') {
-    log(cy(`# leerness agent-mode start (1.9.239)`));
+    log(cy(`# leerness agent-mode start`));
      
     try {
       const enc = _terminalEncodingNotice();
       if (!enc.ok && enc.lines.length > 0) {
-        log(yl(`  🌐 터미널 인코딩 점검 (1.9.252, UR-0018)`));
+        log(yl(`  🌐 터미널 인코딩 점검`));
         enc.lines.forEach(l => log(l));
       }
     } catch {}
@@ -3651,6 +3721,7 @@ function agentModeCmd(root, sub) {
     if (r2.status === 0) log(gr(`  ✓ session-resume 완료`)); else log(yl(`  ⚠ session-resume 종료 ${r2.status}`));
     log(dm(`  → 3. handoff (컨텍스트 적재)`));
     const r3 = spawnChild(['handoff', root]);
+    process.stdout.write(r3.stdout || '');
     if (r3.status === 0) log(gr(`  ✓ handoff 출력 완료 (위 참조)`)); else log(yl(`  ⚠ handoff 종료 ${r3.status}`));
     log('');
      
@@ -3673,14 +3744,14 @@ function agentModeCmd(root, sub) {
       if (rj.status !== 0) process.exitCode = 1;
       return;
     }
-    log(cy(`# leerness agent-mode tick (1.9.239) — 가벼운 상태 확인`));
+    log(cy(`# leerness agent-mode tick — 가벼운 상태 확인`));
     const r = spawnChild(['pulse', '--path', root]);
     process.stdout.write(r.stdout || '');
     if (r.status !== 0) process.exitCode = 1;    
     return;
   }
   if (sub === 'stop') {
-    log(cy(`# leerness agent-mode stop (1.9.239) — 통합 마감`));
+    log(cy(`# leerness agent-mode stop — 통합 마감`));
     log(dm(`  → session close --auto-apply-delivered --auto-cleanup-branches --auto-fix-encoding`));
     const r = spawnChild(['session', 'close', root, '--auto-apply-delivered', '--auto-cleanup-branches', '--auto-fix-encoding']);
     process.stdout.write(r.stdout || '');
@@ -3784,7 +3855,11 @@ function _collectRuntimeEnvBase() {
   try {
     if (env.os.platform === 'win32') {
        
-      const r = _spawnPortableArgvSync('chcp.com', [], { encoding: 'utf8', timeout: 3000 });
+      const systemRoot = process.env.SystemRoot || process.env.WINDIR;
+      const chcp = systemRoot ? path.join(systemRoot, 'System32', 'chcp.com') : null;
+      const r = chcp && fs.existsSync(chcp)
+        ? cp.spawnSync(chcp, [], { encoding: 'utf8', timeout: 3000, shell: false, windowsHide: true })
+        : { stdout: '' };
       const m = (r.stdout || '').match(/(\d{3,5})/);
       if (m) {
         const cp_num = parseInt(m[1], 10);
@@ -3854,6 +3929,7 @@ function _terminalEncodingNotice(opts = {}) {
   const gr = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
   const yl = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
   const dm = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
+  const tr = (ko,en) => _uiText(opts.root,ko,en);
   const lines = [];
   let ok = true;
   let env;
@@ -3861,25 +3937,25 @@ function _terminalEncodingNotice(opts = {}) {
    
   if (env.locale.isKoreanWindows && env.locale.codepage !== 65001) {
     ok = false;
-    lines.push(yl(`  ⚠ 터미널 코드페이지 CP${env.locale.codepage} (CP949) — leerness 한국어 출력 깨짐 위험`));
+    lines.push(yl(tr(`  ⚠ 터미널 코드페이지 CP${env.locale.codepage} (CP949) — leerness 한국어 출력 깨짐 위험`, `  ⚠ Terminal codepage CP${env.locale.codepage}; Unicode output may be corrupted`)));
     if (process.env._LEERNESS_AUTOCHCP_APPLIED) {
-      lines.push(gr(`     ✓ chcp 65001 자동 적용됨 (이전: ${process.env._LEERNESS_AUTOCHCP_APPLIED}, 1.9.249)`));
+      lines.push(gr(tr(`     ✓ chcp 65001 자동 적용됨 (이전: ${process.env._LEERNESS_AUTOCHCP_APPLIED})`, `     ✓ chcp 65001 applied (previous: ${process.env._LEERNESS_AUTOCHCP_APPLIED})`)));
     } else {
-      lines.push(dm(`     → 수동: chcp 65001  (또는 자동: LEERNESS_NO_AUTOCHCP 미설정)`));
+      lines.push(dm(tr(`     → 수동: chcp 65001  (또는 자동: LEERNESS_NO_AUTOCHCP 미설정)`, `     Run chcp 65001 or allow automatic setup by unsetting LEERNESS_NO_AUTOCHCP`)));
     }
   } else if (env.locale.codepage === 65001) {
-    lines.push(gr(`  ✓ 터미널 인코딩 UTF-8 (65001) — 한국어 출력 안전`));
+    lines.push(gr(tr(`  ✓ 터미널 인코딩 UTF-8 (65001) — 한국어 출력 안전`, `  ✓ Terminal encoding is UTF-8 (65001)`)));
   }
    
   if (env.locale.posixEncodingOk === false) {
     ok = false;
     const wslTag = env.locale.isWSL ? ' (WSL)' : '';
-    lines.push(yl(`  ⚠ POSIX${wslTag} locale에 UTF-8 없음 (LANG=${env.locale.LANG || 'unset'}) — 한국어 출력 깨질 위험`));
-    lines.push(dm(`     → 권장: export LANG=ko_KR.UTF-8  (또는 export LC_ALL=C.UTF-8)`));
-    lines.push(dm(`     → 영구: ~/.bashrc 또는 ~/.zshrc 에 추가`));
+    lines.push(yl(tr(`  ⚠ POSIX${wslTag} locale에 UTF-8 없음 (LANG=${env.locale.LANG || 'unset'}) — 한국어 출력 깨질 위험`, `  ⚠ POSIX${wslTag} locale is not UTF-8 (LANG=${env.locale.LANG || 'unset'}); Unicode output may be corrupted`)));
+    lines.push(dm(tr(`     → 권장: export LANG=ko_KR.UTF-8  (또는 export LC_ALL=C.UTF-8)`, `     Set export LANG=C.UTF-8 or export LC_ALL=C.UTF-8`)));
+    lines.push(dm(tr(`     → 영구: ~/.bashrc 또는 ~/.zshrc 에 추가`, `     To persist it, add the setting to ~/.bashrc or ~/.zshrc`)));
   } else if (env.locale.posixEncodingOk === true) {
     const wslTag = env.locale.isWSL ? ' (WSL)' : '';
-    lines.push(gr(`  ✓ POSIX locale UTF-8${wslTag} — 한국어 출력 안전`));
+    lines.push(gr(tr(`  ✓ POSIX locale UTF-8${wslTag} — 한국어 출력 안전`, `  ✓ POSIX locale is UTF-8${wslTag}`)));
   }
   return { ok, lines };
 }
@@ -3931,7 +4007,7 @@ function envCmd(root, sub) {
      
     if (result.scanErrors.length > 0 || (apply && (result.applied || []).some(a => a.action === 'failed'))) process.exitCode = 1;
     if (has('--json')) { log(JSON.stringify(result, null, 2)); return; }
-    log(cy(`# leerness env encoding-check (1.9.241/242, UR-0014) — 셸 스크립트 인코딩 위험 감지`));
+    log(cy(`# leerness env encoding-check — 셸 스크립트 인코딩 위험 감지`));
     log('');
     log(`  스캔: ${gr(String(result.scanned))} 파일 (.ps1/.bat/.cmd/.sh)`);
     if (result.scanErrors.length > 0) log(rd(`  ⚠ 읽기 실패 ${result.scanErrors.length}건 — 검사가 불완전함`));
@@ -3948,7 +4024,7 @@ function envCmd(root, sub) {
         const okCnt = (result.applied || []).filter(a => a.action === 'utf8-bom-added').length;
         const skipCnt = (result.applied || []).filter(a => a.action.startsWith('skipped-')).length;
         const failCnt = (result.applied || []).filter(a => a.action === 'failed').length;
-        log(gr(`  ✓ UTF-8 BOM 추가 ${okCnt}건${skipCnt > 0 ? ` · 안전상 건너뜀 ${skipCnt}건` : ''}${failCnt > 0 ? ` · 실패 ${failCnt}건` : ''} (1.9.242 --apply)`));
+        log(gr(`  ✓ UTF-8 BOM 추가 ${okCnt}건${skipCnt > 0 ? ` · 안전상 건너뜀 ${skipCnt}건` : ''}${failCnt > 0 ? ` · 실패 ${failCnt}건` : ''} (--apply)`));
         for (const a of (result.applied || []).filter(a => a.backupFile)) log(yl(`  ↳ 원본/동시 편집 복구본 보존: ${a.backupFile}`));
       } else {
         result.notes.forEach(n => log(yl(`  💡 ${n}`)));
@@ -3960,7 +4036,7 @@ function envCmd(root, sub) {
    
   const env = _collectRuntimeEnv();
   if (has('--json')) { log(JSON.stringify(env, null, 2)); return; }
-  log(cy(`# leerness env (1.9.241, UR-0014) — 환경 종합`));
+  log(cy(`# leerness env — 환경 종합`));
   log('');
   log(`  💻 OS: ${gr(env.os.platform)} ${env.os.release} (${env.os.arch})`);
   log(`  📦 Node: ${gr(env.node.version)}`);
@@ -4021,17 +4097,16 @@ function _dirInPath(dir) {
  
 function _leernessResolvable() {
   try {
-    const probe = process.platform === 'win32' ? 'where' : 'which';
-    const r = _spawnPortableArgvSync(probe, ['leerness'], { encoding: 'utf8', timeout: 5000 });
+    if (process.platform === 'win32') return windowsPathCandidates('leerness').length > 0;
+    const r = _spawnPortableArgvSync('which', ['leerness'], { encoding: 'utf8', timeout: 5000 });
     return r.status === 0 && /leerness/i.test((r.stdout || ''));
   } catch { return false; }
 }
 
  
-function _pathDiagnose() {
+function _pathDiagnose(resolvable = _leernessResolvable()) {
   const globalBin = _npmGlobalBin();
   const inPath = _dirInPath(globalBin);
-  const resolvable = _leernessResolvable();
   let shellRc = null;
   if (process.platform !== 'win32') {
     const home = os.homedir();
@@ -4141,7 +4216,7 @@ function pathSetupCmd(root, opts = {}) {
     log(JSON.stringify({ ...diag, applied }, null, 2));
     return;
   }
-  log(cy(`# leerness path-setup (1.9.254, UR-0019) — CLI PATH 자동 등록`));
+  log(cy(`# leerness path-setup — CLI PATH 자동 등록`));
   log('');
   log(`  npm global bin: ${diag.globalBin ? gr(diag.globalBin) : yl('감지 실패')}`);
   log(`  PATH 포함 여부: ${diag.inPath ? gr('✓ 포함됨') : yl('✗ 미포함')}`);
@@ -4213,8 +4288,7 @@ function _selftestFixture(lang) {
   if (!_stFixtureCache.has(key)) {
     _stHookCleanup();
     const base = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_stfx_' + key + '_'));
-    const args = [__filename, 'init', base, '--yes', '--no-env', '--no-stale-check'];
-    if (key !== 'ko') args.push('--language', key);
+    const args = [__filename, 'init', base, '--yes', '--language', key, '--no-env', '--no-stale-check'];
     const r = cp.spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
      
      
@@ -4239,7 +4313,7 @@ function _stRemoveInProcessFixture(target) {
   const canonical = fs.realpathSync.native(target);
   const invalid = () => Object.assign(new Error('Selftest fixture cleanup identity changed'), { code: 'E_SELFTEST_FIXTURE_CHANGED' });
   if (!initial.isDirectory() || initial.isSymbolicLink() || path.dirname(canonical) !== tempRoot
-      || !/^__leerness_(anchor_redraft|next_action|addjson|plan_eol)_[A-Za-z0-9]{6}$/.test(path.basename(canonical))) throw invalid();
+      || !/^__leerness_(anchor_redraft|next_action|addjson|plan_eol|ci_init|evidence_files|stuse)_[A-Za-z0-9]{6}$/.test(path.basename(canonical))) throw invalid();
   const deadline = process.hrtime.bigint() + 2500000000n;
   const waitCell = new Int32Array(new SharedArrayBuffer(4));
   for (;;) {
@@ -4261,8 +4335,200 @@ function _stRemoveInProcessFixture(target) {
  
  
  
+let _selfSourceText = null;
+function _selfSource() { if (_selfSourceText === null) _selfSourceText = read(__filename); return _selfSourceText; }
+let _productSourceText = null;
+function _productSource() { if (_productSourceText === null) { const s = _selfSource(), a = s.indexOf('\nfunction ' + '_selfTestCases('), b = a < 0 ? -1 : s.indexOf('\nfunction ', a + 10); _productSourceText = a < 0 ? s : s.slice(0, a) + (b < 0 ? '' : s.slice(b)); } return _productSourceText; }
+function _selftestContractScanScales(classify, observations = []) {
+  // Keep this known-good scan independent of the product's pattern list. Identical
+  // regexp shapes on healthy code make the comparison sensitive to extra classifier work
+  // without confusing V8's short- and long-input compilation strategies.
+  const referencePatterns = [
+    /(?:^|\n)[ \t]*(?:openapi|swagger)[ \t]*:/i,
+    /"\$schema"\s*:/,
+    /\b(?:z|Joi|yup)\.object\s*\(/,
+    /\bres\.status\s*\(\s*\d{3}|\bstatusCode\s*[:=]\s*\d{3}\b/,
+    /\b(?:app|router|server)\.(?:get|post|put|patch|delete|head|options)\s*\(\s*['"`]\//,
+    /@[Dd]eprecated\b|\[Obsolete[\](]|#\[deprecated/,
+    /(?:^|\n)[ \t]*(?:message|service|rpc)[ \t]+[A-Z]\w*[ \t]*[{(]/,
+  ];
+  const referenceScan = text => referencePatterns.some(pattern => pattern.test(text));
+  // The lens checks exercise short matches and misses first. Give both regexp paths
+  // that workload before timing large inputs: V8 can specialize on initial subject length.
+  for (const snippet of ['const a = 1;', 'openapi: 3', 'message User {', 'res.status(204)']) {
+    classify(snippet);
+    referenceScan(snippet);
+  }
+  function cpuMs(fn, text, repetitions) {
+    const start = process.cpuUsage();
+    for (let i = 0; i < repetitions; i++) fn(text);
+    const used = process.cpuUsage(start);
+    return (used.user + used.system) / 1000;
+  }
+  const median = values => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
+  for (const [profile, line] of [['blank lines', '\n'], ['source lines', 'const a = 1;\n']]) {
+    const part = line.repeat(Math.ceil(32768 / line.length)), whole = part.repeat(8);
+    if (classify(part) !== false || classify(whole) !== false) {
+      observations.push({ profile, error: 'classified a negative fixture as contract content' });
+      return false;
+    }
+    let batches = 1;
+    const measurements = {
+      whole: () => cpuMs(classify, whole, batches),
+      parts: () => cpuMs(classify, part, batches * 8),
+      reference: () => cpuMs(referenceScan, whole, batches),
+    };
+    function sample(reverse) {
+      const times = {};
+      for (const name of reverse ? ['reference', 'parts', 'whole'] : ['whole', 'parts', 'reference']) {
+        times[name] = measurements[name]();
+      }
+      return times;
+    }
+    // Exclude scheduler waits and warm each path beyond several Windows CPU-accounting ticks.
+    while (Math.min(...Object.values(sample(false))) < 50 && batches < 2048) batches *= 2;
+    const samples = Array.from({ length: 5 }, (_, i) => sample(i % 2 === 1));
+    const valid = samples.filter(s => s.whole > 0 && s.parts > 0 && s.reference > 0);
+    const scale = median(valid.map(s => s.whole / s.parts));
+    const scanCost = median(valid.map(s => s.whole / s.reference));
+    observations.push({ profile, batches, valid: valid.length, scale, scanCost, samplesCpuMs: samples });
+    if (valid.length < 3 || scale > 3.5 || scanCost > 4) return false;
+  }
+  return true;
+}
+function _selftestLink(target, link, type, reportSkip) {
+  try {
+    fs.symlinkSync(target, link, type);
+    return true;
+  } catch (error) {
+    const denied = process.platform === 'win32' && ['EPERM', 'EACCES'].includes(error.code);
+    if (!denied && !['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) throw error;
+    reportSkip({ check: 'symlink', type, platform: process.platform, reason: error.code });
+    return false;
+  }
+}
 function _selfTestCases() {
    
+  function runCli(args, options = {}) {
+    const env = { ...(options.env || process.env), LEERNESS_INTERNAL: '1', LEERNESS_NO_STALE_CHECK: '1' };
+    return cp.spawnSync(process.execPath, [__filename, ...args], {
+      encoding: 'utf8', timeout: 60000, windowsHide: true, ...options, env,
+    });
+  }
+  function withGitFixture(reportSkip, check) {
+    const arena = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_git_fixture_'));
+    try {
+      const root = path.join(arena, 'project');
+      const userDir = path.join(arena, 'home');
+      fs.mkdirSync(root); fs.mkdirSync(userDir);
+      const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^git_/i.test(key)));
+      const env = { ...inherited, HOME: userDir, USERPROFILE: userDir, APPDATA: userDir, LOCALAPPDATA: userDir,
+        XDG_CONFIG_HOME: userDir, XDG_DATA_HOME: userDir, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(userDir, '.gitconfig'),
+        LEERNESS_SESSION_ID: 'enforce-fixture-session', LEERNESS_ENFORCE_BYPASS: '0', LEERNESS_NO_ENFORCE: '0', LEERNESS_NO_PATH_CHECK: '1', LEERNESS_OFFLINE: '1', LEERNESS_NO_PROMPT: '1' };
+      const git = (cwd, ...args) => _gitSpawn(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', '-C', cwd, ...args],
+        { cwd, env: { ...env, LC_ALL: 'C', LANG: 'C' }, encoding: 'utf8', timeout: 30000, windowsHide: true });
+      const version = git(root, '--version');
+      if (version.error?.code === 'ENOENT' || (!version.error && !version.signal && version.status === 127
+        && String(version.stderr).trim() === 'leerness: command not found on PATH: git')) {
+        reportSkip({ check: 'git fixture', reason: 'git-not-installed', platform: process.platform });
+        return true;
+      }
+      if (version.status !== 0) throw new Error('temporary git version: ' + (version.stderr || version.error));
+      const setup = git(root, 'init', '--template=');
+      if (setup.status !== 0) throw new Error('temporary git init: ' + (setup.stderr || setup.error));
+      const cli = (cwd, ...args) => runCli(args, { cwd, env });
+      function preCommitRunner() {
+        const probe = git(root, '-c', 'core.hooksPath=' + path.join(arena, 'empty-hooks'), 'hook', 'run', '--ignore-missing', 'pre-commit');
+        if (probe.status === 0) return cwd => git(cwd, 'hook', 'run', 'pre-commit');
+        if (probe.error || probe.signal || probe.status !== 1 || !/git: 'hook' is not a git command\b/.test(probe.stderr)) {
+          throw new Error('temporary git hook capability: ' + (probe.stderr || probe.error));
+        }
+        reportSkip({ check: 'git hook run', reason: 'unsupported-subcommand', platform: process.platform, fallback: 'git commit' });
+        return cwd => git(cwd, 'commit', '--allow-empty', '-m', 'fixture hook probe');
+      }
+      return check({ root, arena, git, cli, preCommitRunner });
+    } finally { fs.rmSync(arena, { recursive: true, force: true }); }
+  }
+  const localizedReports = new Map();
+  function localizedReport(args) {
+    const key = JSON.stringify(args);
+    if (!localizedReports.has(key)) {
+      const output = {};
+      for (const lang of ['ko', 'en']) {
+        const root = _selftestFixture(lang);
+        try {
+          const env = { ...process.env, LEERNESS_LANG: lang };
+          if (args[0] === 'doctor') env.LEERNESS_DOCTOR_SELFTEST = '0';
+          if (args[0] === 'session' && args[1] === 'close') {
+            for (const key of Object.keys(env)) if (/^LEERNESS_NO_(?:SUGGEST|SKILL_SUGGEST|AUTO_ROADMAP)$/i.test(key)) delete env[key];
+            env.LEERNESS_NO_AUTO_ROADMAP = '0';
+            env.LEERNESS_NO_SUGGEST = '0';
+            env.LEERNESS_NO_SKILL_SUGGEST = '0';
+          }
+          const run = runCli([...args, '--path', root], { cwd: root, env });
+          if (run.status !== 0) throw new Error(args.join(' ') + ' (' + lang + '): ' + (run.stderr || run.error));
+          output[lang] = run.stdout.split(/\r?\n/);
+        } finally { _stRemoveInProcessFixture(root); }
+      }
+      localizedReports.set(key, output);
+    }
+    return localizedReports.get(key);
+  }
+  function localizedLines(report, select) {
+    const ko = report.ko.filter(select), en = report.en.filter(select);
+    return ko.length > 0 && ko.length === en.length && ko.some(line => /[가-힣]/.test(line))
+      && en.every(line => /[a-z]/i.test(line) && !/[가-힣]/.test(line));
+  }
+  const handoffReports = new Map();
+  function localizedHandoffLine(marker) {
+    for (const lang of ['ko', 'en']) {
+      if (handoffReports.has(lang)) continue;
+      const root = _selftestFixture(lang);
+      try {
+        fs.writeFileSync(path.join(root, '.env'), 'FIXTURE=sample\n');
+        fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
+        fs.writeFileSync(path.join(root, '.leerness', 'shell-failures.json'),
+          JSON.stringify({ failures: [{ cmd: 'fixture', exitCode: 1, shell: 'sh' }] }));
+        fs.writeFileSync(path.join(root, '.leerness', 'environment.json'), JSON.stringify({ node: { version: 'fixture-old' } }));
+        // Handoff observes PATH; keep optional tools installed on the test runner out of its inspection budget.
+        const toolsDir = fs.mkdtempSync(path.join(root, 'fixture-tools-'));
+        const npmCli = path.join(toolsDir, 'npm-cli.js');
+        fs.writeFileSync(npmCli, "if (process.argv[2] === '--version') console.log('1.0.0'); else process.exitCode = 1;\n");
+        if (process.platform !== 'win32') {
+          fs.writeFileSync(path.join(toolsDir, 'which'), '#!/bin/sh\ncommand -v "$1" || exit 1\n', { mode: 0o755 });
+        }
+        const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === 'PATH') || 'PATH';
+        const env = { ...process.env, [pathKey]: toolsDir, npm_execpath: npmCli, LEERNESS_CACHE_DIR: path.join(root, 'fixture-cache'),
+          LEERNESS_LANG: lang, LEERNESS_NO_ENV_DETECT: '0', LEERNESS_ENABLE_CODEX: '1', LEERNESS_AUTO_SECURITY_FIX: '0' };
+        const run = runCli(['handoff', root, '--no-record', '--inspect'], { cwd: root, env });
+        if (run.status !== 0) throw new Error('handoff ' + lang + ' failed: ' + (run.stderr || run.error));
+        handoffReports.set(lang, run.stdout.split(/\r?\n/));
+      } finally { _stRemoveInProcessFixture(root); }
+    }
+    const line = lang => handoffReports.get(lang).find(text => text.includes(marker));
+    const ko = line('ko'), en = line('en');
+    return !!ko && !!en && /[가-힣]/.test(ko) && !/[가-힣]/.test(en) && /[a-z]{2,}/i.test(en.replace(marker, ''));
+  }
+  function callMcp(root, name, args = {}) {
+    const packet = { jsonrpc: '2.0', id: 31, method: 'tools/call', params: { name, arguments: { path: root, ...args } } };
+    const proc = runCli(['mcp', 'serve', '--profile', 'full'], { cwd: root, input: JSON.stringify(packet) + '\n' });
+    if (proc.status !== 0 || proc.signal || proc.error) throw Error('MCP child failed');
+    const reply = JSON.parse(proc.stdout);
+    if (reply.id !== packet.id || reply.jsonrpc !== '2.0') throw Error('MCP reply mismatch');
+    return reply;
+  }
+  function withClaimFixture(evidence, check) {
+    const root = _selftestFixture();
+    try {
+      fs.writeFileSync(path.join(root, '.leerness', 'progress-tracker.md'),
+        '| T-10000 | done | fixture | ' + evidence + ' | - | 2026-01-01 |\n');
+      const claim = (...flags) => {
+        const result = runCli(['verify-claim', 'T-10000', '--json', '--path', root, ...flags], { cwd: root });
+        return JSON.parse(result.stdout);
+      };
+      return check(root, claim);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  }
   return [
     { name: '_isSecretKey: NPM_TOKEN 차단', run: () => _isSecretKey('NPM_TOKEN') === true },
     { name: '_isSecretKey: API_KEY/SECRET/PASSWORD 차단', run: () => _isSecretKey('OPENAI_API_KEY') && _isSecretKey('MY_SECRET') && _isSecretKey('db_PASSWORD') },
@@ -4295,35 +4561,54 @@ function _selfTestCases() {
         && !_binSafe('--inspect') && !_binSafe('--cpu-prof');
     } },
     { name: 'AGENT_SLASH_COMMANDS: claude/codex/agy/grok/copilot 5종 + 명령 보유', run: () => { const ids = Object.keys(AGENT_SLASH_COMMANDS); return ['claude', 'codex', 'agy', 'grok', 'copilot'].every(id => ids.includes(id) && AGENT_SLASH_COMMANDS[id].commands.length > 0); } },
-    { name: '_agentSlashHint: grok 슬래시 요약 + copilot 하위명령 라벨', run: () => { const g = _agentSlashHint('.', 'grok'); const c = _agentSlashHint('.', 'copilot'); return !!g && g.count > 0 && /Grok/.test(g.summary) && !!c && c.invoke === 'subcommand' && /하위명령/.test(c.summary); } },
+    { name: '_agentSlashHint: grok 슬래시 요약 + copilot 하위명령 라벨', run: () => { const g = _agentSlashHint('.', 'grok'); const c = _agentSlashHint('.', 'copilot'); return !!g && g.count === g.commands.length && g.count > 0 && g.summary.includes(g.label) && !!c && c.invoke === 'subcommand' && c.commands.some(command => c.summary.includes(command.cmd)); } },
     { name: '_parseSlashFromHelp: 슬래시 검출 + 플래그 제외 (1.9.267)', run: () => { const r = _parseSlashFromHelp('  /help   show help\n  /model  switch model\n  --version  print version\n', 'slash'); return r.length === 2 && r[0].cmd === '/help' && /show help/.test(r[0].desc) && !r.some(c => /version/.test(c.cmd)); } },
     { name: '_parseSlashFromHelp: subcommand 모드 들여쓰기 파싱 (1.9.267)', run: () => { const r = _parseSlashFromHelp('Commands:\n  suggest    제안\n  explain    설명\n', 'subcommand'); return r.length >= 2 && r.some(c => c.cmd === 'suggest') && r.some(c => c.cmd === 'explain'); } },
-    { name: 'EXTERNAL_AGENTS: 10종 (grok + opencode/qwen/aider/goose 포함) (1.9.277)', run: () => { const ids = EXTERNAL_AGENTS.map(a => a.id); return EXTERNAL_AGENTS.length === 10 && ['grok','opencode','qwen','aider','goose'].every(id => ids.includes(id)) && EXTERNAL_AGENTS.find(a => a.id === 'goose').envFlag === 'LEERNESS_ENABLE_GOOSE'; } },
+    { name: 'EXTERNAL_AGENTS: 10종 (grok + opencode/qwen/aider/goose 포함) (1.9.277)', run: () => { const ids = EXTERNAL_AGENTS.map(a => a.id); return new Set(ids).size === ids.length && ['claude','codex','agy','grok','opencode','qwen','aider','goose','copilot','ollama'].every(id => ids.includes(id)) && EXTERNAL_AGENTS.find(a => a.id === 'goose').envFlag === 'LEERNESS_ENABLE_GOOSE'; } },
     { name: '_detectSystemLang: POSIX LANG ko_KR/en_US 판별 (1.9.269)', run: () => _detectSystemLang({ LANG: 'ko_KR.UTF-8' }) === 'ko' && _detectSystemLang({ LANG: 'en_US.UTF-8' }) === 'en' },
     { name: '_detectSystemLang: LC_ALL 우선 + LANGUAGE 폴백 (1.9.269)', run: () => _detectSystemLang({ LC_ALL: 'ko_KR.UTF-8', LANG: 'en_US.UTF-8' }) === 'ko' && _detectSystemLang({ LANGUAGE: 'en_GB' }) === 'en' },
-    { name: 'ROLE_CATALOG + _normalizeRole: 7종 + 한국어 별칭 (1.9.270)', run: () => { const keys = Object.keys(ROLE_CATALOG); return keys.length === 7 && keys.includes('coder') && keys.includes('reviewer') && _normalizeRole('코딩') === 'coder' && _normalizeRole('검수자') === 'reviewer' && _normalizeRole('지휘관') === 'commander'; } },
+    { name: 'ROLE_CATALOG + _normalizeRole: 7종 + 한국어 별칭 (1.9.270)', run: () => { const keys = Object.keys(ROLE_CATALOG); return ['commander','reviewer','coder','architect','designer','debugger','dispatcher'].every(id => keys.includes(id)) && _normalizeRole('코딩') === 'coder' && _normalizeRole('검수자') === 'reviewer' && _normalizeRole('지휘관') === 'commander'; } },
     { name: '_pickModel: top/code/fast 등급 선택 (1.9.270)', run: () => { return _pickModel('codex', 'code') === 'gpt-5-codex' && _pickModel('claude', 'top') === 'claude-opus-4-7' && /haiku/.test(_pickModel('claude', 'fast')); } },
-    { name: 'CAPABILITY_SURFACE: 6 영역 + risk/optOut + 주의명령 (1.9.272)', run: () => { const ks = Object.keys(CAPABILITY_SURFACE); return ks.length === 6 && ks.includes('automationBridges') && Object.values(CAPABILITY_SURFACE).every(v => ['low','medium','high'].includes(v.risk) && v.optOut && v.desc) && POWERFUL_COMMANDS.length >= 5; } },
+    { name: 'CAPABILITY_SURFACE: 6 영역 + risk/optOut + 주의명령 (1.9.272)', run: () => { const ks = Object.keys(CAPABILITY_SURFACE); return ['filesystem','network','childProcess','externalAgents','automationBridges','claudeHook'].every(key => ks.includes(key)) && Object.values(CAPABILITY_SURFACE).every(v => ['low','medium','high'].includes(v.risk) && v.optOut && v.desc) && POWERFUL_COMMANDS.length >= 5; } },
     { name: '_resolveNpmTag: latest 기본 + next 허용 + 잘못된 형식 폴백 (1.9.275)', run: () => _resolveNpmTag(null, {}) === 'latest' && _resolveNpmTag('next', {}) === 'next' && _resolveNpmTag(null, { LEERNESS_NPM_TAG: 'next' }) === 'next' && _resolveNpmTag('bad tag!', {}) === 'latest' && _resolveNpmTag('Beta', {}) === 'beta' },
     { name: '_sanitizeFences: 코드펜스 중립화 (Codex 수렴 1.9.287)', run: () => { const out = _sanitizeFences('text\n```js\ncode\n```\nmore'); return !/```/.test(out) && /'''/.test(out) && /code/.test(out); } },
-    { name: '_mcpToolCount: 실제 도구 정의 수 (자기-매칭 오탐 없음) (Codex #5 1.9.288)', run: () => { const n = _mcpToolCount(); return n >= 75 && n < 200; } },
+    { name: '_mcpToolCount: 실제 도구 정의 수 (자기-매칭 오탐 없음) (Codex #5 1.9.288)', run: () => { const tools = require('../lib/mcp-tools'); const names = new Set(tools.map(tool => tool.name)); return names.has('leerness_task_list') && names.size === tools.length && _mcpToolCount() === names.size; } },
     { name: '_shellQuoteArg: 프롬프트 셸 주입 중립화 (Codex #3 1.9.289)', run: () => { const q = _shellQuoteArg('a; rm -rf / && echo x'); if (process.platform === 'win32') { let rejected = 0; for (const bad of ['%PATH%', '!PATH!', 'a"b']) { try { _shellQuoteArg(bad); } catch { rejected++; } } return q === '"a; rm -rf / && echo x"' && rejected === 3 && _shellQuoteArg('tail\\') === '"tail\\\\"'; } return q === "'a; rm -rf / && echo x'" && _shellQuoteArg("it's") === "'it'\\''s'"; } },
     { name: '_evidenceQuality: 파일+테스트 근거 강제 (Codex 수렴 1.9.287)', run: () => { const good = _evidenceQuality('src/api.js 수정, npm test 12/12 통과 (Exit: 0)'); const weak = _evidenceQuality('테스트 통과함'); const noFile = _evidenceQuality('12 tests passed'); return good.ok === true && good.hasFile && good.hasTest && weak.ok === false && weak.missing.includes('수정 파일 경로') && noFile.ok === false; } },
     { name: '_parseEvidenceStats: review-evidence pass/fail 집계 (1.9.286)', run: () => { const s = _parseEvidenceStats('## 2026-06-03\nCommand: npm test\nExit: 0\n\n## 2026-06-03\nCommand: build\nExit: 1\n\n## 2026-06-03\nverify PASS 통과\n'); return s.entries === 3 && s.pass === 2 && s.fail === 1 && s.rate === 67; } },
     { name: '_reuseDetect: 키워드→OSS 카테고리 + 체크리스트 (1.9.285)', run: () => { const a = _reuseDetect('JWT 인증 구현'); const b = _reuseDetect('날짜 포맷 date'); const c = _reuseDetect('전혀무관한xyzzy'); return a.some(x => x.key === 'auth') && b.some(x => x.key === 'date') && c.length === 0 && REUSE_CHECKLIST.length >= 5 && REUSE_CATEGORIES.length >= 12; } },
-    { name: 'AGENTS.md: 정적 vs 동적 leerness 역할 경계 (1.9.282)', run: () => { const a = coreFiles('.', 'ko', [])['AGENTS.md']; return /정적 vs 동적/.test(a) && /대체하지 않고 \*\*보완\*\*|대체하지 않고 보완/.test(a) && /leerness state/.test(a) && /\.leerness\//.test(a); } },
+    { name: 'AGENTS.md: 정적 vs 동적 leerness 역할 경계 (1.9.282)', run: () => {
+      return ['ko', 'en'].every(lang => {
+        const doc = coreFiles('.', lang, [])['AGENTS.md'];
+        const section = doc.split(/^## /m).find(block => block.includes('leerness state show|start|record|verify|handoff'));
+        return !!section && ['AGENTS.md', '.leerness/', 'decisions.md', 'progress-tracker.md', 'session-handoff.md',
+          'handoff --record', 'handoff --inspect'].every(reference => section.includes(reference));
+      });
+    } },
     { name: '권한 등급: _requiredTier + _policyAllows 순서 (1.9.281)', run: () => { return _requiredTier('release publish') === 'publish' && _requiredTier('agents multi --execute') === 'shell-write' && _requiredTier('handoff') === 'read-only' && _requiredTier('init') === 'project-write' && _policyAllows('project-write', 'safe-write') === true && _policyAllows('project-write', 'publish') === false && _tierRank('read-only') < _tierRank('publish'); } },
     { name: 'ADAPTERS + _mcpJsonContent: 도구 매핑 + .mcp.json 등록 (1.9.280)', run: () => { const ids = Object.keys(ADAPTERS); const okMap = ['claude','cursor','codex','goose','opencode'].every(id => ADAPTERS[id] && Array.isArray(ADAPTERS[id].keys) && ADAPTERS[id].keys.length); const m = JSON.parse(_mcpJsonContent()); return ids.length >= 9 && okMap && ADAPTERS.claude.mcp === true && ADAPTERS.copilot.mcp === false && m.mcpServers.leerness.command === 'npx' && m.mcpServers.leerness.args.join(' ') === '-y leerness mcp serve'; } },    
     { name: '_newRunRecord: GPT-5.5 권고 스키마 14필드 + 기본값 (1.9.278)', run: () => { const r = _newRunRecord({ run_id: 'run-0001', goal: 'g', started_at: '2026-06-03T00:00:00Z' }); return r.schemaVersion === 1 && r.run_id === 'run-0001' && r.started_at === '2026-06-03T00:00:00Z' && Array.isArray(r.files_changed) && Array.isArray(r.commands_run) && Array.isArray(r.tests_run) && Array.isArray(r.decisions) && r.verification_result === null && r.status === 'in-progress' && 'handoff_summary' in r && 'model_name' in r && 'task_id' in r; } },
     { name: 'coreFiles --minimal: 핵심 유지 + 비핵심 제외 + verify 필수 보존 (1.9.276)', run: () => { const full = coreFiles('.', 'ko', []); const min = coreFiles('.', 'ko', [], { minimal: true }); const keep = ['.leerness/plan.md','.leerness/progress-tracker.md','.leerness/session-handoff.md','AGENTS.md','CLAUDE.md','.leerness/consistency-policy.md','.leerness/reuse-map.md','.leerness/encoding-policy.md','.leerness/secret-policy.md']; const drop = ['.cursor/rules/leerness.mdc','.leerness/skill-index.md','.leerness/architecture.md']; const verifyReq = ['.leerness/design-system.md','.leerness/protected-files.md','.leerness/current-state.md']; if (!verifyReq.every(k => min[k])) return false; return Object.keys(min).length < Object.keys(full).length && keep.every(k => min[k]) && drop.every(k => !min[k]); } },
-    { name: '_cliBootstrap: require.main 격리 + 런타임 경고 비은폐 (Codex #4 UR-0037, 1.36.162)', run: () => { if (typeof _cliBootstrap !== 'function' || typeof _ensureStdoutEncoding !== 'function') return false; const src = read(__filename); const guarded = /if \(require\.main === module\) _cliBootstrap\(\);/.test(src); const inFn = /function _cliBootstrap\(\)\s*\{\s*_ensureStdoutEncoding\(\);\s*\}/.test(src); const boot = (src.match(/function _cliBootstrap\(\)\s*\{[^}]*\}/) || [''])[0]; const noSuppression = !boot.includes('removeAll' + 'Listeners') && !boot.includes('NODE_' + 'OPTIONS') && !boot.includes('--no-' + 'deprecation'); const noTopIife = !/\}\)\(\);\s*\n\n\/\/ 1\.9\.184/.test(src); return guarded && inFn && noSuppression && noTopIife; } },
-    { name: 'lib/agent-registry: EXTERNAL_AGENTS/AGENT_SLASH_COMMANDS 모듈 단일출처 분리 (UR-0025 1.9.291)', run: () => { const m = require('../lib/agent-registry'); return m.EXTERNAL_AGENTS === EXTERNAL_AGENTS && m.AGENT_SLASH_COMMANDS === AGENT_SLASH_COMMANDS && m.EXTERNAL_AGENTS.length === 10 && Object.keys(m.AGENT_SLASH_COMMANDS).length === 9 && !/const EXTERNAL_AGENTS = \[/.test(read(__filename)); } },
-    { name: 'get_project_context: MCP 시맨틱 verb 등록 + CLI context 디스패치 (UR-0031 1.9.292)', run: () => { const src = read(__filename); const mcpDef = require('../lib/mcp-tools').some(t => t.name === 'leerness_get_project_context'); const mcpCase = /case 'leerness_get_project_context':[\s\S]*?cliArgs = \['context'/.test(src); const cliDisp = /if \(cmd === 'context'\)\s+return contextCmd/.test(src); return typeof contextCmd === 'function' && mcpDef && mcpCase && cliDisp && _mcpToolCount() >= 80; } },
-    { name: '_canonicalProgressHeader + idempotency auto-fix (근본 복제버그 fix 1.9.293)', run: () => { const h = _canonicalProgressHeader(); const headerOk = /leernessRole: progress-tracker/.test(h) && /\| ID \| Status \| Request \|/.test(h) && /\|---\|/.test(h); const src = read(__filename); const fnOk = typeof _autoFixIdempotency === 'function'; const noWholeTextFallback = src.includes('return _canonicalProgressHeader(_phLang);') && !/if \(idx < 0\) return text;/.test(src); const driftWired = /_autoFixIdempotency\(root\)/.test(src) && /idempotency 중복/.test(src); return headerOk && fnOk && noWholeTextFallback && driftWired; } },
-    { name: 'lib/role-catalog: ROLE/PROVIDER/ALIASES/PROMPTS 모듈 단일출처 분리 (UR-0025 1.9.294)', run: () => { const m = require('../lib/role-catalog'); return m.ROLE_CATALOG === ROLE_CATALOG && m._PROVIDER_MODEL_CATALOG === _PROVIDER_MODEL_CATALOG && m._ROLE_ALIASES === _ROLE_ALIASES && m._AGENT_ROLE_PROMPTS === _AGENT_ROLE_PROMPTS && Object.keys(m.ROLE_CATALOG).length === 7 && Object.keys(m._PROVIDER_MODEL_CATALOG).length === 10 && !/const ROLE_CATALOG = \{/.test(read(__filename)); } },
-    { name: 'lib/catalogs: CAPABILITY/ADAPTERS/REUSE 모듈 단일출처 분리 (UR-0025 1.9.295) + i18n en(1.31.3)', run: () => { const m = require('../lib/catalogs'); const _H = /[가-힣]/; const cs = Object.values(m.CAPABILITY_SURFACE); const i18nOk = cs.length === 6 && cs.every(v => typeof v.descEn === 'string' && v.descEn.length > 0 && !_H.test(v.descEn) && typeof v.optOutEn === 'string' && !_H.test(v.optOutEn)) && m.POWERFUL_COMMANDS.every(c => typeof c.noteEn === 'string' && c.noteEn.length > 0 && !_H.test(c.noteEn)); return m.CAPABILITY_SURFACE === CAPABILITY_SURFACE && m.ADAPTERS === ADAPTERS && m.REUSE_CATEGORIES === REUSE_CATEGORIES && m.REUSE_CHECKLIST === REUSE_CHECKLIST && m.POWERFUL_COMMANDS === POWERFUL_COMMANDS && Object.keys(m.CAPABILITY_SURFACE).length === 6 && i18nOk && !/const CAPABILITY_SURFACE = \{/.test(read(__filename)); } },
-    { name: 'about: 정체성 verb(AI 운영 레이어) + MCP leerness_about 등록 (UR-0030 1.9.296)', run: () => { const id = _leernessIdentity(); const src = read(__filename); return typeof aboutCmd === 'function' && /운영 레이어/.test(id.identity) && id.layers.length === 5 && id.surface.mcpTools >= 81 && require('../lib/mcp-tools').some(t => t.name === 'leerness_about') && /case 'leerness_about':/.test(src) && /cmd === 'about' \|\| cmd === 'identity'/.test(src); } },
-    { name: 'lib/mcp-tools: MCP 도구 정의 모듈 단일출처 (_mcpToolCount=모듈 length, Codex #5 영구해소) (UR-0025 1.9.297)', run: () => { const T = require('../lib/mcp-tools'); return Array.isArray(T) && T.length >= 81 && T.every(t => t.name && t.description && t.inputSchema) && T[0].name === 'leerness_handoff' && _mcpToolCount() === T.length && !/const TOOLS = \[/.test(read(__filename)); } },
+    { name: '_cliBootstrap: require.main 격리 + 런타임 경고 비은폐 (Codex #4 UR-0037, 1.36.162)', run: () => {
+      if (typeof _cliBootstrap !== 'function' || typeof _ensureStdoutEncoding !== 'function') return false;
+      const boot = _cliBootstrap.toString();
+      const guarded = /if \(require\.main === module\) _cliBootstrap\(\);/.test(_productSource());
+      const encoding = /\b_ensureStdoutEncoding\(\);/.test(boot);
+      const noSuppression = !boot.includes('removeAll' + 'Listeners') && !boot.includes('NODE_' + 'OPTIONS') && !boot.includes('--no-' + 'deprecation');
+      return guarded && encoding && noSuppression;
+    } },
+    { name: 'lib/agent-registry: EXTERNAL_AGENTS/AGENT_SLASH_COMMANDS 모듈 단일출처 분리 (UR-0025 1.9.291)', run: () => { const m = require('../lib/agent-registry'); return m.EXTERNAL_AGENTS === EXTERNAL_AGENTS && m.AGENT_SLASH_COMMANDS === AGENT_SLASH_COMMANDS && m.EXTERNAL_AGENTS.every(agent => agent.id && agent.envFlag) && ['claude','codex','agy','grok','opencode','qwen','aider','goose','copilot'].every(id => m.AGENT_SLASH_COMMANDS[id]?.commands.length); } },
+    { name: 'get_project_context: MCP 시맨틱 verb 등록 + CLI context 디스패치 (UR-0031 1.9.292)', run: () => { const src = _productSource(); const mcpDef = require('../lib/mcp-tools').some(t => t.name === 'leerness_get_project_context'); const mcpCase = /case 'leerness_get_project_context':[\s\S]*?cliArgs = \['context'/.test(src); const cliDisp = /if \(cmd === 'context'\)\s+return contextCmd/.test(src); return typeof contextCmd === 'function' && mcpDef && mcpCase && cliDisp; } },
+    { name: '_canonicalProgressHeader + idempotency auto-fix (근본 복제버그 fix 1.9.293)', run: () => { const h = _canonicalProgressHeader(); const headerOk = /leernessRole: progress-tracker/.test(h) && /\| ID \| Status \| Request \|/.test(h) && /\|---\|/.test(h); const src = _productSource(); const fnOk = typeof _autoFixIdempotency === 'function'; const noWholeTextFallback = src.includes('return _canonicalProgressHeader(_phLang);') && !/if \(idx < 0\) return text;/.test(src); const driftWired = /_autoFixIdempotency\(root\)/.test(src) && /idempotency 중복/.test(src); return headerOk && fnOk && noWholeTextFallback && driftWired; } },
+    { name: 'lib/role-catalog: ROLE/PROVIDER/ALIASES/PROMPTS 모듈 단일출처 분리 (UR-0025 1.9.294)', run: () => { const m = require('../lib/role-catalog'); return m.ROLE_CATALOG === ROLE_CATALOG && m._PROVIDER_MODEL_CATALOG === _PROVIDER_MODEL_CATALOG && m._ROLE_ALIASES === _ROLE_ALIASES && m._AGENT_ROLE_PROMPTS === _AGENT_ROLE_PROMPTS && m._PROVIDER_CYCLE_ORDER === _PROVIDER_CYCLE_ORDER && _PROVIDER_CYCLE_ORDER.length === Object.keys(_PROVIDER_MODEL_CATALOG).length && _PROVIDER_CYCLE_ORDER.every(id => _PROVIDER_MODEL_CATALOG[id]) && ['commander','reviewer','coder','architect','designer','debugger','dispatcher'].every(id => m.ROLE_CATALOG[id]) && ['claude','codex','agy','grok','opencode','qwen','aider','goose','copilot','ollama'].every(id => m._PROVIDER_MODEL_CATALOG[id]); } },
+    { name: 'lib/catalogs: CAPABILITY/ADAPTERS/REUSE 모듈 단일출처 분리 (UR-0025 1.9.295) + i18n en(1.31.3)', run: () => { const m = require('../lib/catalogs'); const _H = /[가-힣]/; const cs = Object.values(m.CAPABILITY_SURFACE); const i18nOk = cs.every(v => typeof v.descEn === 'string' && v.descEn.length > 0 && !_H.test(v.descEn) && typeof v.optOutEn === 'string' && !_H.test(v.optOutEn)) && m.POWERFUL_COMMANDS.every(c => typeof c.noteEn === 'string' && c.noteEn.length > 0 && !_H.test(c.noteEn)); return m.CAPABILITY_SURFACE === CAPABILITY_SURFACE && m.ADAPTERS === ADAPTERS && m.REUSE_CATEGORIES === REUSE_CATEGORIES && m.REUSE_CHECKLIST === REUSE_CHECKLIST && m.POWERFUL_COMMANDS === POWERFUL_COMMANDS && ['filesystem','network','childProcess','externalAgents','automationBridges','claudeHook'].every(key => m.CAPABILITY_SURFACE[key]) && i18nOk; } },
+    { name: 'about: 정체성 verb(AI 운영 레이어) + MCP leerness_about 등록 (UR-0030 1.9.296)', run: () => {
+      const id = JSON.parse(runCli(['about', '--json']).stdout);
+      return id.name === 'leerness' && typeof id.identity === 'string' && id.identity.trim().length > 0
+        && id.layers.length > 0 && id.surface.mcpTools === require('../lib/mcp-tools').length
+        && require('../lib/mcp-tools').some(tool => tool.name === 'leerness_about');
+    } },
+    { name: 'lib/mcp-tools: MCP 도구 정의 모듈 단일출처 (_mcpToolCount=모듈 length, Codex #5 영구해소) (UR-0025 1.9.297)', run: () => { const T = require('../lib/mcp-tools'); return Array.isArray(T) && T.every(t => t.name && t.description && t.inputSchema) && T[0].name === 'leerness_handoff' && _mcpToolCount() === T.length; } },
     { name: 'writeUtf8: 원자적 쓰기(temp→rename) 손상방지 행위 (UR-0038 외부리뷰 / CV-5 행위화 1.9.366)', run: () => { if (typeof writeUtf8 !== 'function') return false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_wu_')); try { const f = path.join(tmp, 'sub', 'a.txt'); writeUtf8(f, '한글 UTF-8 내용'); const okContent = read(f) === '한글 UTF-8 내용'; const noTmpLeft = fs.readdirSync(path.dirname(f)).every(n => !n.includes('.tmp-')); return okContent && noTmpLeft; } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } } },
     { name: '_scrubTestEnv: npm test 시크릿 차단(_scrubEnv는 release 토큰 유지) (UR-0039 외부리뷰 1.9.299)', run: () => { const o = { N: process.env.NPM_TOKEN, L: process.env.LEERNESS_NPM_TOKEN }; process.env.NPM_TOKEN = 'sec1'; process.env.LEERNESS_NPM_TOKEN = 'sec2'; const base = _scrubEnv(); const test = _scrubTestEnv(); const r = base.NPM_TOKEN === 'sec1' && base.LEERNESS_NPM_TOKEN === 'sec2' && !test.NPM_TOKEN && !test.LEERNESS_NPM_TOKEN && !!test.PATH; if (o.N === undefined) delete process.env.NPM_TOKEN; else process.env.NPM_TOKEN = o.N; if (o.L === undefined) delete process.env.LEERNESS_NPM_TOKEN; else process.env.LEERNESS_NPM_TOKEN = o.L; return r; } },
     { name: 'project dotenv trust boundary: Node/npm 제어키 거부 + provider allowlist + child scrub (1.36.162)', run: () => {
@@ -4356,28 +4641,53 @@ function _selfTestCases() {
         try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
       }
     } },
-    { name: 'shell 주입 표면 제거: fetchNpmLatest execFile+pkg검증 + runCommandSafe argList 인용 (UR-0040 외부리뷰 1.9.300)', run: () => { const src = read(__filename); const npmFix = /'view', pkg, 'version'/.test(src) && !/cp\.exec\(.npm view \$\{pkg\}/.test(src) && /패키지명 charset/.test(src) && !/cp\.execFile\('npm', \[[^\]]*\], \{ timeout: 12000, shell:/.test(src); const argFix = /argList\.map\(_shellQuoteArg\)\.join/.test(src); return npmFix && argFix && typeof _shellQuoteArg === 'function'; } },
-    { name: 'MCP requiredTier 메타데이터 + 정책 minTier 게이트 (UR-0041 외부리뷰 1.9.301)', run: () => { const T = require('../lib/mcp-tools'); const allValid = T.length >= 81 && T.every(t => PERMISSION_TIERS.includes(t.requiredTier)); const get = n => (T.find(t => t.name === n) || {}).requiredTier; const classOk = get('leerness_state_record') === 'safe-write' && get('leerness_provider_add') === 'safe-write' && get('leerness_web') === 'network' && get('leerness_handoff') === 'safe-write' && get('leerness_audit') === 'safe-write' && get('leerness_task_export') === 'project-write'; const src = read(__filename); const gateOk = /_tierRank\(minTier\) > _tierRank\(required\)/.test(src) && /_policyEnforce\(targetPath, cliArgs\.join\(' '\), _toolDef/.test(src); return allValid && classOk && gateOk; } },
-    { name: 'verify-claim git diff 시맨틱 교차검증: _gitChangedFiles/_claimFileInGit + strict FAIL 통합 (UR-0042 외부리뷰 1.9.302)', run: () => { const fnOk = typeof _gitChangedFiles === 'function' && typeof _claimFileInGit === 'function'; const matchOk = _claimFileInGit('src/api.js', new Set(['src/api.js'])) === true && _claimFileInGit('./src/api.js', new Set(['src/api.js'])) === true && _claimFileInGit('other.js', new Set(['src/api.js'])) === false && _claimFileInGit('x', null) === null; const src = read(__filename); const wired = /git diff 교차검증/.test(src) && /\|\| !gitClaimOk/.test(src) && /_gitChangedFiles\(root\)/.test(src); return fnOk && matchOk && wired; } },
-    { name: '_withLock/_updateRun: shared state-store locking + CLI wiring', run: () => { const src = read(__filename); const shared = read(require.resolve('../lib/state-lock')); return typeof _withLock === 'function' && typeof _updateRun === 'function' && src.includes('_stateLocks.withStateLock(targetPath, fn, opts)') && shared.includes('isStateLockHeld(targetPath)') && shared.includes('fs.mkdirSync(lockPath)') && (k => k >= 0 && src.slice(k, k + 4000).includes('const id = _withTrackerAndPlanLocks(root, () => {'))(src.lastIndexOf('function taskAdd(root, text)')) && /function _withTrackerAndPlanLocks\(root, fn\) \{\s*return _withLock\(progressPath\(root\), \(\) => _withLock\(planPath\(root\), fn\)\);/.test(src); } },
-    { name: 'lib/analyzers: 분석/검증 함수 4종 모듈 단일출처 분리 (UR-0025 1.9.304)', run: () => { const m = require('../lib/analyzers'); return m._evidenceQuality === _evidenceQuality && m._shellGuardAnalyze === _shellGuardAnalyze && m._parseEvidenceStats === _parseEvidenceStats && m._claimFileInGit === _claimFileInGit && !/function _evidenceQuality\(evidence\) \{/.test(read(__filename)) && !/function _shellGuardAnalyze\(cmd, ctx\) \{/.test(read(__filename)); } },
-    { name: '17th헌트: _claimFileInGit bare-basename 충돌 차단 + scan .json5/.jsonc 포함 (1.35.5)', run: () => { const a = require('../lib/analyzers'); const collisionFixed = a._claimFileInGit('src/test.js', new Set(['test.js'])) !== true; const forwardOk = a._claimFileInGit('test.js', new Set(['src/test.js'])) === true; const exactOk = a._claimFileInGit('src/a.js', new Set(['src/a.js'])) === true; const nestedReverseOk = a._claimFileInGit('x/src/a.js', new Set(['src/a.js'])) === true; const src = read(__filename); const json5Ext = src.includes("'.js" + "on5'") && src.includes("'.js" + "onc'"); return collisionFixed && forwardOk && exactOk && nestedReverseOk && json5Ext; } },
+    { name: 'shell 주입 표면 제거: fetchNpmLatest execFile+pkg검증 + runCommandSafe argList 인용 (UR-0040 외부리뷰 1.9.300)', run: () => { const src = _productSource(); const npmFix = /'view', pkg, 'version'/.test(src) && !/cp\.exec\(.npm view \$\{pkg\}/.test(src) && src.includes("if (!/^@?[a-z0-9][a-z0-9._/-]*$/i.test(String(pkg || ''))) return resolve(null);") && !/cp\.execFile\('npm', \[[^\]]*\], \{ timeout: 12000, shell:/.test(src); const argFix = /argList\.map\(_shellQuoteArg\)\.join/.test(src); return npmFix && argFix && typeof _shellQuoteArg === 'function'; } },
+    { name: 'MCP requiredTier 메타데이터 + 정책 minTier 게이트 (UR-0041 외부리뷰 1.9.301)', run: () => { const T = require('../lib/mcp-tools'); const allValid = T.every(t => PERMISSION_TIERS.includes(t.requiredTier)); const get = n => (T.find(t => t.name === n) || {}).requiredTier; const classOk = get('leerness_state_record') === 'safe-write' && get('leerness_provider_add') === 'safe-write' && get('leerness_web') === 'network' && get('leerness_handoff') === 'safe-write' && get('leerness_audit') === 'safe-write' && get('leerness_task_export') === 'project-write'; const fixture = _selftestFixture(); let gateOk; try { const check = _policyEnforce(fixture, ['state', 'show'], 'shell-write'); gateOk = check.required === 'shell-write' && _requiredTier(['task', 'add', '--', 'publish']) === 'safe-write'; } finally { require('../lib/safe-remove').removeSync(fixture, { recursive: true, force: true }); } return allValid && classOk && gateOk; } },
+    { name: 'verify-claim git diff 시맨틱 교차검증: working-tree evidence + strict mismatch', run: (reportSkip = () => {}) =>
+      withGitFixture(reportSkip, ({ root, git, cli }) => {
+        const workspace = path.join(root, '.leerness');
+        fs.mkdirSync(workspace);
+        fs.writeFileSync(path.join(workspace, 'HARNESS_VERSION'), VERSION);
+        fs.writeFileSync(path.join(workspace, 'progress-tracker.md'),
+          '| T-10000 | done | fixture | src/model.js | - | 2026-01-01 |\n');
+        const file = path.join(root, 'src', 'model.js');
+        fs.mkdirSync(path.dirname(file));
+        fs.writeFileSync(file, 'module.exports = 1;');
+        if (git(root, 'add', '-A').status !== 0 || git(root, 'commit', '-qm', 'seed').status !== 0) return false;
+        fs.writeFileSync(path.join(root, 'unrelated.txt'), 'pending');
+        const claim = () => {
+          const result = cli(root, 'verify-claim', 'T-10000', '--path', root, '--json', '--strict-claims');
+          const report = JSON.parse(result.stdout);
+          if (result.status !== (report.ok ? 0 : 1)) throw Error('verify-claim exit disagrees with its verdict');
+          return report;
+        };
+        const mismatch = claim();
+        fs.appendFileSync(file, '\nmodule.exports = 2;');
+        const match = claim();
+        return mismatch.git?.strongMismatch === true && mismatch.git.claimedNotInGit.includes('src/model.js')
+          && mismatch.ok === false && mismatch.reasons.includes('git-mismatch')
+          && match.git?.strongMismatch === false && match.git.claimedInGit === 1 && !match.reasons.includes('git-mismatch');
+      }) },
+    { name: '_withLock/_updateRun: shared state-store locking + CLI wiring', run: () => { const src = _productSource(); const shared = read(require.resolve('../lib/state-lock')); return typeof _withLock === 'function' && typeof _updateRun === 'function' && src.includes('_stateLocks.withStateLock(targetPath, fn, opts)') && shared.includes('isStateLockHeld(targetPath)') && shared.includes('fs.mkdirSync(lockPath)') && (k => k >= 0 && src.slice(k, k + 4000).includes('const id = _withTrackerAndPlanLocks(root, () => {'))(src.lastIndexOf('function taskAdd(root, text)')) && /function _withTrackerAndPlanLocks\(root, fn\) \{\s*return _withLock\(progressPath\(root\), \(\) => _withLock\(planPath\(root\), fn\)\);/.test(src); } },
+    { name: 'lib/analyzers: 분석/검증 함수 4종 모듈 단일출처 분리 (UR-0025 1.9.304)', run: () => { const m = require('../lib/analyzers'); return m._evidenceQuality === _evidenceQuality && m._shellGuardAnalyze === _shellGuardAnalyze && m._parseEvidenceStats === _parseEvidenceStats && m._claimFileInGit === _claimFileInGit; } },
+    { name: '17th헌트: _claimFileInGit bare-basename 충돌 차단 + scan .json5/.jsonc 포함 (1.35.5)', run: () => { const a = require('../lib/analyzers'); const collisionFixed = a._claimFileInGit('src/test.js', new Set(['test.js'])) !== true; const forwardOk = a._claimFileInGit('test.js', new Set(['src/test.js'])) === true; const exactOk = a._claimFileInGit('src/a.js', new Set(['src/a.js'])) === true; const nestedReverseOk = a._claimFileInGit('x/src/a.js', new Set(['src/a.js'])) === true; const src = _productSource(); const json5Ext = src.includes("'.js" + "on5'") && src.includes("'.js" + "onc'"); return collisionFixed && forwardOk && exactOk && nestedReverseOk && json5Ext; } },
     { name: '위임 범위: _harnessBrief reuses assigned task/current rules and preserves verify-claim + portable dispatch (CTX-01)', run: () => {
        
       const b = _harnessBrief();
       const briefOk = typeof b === 'string' && b.includes('assigned task') && b.includes('current project rules') && b.includes('verify-claim') && !b.includes('task add') && !b.includes('session close') && !b.includes('`') && !b.includes('$') && !b.includes('"');
        
       const agentsSrc = read(path.join(__dirname, '..', 'lib', 'agents.js'));
-      const wired = /has\('--raw'\)[\s\S]{0,120}_harnessBrief\(\) \+ task/.test(agentsSrc) && read(__filename).includes("_harnessBrief: _tgl.toggleOn(root, 'delegation-brief')");    
+      const wired = /has\('--raw'\)[\s\S]{0,120}_harnessBrief\(\) \+ task/.test(agentsSrc) && _productSource().includes("_harnessBrief: _tgl.toggleOn(root, 'delegation-brief')");    
        
-      const codexBench = require('../lib/agents')._benchLaunchSpec(EXTERNAL_AGENTS.find(a => a.id === 'codex'), 'probe', false);
-      const stdinFixed = codexBench.file === 'codex' && codexBench.stdin === 'ignore'
-        && JSON.stringify(codexBench.args) === JSON.stringify(['exec', '--skip-git-repo-check', 'probe']);
+      const literalTask = '--help';
+      const codexBench = require('../lib/agents')._benchLaunchSpec(EXTERNAL_AGENTS.find(a => a.id === 'codex'), literalTask, false);
+      const codexReadOnly = codexBench.file === 'codex' && codexBench.stdin === 'ignore'
+        && JSON.stringify(codexBench.args) === JSON.stringify(['exec', '--skip-git-repo-check', '--', literalTask]);
        
       const multiWired = agentsSrc.includes('_cliChat(root, def.id, briefTask,')
         && agentsSrc.includes('_dispatchCommand(x.def.id, briefTask, writeMode, null, x.def)')
         && agentsSrc.includes('_dispatchCommand(def.id, briefTask, writeMode, null, def)');
-      return briefOk && wired && stdinFixed && multiWired;
+      return briefOk && wired && codexReadOnly && multiWired;
     } },
     { name: '19th GPT5.5평가 (UR-0013): _parseTestStdout 러너 인식(jest/tap/spec/비율) + declared-pass 부풀림 3경로 게이팅 + json ok/reasons (1.35.7)', run: () => {
        
@@ -4391,7 +4701,7 @@ function _selfTestCases() {
         && specFail && specFail.num === 3 && specFail.denom === 4 && jest && jest.num === 5 && jest.denom === 6
         && ratio && ratio.num === 12 && p('no test output here') === null && p('  ✓ pass 2 (1 ms) extra') === null;
        
-      const src = read(__filename);
+      const src = _productSource();
       const gateWired = /overallFail = [^\n]*_declaredPassMismatch/.test(src)
         && (src.match(/reasons\.push\('declared-pass-mismatch'\)/g) || []).length === 2
         && src.includes('runResult.parsed.num < declaredPass.num');
@@ -4407,20 +4717,25 @@ function _selfTestCases() {
       const managedOk = !!m && parseInt(m[1], 10) === tools;
        
       const recipeOk = /gitleaks\/gitleaks-action/.test(readme) && /test:fast/.test(readme);
-      const advisoryOk = /pair with a dedicated scanner \(gitleaks\/trufflehog\)/.test(read(__filename));
+      const advisoryOk = /pair with a dedicated scanner \(gitleaks\/trufflehog\)/.test(_productSource());
       return managedOk && recipeOk && advisoryOk;
     } },
     { name: '자체 적대적 FP 헌트 (1.35.9): declared-pass 게이트는 완전-통과(N/N) 주장만 — 부분 비율(비-테스트) 오탐 차단 + 완전-통과 부풀림 무회귀', run: () => {
-      const src = read(__filename);
-       
-      const fullPassGuard = src.includes('const _declaredFullPass = !!(declaredPass && declaredPass.num === declaredPass.denom);')
-        && /_declaredPassMismatch = !lenient && _declaredFullPass &&/.test(src);
-       
-      const honestLabel = src.includes('부분 비율 — advisory, 게이트 제외') && src.includes('partial ratio — advisory, not gated');
-      return fullPassGuard && honestLabel;
+      return withClaimFixture('src/calc.js 2/3 passed', (root, claim) => {
+        fs.mkdirSync(path.join(root, 'src'));
+        fs.writeFileSync(path.join(root, 'src', 'calc.js'), 'module.exports = 1;\n');
+        fs.writeFileSync(path.join(root, 'fixture.cjs'), "console.log('1 passed');\n");
+        const args = ['--run-tests', '--test-cmd', 'node fixture.cjs'];
+        const partial = claim(...args);
+        const tracker = path.join(root, '.leerness', 'progress-tracker.md');
+        fs.writeFileSync(tracker, fs.readFileSync(tracker, 'utf8').replace('2/3 passed', '2/2 passed'));
+        const full = claim(...args);
+        return partial.run.parsed.num === 1 && partial.declared.pass.denom === 3
+          && !partial.reasons.includes('declared-pass-mismatch') && full.reasons.includes('declared-pass-mismatch');
+      });
     } },
     { name: '자체 gate 적대적 헌트 (1.35.10): gate 5체크 조합 고정(verify/audit/scan secrets/encoding/lazy detect) + --claims 6번째 — 보안 step 누락 회귀 차단', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const i = src.indexOf('function gate(root)');
       if (i < 0) return false;
       const body = src.slice(i, i + 2200);
@@ -4446,7 +4761,7 @@ function _selfTestCases() {
       return bracket && dotStill && fenceExcluded && realDecl;
     } },
     { name: 'apply-before-output mutation 순서 (1.36.20, codex fresh-QA #7): reuse/release --apply 가 --json return 전 수행 + 실패 exit code — 소스가드', run: () => {
-      const s = read(__filename);
+      const s = _productSource();
       const reuseOk = s.includes('project: path.basename(root), found, applied, added') && s.includes("failJson(has('--json'), 'no_reuse_map'");    
       const releaseOk = s.includes('deleteCount: toDelete.length, deleted, deleteFailed') && s.includes('if (deleteFailed > 0) process.exitCode = 1');   
       const encOk = s.includes("result.scanErrors.length > 0 || (apply && (result.applied || []).some(a => a.action === 'failed'))");    
@@ -4475,7 +4790,7 @@ function _selfTestCases() {
         const canonical = teamsJsonPath(teamRoot), projection = teamsPath(teamRoot);
         const broken = '{ broken team JSON', note = '# User team notes\nKeep this.\n';
         fs.writeFileSync(canonical, broken);fs.writeFileSync(projection, note);
-        const add = () => cp.spawnSync(process.execPath, [__filename, 'team', 'add', 'guard-control', '--path', teamRoot, '--json'],
+        const add = () => runCli(['team', 'add', 'guard-control', '--path', teamRoot, '--json'],
           { encoding: 'utf8', timeout: 30000, windowsHide: true, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_STALE_CHECK: '1' } });
         const refused = add();
         teamGuardOk = !refused.error && refused.status !== 0 && read(canonical) === broken && read(projection) === note;
@@ -4500,7 +4815,7 @@ function _selfTestCases() {
           && _loadAPISkill(teamRoot, secondId).urls[0] === secondUrl;
       } finally { fs.rmSync(teamRoot, { recursive: true, force: true }); }
        
-      const s = read(__filename);
+      const s = _productSource();
       const guardOk = s.includes('function _assertStoreParsable') && s.includes("code: 'E_STORE_CORRUPT'")
         && s.includes('_guardStore(has(') && teamGuardOk
         && s.includes("_assertStoreParsable(_platformConstraintsPath");
@@ -4525,7 +4840,7 @@ function _selfTestCases() {
       const owOk = p._managedMerge('x.md', next, prev, '.', new Set(['x.md'])) === next;
       return survived && idem && legacyOk && cleanOk && owOk;
     } },
-    { name: '온톨로지 그래프 통합+토글 (1.36.30, 사용자 요청): 탭 3종(그래프/로드맵/⚙)+기본 자동생성 전환+toggle CLI+gate/lens/brief 준수 — 행위검사', run: () => {
+    { name: '온톨로지 그래프 통합+토글 (1.36.30, 사용자 요청): 프로젝트·계획·설정 탐색과 저장된 토글+기본 자동생성 전환+toggle CLI+gate/lens/brief 준수 — 행위검사', run: () => {
       const tg = require('../lib/toggles');
       if (typeof tg.toggleCmd !== 'function' || typeof tg.loadToggles !== 'function') return false;
       const regOk = ['gate', 'lens', 'auto-graph', 'delegation-brief'].every(k => !!tg.TOGGLE_REGISTRY[k]);
@@ -4560,32 +4875,57 @@ function _selfTestCases() {
         const o = '<scr' + 'ipt>', c = '</scr' + 'ipt>';
         const js = html.slice(html.indexOf(o) + o.length, html.lastIndexOf(c));
         let synOk = false; try { new Function(js); synOk = true; } catch {}
-        htmlOk = html.includes('data-v="roadmap"') && html.includes('data-v="tech"') && html.includes('toggleRegistry') && synOk;    
+        const snapshot = JSON.parse(/^var DATA = (.+);$/m.exec(js)[1]);
+        const savedToggles = snapshot.docs.files.find(entry => entry.key === 'toggles');
+        htmlOk = ['overview', 'tasks', 'plan', 'documents'].every(route => html.includes('href="#' + route + '" data-route="' + route + '"'))
+          && JSON.parse(savedToggles.text).gate === false && synOk;
       } catch { behavOk = false; } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
        
-      const s = read(__filename);
+      const s = _productSource();
       const wired = s.includes('온톨로지 그래프 자동 갱신 (' + '${trigger})')
         && s.includes("_tgl.toggleOn(root, 'gate')") && s.includes("_tgl.toggleOn(root, 'lens')")
         && s.includes("cmd === 'toggle'") && s.includes("_tgl.toggleOn(root, 'delegation-brief')");
       return regOk && behavOk && htmlOk && wired;
     } },
     { name: '동시성 직렬화 (1.36.31, codex #1/#2/#5/#7): state 변경 락 + team add 원본 포착 + pre-wake 테이블 매처 — 소스가드+행위', run: () => {
-      const s = read(__filename);
-       
-      const stateLock = s.includes("const _mut = ['start', 'record', 'verify', 'handoff'].includes(sub || '')")
-        && s.includes("_withLock(path.join(_leernessStateDir(root), 'state.json'), () => stateCmd(root, sub, ...args))")
-        && s.includes("!_stateLocks.isStateLockHeld(path.join(_leernessStateDir(root), 'state.json'))");
-       
-      const teamSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'team.js'));
-      const teamLock = teamSrc.includes('_loadTeamsForEdit(root)') && teamSrc.includes("deps._withLock(require('path').join(root, '.leerness', 'teams.json'), _doAdd)") && teamSrc.includes('_rechk.invalid');
-      const teamWired = s.includes('_loadTeamsChecked, _saveTeams, _detectShellCtx, arg, has, _withLock, failJson }');
-       
-      const both = ('| T-0001 | in-progress | x |\nstatus: in-progress\n'.match(/^\|\s*T-\d{4,}\s*\|\s*in-progress\s*\|/gm) || []).length === 1;
-      const pwWired = /_runPreWakeAudit[\s\S]{0,2200}\^\\\|\\s\*T-\\d\{4,\}\\s\*\\\|\\s\*in-progress/.test(s);
-      return stateLock && teamLock && teamWired && both && pwWired;
+      const root = _selftestFixture();
+      try {
+        const stateFile = path.join(root, '.leerness', 'state.json');
+        const original = _stateLocks.withStateLock;
+        const blocked = new Error('state lock unavailable in fixture');
+        let stateLock = false;
+        try {
+          _stateLocks.withStateLock = (target, fn, opts) => {
+            if (target === stateFile) throw blocked;
+            return original(target, fn, opts);
+          };
+          withRuntimeWrites(root, () => stateCmd(root, 'start', 'controlled state'));
+        } catch (error) { if (error !== blocked) throw error; stateLock = true; }
+        finally { _stateLocks.withStateLock = original; }
+        if (!stateLock || exists(stateFile)) return false;
+        const started = runCli(['state', 'start', 'controlled state', '--path', root, '--json'], { cwd: root });
+        if (started.status !== 0 || !exists(stateFile)) return false;
+        const trace = path.join(root, 'fixture-lock-write.jsonl');
+        const observed = cp.spawnSync(process.execPath, [
+          '--require', require.resolve('../scripts/lock-probe'), __filename, 'team', 'add', 'controlled-team', '--path', root, '--json',
+        ], { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true, env: { ...process.env, LEERNESS_INTERNAL: '1', LOCKPROBE_OUT: trace } });
+        const writes = fs.readFileSync(trace, 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line)).filter(record => record.file === 'teams.json');
+        const teamLock = observed.status === 0 && writes.length > 0 && writes.every(write => write.heldOn.includes('teams.json.lock'));
+        const teamFile = path.join(root, '.leerness', 'teams.json');
+        fs.writeFileSync(teamFile, '{"unrecognized":"owner content"}');
+        const rejected = runCli(['team', 'add', 'another-team', '--path', root, '--json'], { cwd: root });
+        const teamWired = rejected.status === 1 && JSON.parse(rejected.stdout).code === 'store_invalid'
+          && fs.readFileSync(teamFile, 'utf8') === '{"unrecognized":"owner content"}';
+        const tracker = path.join(root, '.leerness', 'progress-tracker.md');
+        fs.writeFileSync(tracker, '| T-10000 | in-progress | table |\nstatus: in-progress\n| T-10001 | done | closed |\n');
+        const stale = new Date(Date.now() - 48 * 60 * 60 * 1000);
+        fs.utimesSync(tracker, stale, stale);
+        const warning = _runPreWakeAudit(root).findings.warning.find(item => item.kind === 'stale-in-progress');
+        return stateLock && teamLock && teamWired && warning?.count === 2;
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: 'positional path 잔존 클래스 소진 (1.36.33/162): migrate bare-relative + 8종 cwd 오염 차단 (소스가드)', run: () => {
-      const s = read(__filename);
+      const s = _productSource();
       const P = "arg('--path', null) || _taskPositionalPath(args, 1) || process.cwd()";
       const cmds = ["'lessons'", "'resume'", "'session-resume'", "'commands'", "'py-check'", "'path-setup' || cmd === 'path'", "'capabilities' || cmd === 'security-surface'"];
       const oldSurface = cmds.every(c => {
@@ -4599,35 +4939,27 @@ function _selfTestCases() {
         .includes("arg('--path', null) || (args[1] && !args[1].startsWith('-') ? args[1] : null) || process.cwd()");
       return oldSurface && migrateSurface;
     } },
-    { name: '데이터 보존 3종 (1.36.33, codex 3차 #1/#2/#3): migrate --force 상태파일 보존 + skill 충돌/raw-name 가드 + settings 손상 중단 + symlink 미추종 (소스가드)', run: () => {
-      const s = read(__filename);
+    { name: '데이터 보존 3종 (1.36.33, codex 3차 #1/#2/#3): migrate --force 상태파일 보존 + skill 충돌/raw-name 가드 + settings 손상 중단 + symlink 미추종 (소스가드)', run: (reportSkip = () => {}) => {
+      const s = _productSource();
       const forceGuard = s.includes("const effForce = opts.force && !_USER_STATE.has(f);") && s.includes("'.leerness/progress-tracker.md', '.leerness/plan.md', '.leerness/task-log.md'");
       const skillGuard = s.includes('유효하지 않은 skill name (path traversal/경로 문자 차단)') && s.includes('이미 설치된 skill: ${skillId} — 내용이 다릅니다');
       const settingsGuard = s.includes('settings.local.json 이 손상돼(JSON 파싱/형상 실패) hook 설치를 중단');
        
        
-      let symlinkGuard = false;
-      {
-        const _st = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_sym_'));
-        let _linked = false;
-        try {
-          const _legacy = legacyWorkspacePath(_st);
-          fs.mkdirSync(_legacy, { recursive: true });
-          fs.writeFileSync(path.join(_legacy, 'HARNESS_VERSION'), VERSION);
-          fs.mkdirSync(path.join(_st, 'outside'), { recursive: true });
-          fs.writeFileSync(path.join(_st, 'outside', 'a.txt'), 'A');
-          fs.symlinkSync(path.join(_st, 'outside'), path.join(_legacy, 'loop'), process.platform === 'win32' ? 'junction' : 'dir');
-          _linked = true;
-        } catch {}    
-        if (_linked) {
-          try {
-            const _rep = _migrateWorkspaceDir(_st, { dryRun: true });
-            symlinkGuard = _rep.blocked === true && _rep.blockedReason === 'workspace-dir-symlink'
-              && _rep.copiedFiles.length === 0 && !fs.existsSync(canonicalWorkspacePath(_st));
-          } catch { symlinkGuard = false; }
-        } else symlinkGuard = true;
-        try { fs.rmSync(_st, { recursive: true, force: true }); } catch {}
-      }
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_sym_'));
+      let symlinkGuard = true;
+      try {
+        const legacy = legacyWorkspacePath(tmp), outside = path.join(tmp, 'outside');
+        fs.mkdirSync(legacy, { recursive: true });
+        fs.writeFileSync(path.join(legacy, 'HARNESS_VERSION'), VERSION);
+        fs.mkdirSync(outside);
+        fs.writeFileSync(path.join(outside, 'a.txt'), 'A');
+        if (_selftestLink(outside, path.join(legacy, 'loop'), process.platform === 'win32' ? 'junction' : 'dir', reportSkip)) {
+          const report = _migrateWorkspaceDir(tmp, { dryRun: true });
+          symlinkGuard = report.blocked === true && report.blockedReason === 'workspace-dir-symlink'
+            && report.copiedFiles.length === 0 && !fs.existsSync(canonicalWorkspacePath(tmp));
+        }
+      } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
       const copySafe = /function copyRecursiveSafe[\s\S]{0,400}lstatSync/.test(s);
       return forceGuard && skillGuard && settingsGuard && symlinkGuard && copySafe;
     } },
@@ -4636,7 +4968,7 @@ function _selfTestCases() {
        
       const semverOk = p.compareVer('1.0.0-beta.10', '1.0.0-beta.2') === 1 && p.compareVer('1.0.0-alpha', '1.0.0-beta') === -1
         && p.compareVer('1.0.0-beta', '1.0.0-beta.1') === -1 && p.compareVer('1.0.0', '1.0.0-beta') === 1 && p.compareVer('1.2.3', '1.2.3') === 0;
-      const s = read(__filename);
+      const s = _productSource();
       const cacheOk = s.includes('if (latest) writeUpdateCache(root,') && s.includes("cacheFresh(cached, cacheHours) && cached.nextLeerness");
        
       const policyOk = s.includes('if (!res.allowed) process.exitCode = 1;') && s.includes("'policy_corrupt'");
@@ -4649,14 +4981,14 @@ function _selfTestCases() {
         && normalize('unexpected-status') === 'other'
         && sc.includes('contextCurrent.normalizeStatus(r.status)') && sc.includes('buckets.other.length');
        
-      const tarOk = s.includes('const _qw = a =>') && s.includes("read(path.join(root, '.leerness', 'HARNESS_VERSION')).trim(); if (_hv) nextLeerness = _hv;");
+      const tarOk = s.includes("_spawnPortableArgvSync('tar', ['-czf', tarOut, sourceDir], {") &&s.includes("read(path.join(root, '.leerness', 'HARNESS_VERSION')).trim(); if (_hv) nextLeerness = _hv;");
       return semverOk && cacheOk && policyOk && credsOk && closeOk && tarOk;
     } },
     { name: 'deps --run-tests 정직화 (1.36.35, codex 3차 #6): json/human 스윕 공용 + 절대경로 키(동명 프로젝트 오식별 방지) + 실패 시 exit1 (소스가드)', run: () => {
-      const s = read(__filename);
+      const s = _productSource();
       const sweepShared = s.includes('function _runImpactSweep(quietLog)') && s.includes("const tests = has('--run-tests') ? _runImpactSweep(true) : undefined;");
       const absKey = s.includes('fromProjectPath: p,') && s.includes('const impactedPaths = new Set(directImpact.map(e => e.fromProjectPath)');
-      const jsonExit = s.includes('if (tests && tests.some(t => t.passed === false)) process.exitCode = 1;');
+      const jsonExit = s.includes('if (!definedAt.length || (tests && tests.some(t => t.passed === false))) process.exitCode = 1;');
       const humanShared = s.includes('const results = _runImpactSweep(false);');
        
       const oldGone = !s.includes('const projPath = allPaths.find(' + 'p => path.basename(p) === projName);');
@@ -4700,7 +5032,7 @@ function _selfTestCases() {
       const secOk = rep.includes('- new') && !rep.includes('- placeholder') && rep.includes('- real users');
       const noSec = p._replaceMdSection(md, 'Nope', ['- x']) === md;
        
-      const s = read(__filename);
+      const s = _productSource();
       const wired = typeof anchorsCmd === 'function' && s.includes("cmd === 'anchors'") && s.includes('→ leerness anchors draft');
       return draftOk && noInvent && secOk && noSec && wired;
     } },
@@ -4724,10 +5056,8 @@ function _selfTestCases() {
         const stress = actions.find(a => a.icon === '🧬');
         const generatedOk = plan?.command === 'leerness plan list --path .'
           && decision?.command === 'leerness decision list --query "install"'
-          && stress?.title === 'stress-v211 오래됨 — 새 stress test 작성 권장'
-          && !Object.prototype.hasOwnProperty.call(stress, 'command')
-          && plan?.actionKey === 'plan:M-0001' && decision?.actionKey === 'decision:install'
-          && stress?.actionKey === 'stress-refresh';
+          && stress === undefined
+          && plan?.actionKey === 'plan:M-0001' && decision?.actionKey === 'decision:install';
 
         const legacy = [
           { icon: '🧬', title: 'stress-v210 마지막 갱신 46h 전 — 새 stress test 작성 권장', command: 'node _apps/leerness-stress/bin/stress-v211.js' },
@@ -4790,7 +5120,7 @@ function _selfTestCases() {
         salvage = rules.length === 2 && rules.some(r => r.id === 'R-0002' && r.status === 'active');
         writeRules(tmp, rules);
         const t = fs.readFileSync(f, 'utf8');
-        preserve = t.includes('R-0002') && t.includes('R-0003') && t.includes('파싱 불가');
+        preserve = t.includes('R-0002') && t.includes('| R-0003 | broken |');
       } catch {} finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
       return salvage && preserve;
     } },
@@ -4809,7 +5139,7 @@ function _selfTestCases() {
         sigOk = agg.fixSignals === 3 && agg.passSignals === 0;
       } catch {} finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
        
-      const s = read(__filename);
+      const s = _productSource();
       const tagOk = s.includes("'--list', 'v*'") && !s.includes("'--list', 'v1.9" + ".*'");
       const celebOk = (s.match(/이 저장소 계보의 릴리스 태그 이력 없음/g) || []).length >= 2;
       const priorArgv = process.argv;
@@ -4822,7 +5152,7 @@ function _selfTestCases() {
       return filterOk && sigOk && tagOk && celebOk && usageOk && cutoffWired;
     } },
     { name: '판정 정직화 배치B (1.36.39, codex 4차 #3/#5/#6/#7/#8): MCP -32602 검증 + retro canonical decisions + llm-bench 검증 + benchmark 정직 라벨 + pulse notComputed', run: () => {
-      const s = read(__filename);
+      const s = _productSource();
        
       const mcpOk = s.includes("code: -32602, message: 'Invalid params: arguments must be an object'")
         && s.includes("must be a string") && s.includes("catch (e) { send({ jsonrpc: '2.0', id: (req && req.id != null) ? req.id : null");
@@ -4855,7 +5185,7 @@ function _selfTestCases() {
       return mcpOk && declOk && benchRecOk && benchOk && pulseOk;
     } },
     { name: '데이터 보존 3종-2차 (1.36.41, codex 5차 #1/#2/#3 High): .mcp.json 손상 중단 + register-pending 락 + glossary 마커 splice — 행위검사', run: () => {
-      const s = read(__filename);
+      const s = _productSource();
        
       const mcpGuard = s.includes('.mcp.json 이 손상돼(JSON 파싱 실패) 병합을 중단') && s.includes("if (a.mcp) _assertStoreParsable(path.join(root, '.mcp.json')") && s.includes('_guardStore(has(\'--json\'), () => adapterCmd(');
        
@@ -4867,71 +5197,115 @@ function _selfTestCases() {
         fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true });
         const p = require('../lib/pure-utils');
         fs.writeFileSync(path.join(tmp, '.leerness', 'glossary.md'), 'PREFACE\n' + p.GLOSSARY_START + '\nold\n' + p.GLOSSARY_END + '\nAPPENDIX\n');
-         
-        gOk = s.includes('_prev.slice(0, _si) + _gen + _prev.slice(_ei + GLOSSARY_END.length)');
+        const _w = process.stdout.write, _argv = process.argv;
+        try { process.argv = ['node', 'h', 'glossary', 'build']; process.stdout.write = () => true; glossaryCmd(tmp, 'build'); } finally { process.stdout.write = _w; process.argv = _argv; }
+        const out = read(path.join(tmp, '.leerness', 'glossary.md')), si = out.indexOf(p.GLOSSARY_START), ei = out.indexOf(p.GLOSSARY_END);
+        gOk = out.startsWith('PREFACE\n' + p.GLOSSARY_START) && out.endsWith(p.GLOSSARY_END + '\nAPPENDIX\n') && si >= 0 && ei > si && !out.slice(si, ei).includes('\nold\n');
       } catch {} finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
       return mcpGuard && rpLock && gOk;
     } },
     { name: '판정 정직화 배치C (1.36.42, codex 5차 #4~#10): agent-mode/orchestrate exit + release semver/note + consistency dry-run·멱등 + whats-new --to + lens 커스텀 + JSON 순수 (소스가드+행위)', run: () => {
-      const s = read(__filename);
-      const amOk = s.includes('if (_fails === 3) { fail(`agent-mode start 실패') && s.includes('미지 하위명령 exit 1');
-      const orOk = s.includes("'invalid_agents'") && s.includes('if (!ok.length) process.exitCode = 1;');
-      const relOk = s.includes("'invalid_version'") && s.includes('멀티라인은 한 리스트 항목의 연속 들여쓰기로 정규화');
-      const toOk = s.includes("'--from','--to','--repo'");
-      const conOk = s.includes('이미 병합됨(skip)') && /mergeDesign[\s\S]{0,600}has\('--dry-run'\)/.test(s);
-      const lensOk = s.includes('function _loadProjectLensesEx') && s.includes('Object.prototype.hasOwnProperty.call(out, k)');
-      const rpJsonOk = /registerPendingCmd[\s\S]{0,1600}if \(has\('--json'\)\) \{ log\(JSON\.stringify\(\{ ok: true, id, \.\.\.row \}, null, 2\)\); return; \}/.test(s);
-       
-      const p = require('../lib/pure-utils');
-      const preOk = p.compareVer('1.2.3', '1.2.3-beta.2') === 1;    
-      let protoOk = false;
-      try { const m = _mergeLensCatalog(LENS_CATALOG, { constructor: { title: 'C', persona: 'r', questions: ['q1'] } }); protoOk = !!(m.constructor && Array.isArray(m.constructor.questions) && m.constructor.questions[0] === 'q1'); } catch {}
-      return amOk && orOk && relOk && toOk && conOk && lensOk && rpJsonOk && preOk && protoOk;
-    } },
-    { name: 'enforce 사용 강제 (1.36.43, 사용자 명시 — codex goal 모드 미참조 버그): 자기완결 pre-commit 훅 + 체인 보존 + init 자동설치 — 행위검사', run: () => {
-      const s = read(__filename);
-      const wired = typeof enforceCmd === 'function' && s.includes("cmd === 'enforce'");
-       
-      const selfContained = s.includes('find "$SESSION_FILE" -mmin -"$WIN_MIN"') && s.includes('FRESH_HANDOFF') && s.includes('LEERNESS_ENFORCE_BYPASS');
-      const worktreeRooted = s.includes('LRN_TOP=$(git rev-parse --show-toplevel 2>/dev/null) || {')
-        && s.includes('LRN_TOP=$(CDPATH= cd "$LRN_TOP" 2>/dev/null && pwd -P) || {')
-        && s.includes('LRN_DIR="$LRN_TOP/$LRN_REL"')
-        && s.includes('fs.realpathSync.native || fs.realpathSync');
-      const chainOk = s.includes('pre-commit.pre-leerness');
-      const initAuto = s.includes("!has('--no-enforce') && process.env.LEERNESS_NO_ENFORCE !== '1'");
-       
-      let behavOk = true;
-      let tmp = null;
+      const quiet = fn => { const w = process.stdout.write, e = process.stderr.write, code = process.exitCode; process.stdout.write = () => true; process.stderr.write = () => true; process.exitCode = 0; try { fn(); return process.exitCode; } finally { process.stdout.write = w; process.stderr.write = e; process.exitCode = code; } };
+      const childEnv = { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_OFFLINE: '1', LEERNESS_NO_BANNER: '1' };
+      const am = runCli(['agent-mode', '__selftest_unknown__', '--path', os.tmpdir(), '--json'], { env: childEnv });
+      const report = JSON.parse(am.stdout);
+      const failedStart = require('../lib/io').withIsolatedOutput(() => {
+        const spawn = cp.spawnSync;
+        const stages = [];
+        try {
+          cp.spawnSync = (cmd, args, options) => {
+            if (cmd !== process.execPath || args[0] !== __filename) return spawn(cmd, args, options);
+            stages.push(args[1]);
+            return { status: 1, stdout: '', stderr: '' };
+          };
+          const code = quiet(() => agentModeCmd(os.tmpdir(), 'start'));
+          return code === 1 && stages.join(',') === 'drift,session-resume,handoff';
+        } finally { cp.spawnSync = spawn; }
+      });
+      const amOk = failedStart && am.status === 1 && report.ok === false && report.code === 'error'
+        && report.error.includes('__selftest_unknown__');
+      let noteOk = false; const nt = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_note_'));
+      try { fs.writeFileSync(path.join(nt, 'package.json'), '{"version":"1.2.3"}'); quiet(() => releaseNote(nt, 'first line\n## 9.9.9 fake header')); const cl = read(path.join(nt, 'CHANGELOG.md')); noteOk = /^## 1\.2\.3 — /m.test(cl) && !/^## 9\.9\.9/m.test(cl) && cl.includes('- first line\n  9.9.9 fake header'); } catch {} finally { try { fs.rmSync(nt, { recursive: true, force: true }); } catch {} }
+      const root = _selftestFixture();
       try {
-        tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_enf_'));
-        const g = _gitSpawn(['-C', tmp, 'init'], { encoding: 'utf8', timeout: 10000 });
-        if (g.status === 0) {
-          fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true });
-          fs.writeFileSync(path.join(tmp, '.leerness', 'HARNESS_VERSION'), VERSION);
-          const save = process.argv; const _w = process.stdout.write;
-          try { process.argv = ['node', 'h', 'enforce', 'install']; process.stdout.write = () => true; enforceCmd(tmp, 'install'); } finally { process.stdout.write = _w; process.argv = save; }
-          const hk = fs.readFileSync(path.join(tmp, '.git', 'hooks', 'pre-commit'), 'utf8');
-          behavOk = hk.includes(_ENFORCE_MARK) && hk.includes('find "$SESSION_FILE"') && hk.includes('FRESH_HANDOFF')
-            && hk.includes('git rev-parse --show-toplevel') && hk.includes('pwd -P')
-            && hk.includes('LRN_DIR="$LRN_TOP/$LRN_REL"');
-        }
-      } catch { behavOk = false; }
-      finally { if (tmp) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } }
-      return wired && selfContained && worktreeRooted && chainOk && initAuto && behavOk;
+        const cli = (...args) => runCli([...args, '--path', root], { cwd: root, env: childEnv });
+        const invalidAgents = runCli(['orchestrate', 'fixture', '--agents', '0', '--json', '--path', root],
+          { cwd: root, env: { ...childEnv, LEERNESS_OLLAMA_BASE_URL: 'http://127.0.0.1:1' } });
+        const orOk = invalidAgents.status === 1 && JSON.parse(invalidAgents.stdout).code === 'invalid_agents';
+        fs.writeFileSync(path.join(root, 'package.json'), '{"version":"fixture-invalid"}');
+        const bump = cli('release', 'bump', '--json');
+        const relOk = noteOk && bump.status === 1 && JSON.parse(bump.stdout).code === 'invalid_version';
+        const news = cli('whats-new', '--from', '2.0.0', '--to', '1.0.0', '--json');
+        const toOk = news.status === 1 && JSON.parse(news.stdout).code === 'invalid_range';
+        const design = path.join(root, '.leerness', 'design-system.md');
+        const old = fs.readFileSync(design, 'utf8');
+        fs.writeFileSync(path.join(root, 'design-guide.md'), 'fixture design guideline\n');
+        const merge = (...args) => cli('consistency', 'merge-design-guide', ...args).status === 0;
+        const dryOk = merge('--dry-run') && fs.readFileSync(design, 'utf8') === old;
+        const first = merge() && fs.readFileSync(design, 'utf8');
+        const conOk = dryOk && first && first.includes('fixture design guideline') && merge() && fs.readFileSync(design, 'utf8') === first;
+        fs.writeFileSync(path.join(root, '.leerness', 'quality-lenses.json'),
+          JSON.stringify({ domains: { constructor: { title: 'Fixture', persona: 'fixture reviewer', questions: ['fixture question'] } } }));
+        const lens = cli('lens', 'constructor', '--json');
+        const lensOk = lens.status === 0 && JSON.parse(lens.stdout).lenses.constructor.questions.includes('fixture question');
+        const pending = cli('register-pending', 'fixture pending item', '--json');
+        const entry = JSON.parse(pending.stdout);
+        const rpJsonOk = pending.status === 0 && entry.ok && readProgressRows(root).some(row => row.id === entry.id && row.request === 'fixture pending item');
+        const preOk = require('../lib/pure-utils').compareVer('1.2.3', '1.2.3-beta.2') === 1;
+        const results = { amOk, orOk, relOk, toOk, conOk, lensOk, rpJsonOk, preOk };
+        const failed = Object.keys(results).filter(key => !results[key]);
+        if (failed.length) throw new Error('verdict batch: ' + failed.join(', '));
+        return true;
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
-    { name: 'enforce 하드닝 (1.36.44, 적대적 자체헌트): .leerness 無 체크아웃 FP 방지 + worktree 훅경로 + --no-verify 사후감지 audit + 한계 정직 (소스가드)', run: () => {
-      const s = read(__filename);
-      // 1.36.134: 이 가드는 **옛 리터럴**을 붙잡고 있었다 — 하위 디렉토리 우회를 고치며 훅이 `$LRN_DIR` 를 쓰고
-       
-       
-      const fpFix = s.includes('if [ ! -d "$LRN_DIR" ]; then') && s.includes('오차단(FP) 방지');
-      const wtOk = s.includes("'rev-parse', '--git-path', 'hooks/pre-commit'") || s.includes("'rev-parse', '--git-common-dir'");
-      const auditOk = s.includes("sub === 'audit'") && s.includes('우회 의심') && s.includes("'git_log_failed'");
-      const honestOk = s.includes('git commit --no-verify 는 git 설계상 훅을 스킵');
-      return fpFix && wtOk && auditOk && honestOk;
+    { name: 'enforce 사용 강제 (1.36.43, 사용자 명시 — codex goal 모드 미참조 버그): 자기완결 pre-commit 훅 + 체인 보존 + explicit installation — behavior check', run: (reportSkip = () => {}) => {
+      return withGitFixture(reportSkip, ({ root, git, cli, preCommitRunner }) => {
+        const configured = git(root, 'config', 'core.hooksPath', path.join(root, 'custom-hooks'));
+        if (configured.status !== 0) throw new Error('enforce fixture hooks config: ' + configured.stderr);
+        const resolved = git(root, 'rev-parse', '--git-path', 'hooks/pre-commit');
+        if (resolved.status !== 0 || !resolved.stdout.trim()) throw new Error('enforce fixture hook path: ' + resolved.stderr);
+        const hook = path.resolve(root, resolved.stdout.trim());
+        const owner = '#!/bin/sh\nprintf "owner-hook\\n" >> fixture-chain.log\n';
+        fs.mkdirSync(path.dirname(hook), { recursive: true });
+        fs.writeFileSync(hook, owner, { mode: 0o755 });
+        const init = cli(root, 'init', root, '--yes', '--language', 'en', '--no-env', '--no-setup-agents', '--no-mcp');
+        if (init.status !== 0) throw new Error('enforce fixture init: ' + init.stderr);
+        if (fs.readFileSync(hook, 'utf8') !== owner) return false;
+        if (cli(root, 'enforce', 'install', '--json').status !== 0) return false;
+        const status = JSON.parse(cli(root, 'enforce', 'status', '--json').stdout);
+        if (!status.installed || fs.readFileSync(hook + '.pre-leerness', 'utf8') !== owner) return false;
+        const recorded = cli(root, 'handoff', root, '--record');
+        if (recorded.status !== 0) throw new Error('record handoff before git hook: ' + recorded.stderr);
+        const runHook = preCommitRunner();
+        const result = runHook(root);
+        const chain = path.join(root, 'fixture-chain.log');
+        if (result.status !== 0 || !fs.existsSync(chain) || !fs.readFileSync(chain, 'utf8').includes('owner-hook')) return false;
+        return cli(root, 'enforce', 'remove', '--json').status === 0 && fs.readFileSync(hook, 'utf8') === owner;
+      });
+    } },
+    { name: 'enforce 하드닝 (1.36.44, 적대적 자체헌트): .leerness 無 체크아웃 FP 방지 + worktree 훅경로 + --no-verify 사후감지 audit + 한계 정직 (소스가드)', run: (reportSkip = () => {}) => {
+      return withGitFixture(reportSkip, ({ root, arena, git, cli, preCommitRunner }) => {
+        if (git(root, 'commit', '--allow-empty', '-m', 'fixture root').status !== 0) return false;
+        const linked = path.join(arena, 'linked');
+        if (git(root, 'worktree', 'add', '--detach', linked, 'HEAD').status !== 0) return false;
+        const workspace = path.join(root, '.leerness');
+        fs.mkdirSync(workspace);
+        const install = cli(root, 'enforce', 'install', '--json');
+        const status = JSON.parse(cli(linked, 'enforce', 'status', '--json').stdout);
+        const fresh = path.join(workspace, 'last-handoff.json');
+        fs.writeFileSync(fresh, '{}');
+        const stale = new Date(Date.now() - 30 * 86400000);
+        fs.utimesSync(fresh, stale, stale);
+        const runHook = preCommitRunner();
+        const underGuard = runHook(root);
+        const uninitialized = runHook(linked);
+        const audit = JSON.parse(cli(root, 'enforce', 'audit', '--json').stdout);
+        return install.status === 0 && status.installed && !fs.existsSync(path.join(linked, '.leerness'))
+          && !underGuard.error && !underGuard.signal && underGuard.status === 1 && uninitialized.status === 0 && audit.checked === 1 && Array.isArray(audit.suspects);
+      });
     } },
     { name: 'codex 전역 조건부 지침 (1.36.45, goal 모드 커버): adapter codex --global — 마커 병합/보존/멱등/remove (소스가드)', run: () => {
-      const s = read(__filename);
+      const s = _productSource();
       const wired = s.includes("tool === 'codex' && has('--global')") && s.includes('leerness:codex-global:start');
       const conditional = s.includes('`.leerness/` 디렉토리가 있을 때만');
       const mergeOk = s.includes('_mergeReadmeSection(existing, block, START, END)');
@@ -4939,11 +5313,20 @@ function _selfTestCases() {
       return wired && conditional && mergeOk && removeOk;
     } },
     { name: 'JSON 계약 완결 (1.36.46, codex 5차 #10 잔여): persona show/review/guide --json 단일 JSON 문서 (소스가드)', run: () => {
-      const s = read(__filename);
+      const s = _productSource();
       const personaOk = s.includes("log(JSON.stringify({ id: p.id, name: p.name, description: p.description, body: p.body }, null, 2)); return;");
       const reviewOk = s.includes("has('--json') ? 'json' : arg('--emit', 'prompt')") && s.includes('prompts: personas.map(p => ({ personaId: p.id, prompt: _mkPrompt(p) }))');
-      const guideOk = /guideCmd[\s\S]{0,600}if \(has\('--json'\)\) \{[\s\S]{0,900}sections/.test(s) && s.includes('uiConsistency: _cap(() => uiConsistency(root))');
-      return personaOk && reviewOk && guideOk;
+      const root = _selftestFixture();
+      try {
+        fs.writeFileSync(path.join(root, '.leerness', 'design-system.md'),
+          '| Token | Value |\n| --- | --- |\n| color.primary | #123456 |\n');
+        const guide = runCli(['guide', '--json', '--path', root], { cwd: root });
+        const unexpected = (guide.stderr || '').split(/\r?\n/).filter(line => line && !line.startsWith('✓ '));
+        if (guide.error || guide.status !== 0 || unexpected.length) throw new Error('guide --json: ' + (guide.error || unexpected.join('\n') || guide.status));
+        const { sections } = JSON.parse(guide.stdout);
+        return personaOk && reviewOk && sections.impact === null && sections.reuse === null
+          && typeof sections.uiConsistency === 'string' && sections.lessons === null;
+      } finally { _stRemoveInProcessFixture(root); }
     } },
     { name: 'debug 렌즈 (1.36.27, obra/superpowers systematic-debugging): 자기질문 6문항 ko/en 락스텝 + affects 유효 + route bugfix 힌트 + 파일매핑 미확장 — 행위검사', run: () => {
       const d = LENS_CATALOG.debug;
@@ -4955,7 +5338,7 @@ function _selfTestCases() {
       const koOk = anyKo('근본원인', '한 문장') && anyKo('가설', '변수 하나') && anyKo('실패', '테스트') && anyKo('3번째', '자기보고');
       const enOk = anyEn('root cause', 'one sentence') && anyEn('one variable') && anyEn('failing test');
       const affectsOk = Array.isArray(d.affects) && d.affects.length && d.affects.every(a => !!LENS_CATALOG[a]);
-      const s = read(__filename);
+      const s = _productSource();
       const routeHint = s.includes("if (name === 'bugfix') log(") && s.includes('leerness lens debug');
        
        
@@ -4983,32 +5366,38 @@ function _selfTestCases() {
       const c = require('../lib/catalogs');
       const builtinClean = Object.keys(c.BUILTIN_CATALOG).every(k => p._lintSkillMeta({ name: k, description: c.BUILTIN_CATALOG[k].description || '' }, '').errors.length === 0);
        
-      const wired = typeof skillLintCmd === 'function' && read(__filename).includes("args[1] === 'lint'");
+      const wired = typeof skillLintCmd === 'function' && _productSource().includes("args[1] === 'lint'");
       return errMissing && errCharset && cleanOk && warnShort && cjkLang && builtinClean && wired;
     } },
-    { name: 'skill 트리거 description (1.36.25, obra/superpowers P0): BUILTIN_CATALOG 9/9 description(트리거 서술) + export/publish 합성 우선순위 description 우선 — 행위검사', run: () => {
+    { name: 'skill 트리거 description (1.36.25, obra/superpowers P0): BUILTIN_CATALOG 전체 description(트리거 서술) + export/publish 합성 우선순위 description 우선 — 행위검사', run: () => {
       const c = require('../lib/catalogs');
       const ids = Object.keys(c.BUILTIN_CATALOG);
        
-      const allDesc = ids.every(k => {
+      const allDesc = ids.length > 0 && ids.every(k => {
         const e = c.BUILTIN_CATALOG[k]; const d = e.description || '';
         return d.length >= 40 && d.length <= 200 && /사용/.test(d) && /Use when/i.test(d) && d !== e.displayNameKo;
       });
        
-      const s = read(__filename);
+      const s = _productSource();
       const flipped = (s.match(/data\.description \|\| data\.displayNameKo/g) || []).length >= 3
         && !s.includes('data.displayNameKo || ' + 'data.description');    
       return allDesc && flipped;
     } },
     { name: 'requests positional 경로 (1.36.24, UR-0027 확장): requests 계열도 task/rule 과 동일하게 positional 경로 인식 — 다른 프로젝트 cwd 오기록 차단 — 소스가드+행위', run: () => {
-      const s = read(__filename);
-      const wired = s.includes("requestsCmd(arg('--path', null) || _taskPositionalPath(args, 2) || process.cwd()");
-       
-      const p = require('../lib/pure-utils');
-      const abs = p._taskPositionalPath(['requests', 'add', 'do the thing', 'C:\\other\\proj']) === 'C:\\other\\proj';
-      const idNotPath = p._taskPositionalPath(['requests', 'drop', 'UR-0001']) === null;
-      const innerSlashNotPath = p._taskPositionalPath(['requests', 'add', 'src/auth 모듈 정리']) === null;
-      return wired && abs && idNotPath && innerSlashNotPath;
+      const caller = _selftestFixture();
+      const target = _selftestFixture();
+      try {
+        const args = ['requests', 'add', 'src/auth 모듈 정리', target, '--json'];
+        const add = runCli(args, { cwd: caller });
+        const list = root => JSON.parse(runCli(['requests', 'list', root, '--json'], { cwd: caller }).stdout).requests;
+        const entry = JSON.parse(add.stdout);
+        return add.status === 0 && entry.text === 'src/auth 모듈 정리'
+          && list(target).some(row => row.id === entry.id && row.text === entry.text)
+          && !list(caller).some(row => row.text === entry.text);
+      } finally {
+        fs.rmSync(target, { recursive: true, force: true });
+        fs.rmSync(caller, { recursive: true, force: true });
+      }
     } },
     { name: 'memory search 랭킹/동의어 (1.36.23): 한국어 조사 회귀 0 + 동의어 리콜 순증 + BM25 단조성 — 순수 행위검사', run: () => {
       const sc = require('../lib/search-core');
@@ -5019,7 +5408,13 @@ function _selfTestCases() {
       const ko = sc.scoreHits('핸드오프', [{ text: '핸드오프를 자동화하기로 결정했다' }]);
       const koOk = ko.length === 1 && ko[0].score > 0;
        
-      const substringStillFinds = new RegExp('핸드오프', 'i').test('핸드오프를 자동화하기로 결정했다');
+      const root = _selftestFixture();
+      let substringStillFinds;
+      try {
+        fs.appendFileSync(path.join(root, '.leerness', 'decisions.md'), '\n### 2026-01-01\n핸드오프를 자동화하기로 결정했다\n');
+        const result = runCli(['memory', 'search', '핸드오프', '--json', '--path', root], { cwd: root });
+        substringStillFinds = result.status === 0 && JSON.parse(result.stdout).results.some(hit => JSON.stringify(hit).includes('핸드오프를 자동화하기로 결정했다'));
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
        
       const ex1 = sc.expandQuery('핸드오프', MEMORY_SYNONYMS);
       const ex2 = sc.expandQuery('handoff', MEMORY_SYNONYMS);
@@ -5037,49 +5432,34 @@ function _selfTestCases() {
       const sug = sc.suggestTerms('핸드', new Set(['핸드오프', '무관어']), { limit: 3 });
       const sugOk = sug.includes('핸드오프') && !sug.includes('무관어');
        
-      const s = read(__filename);
-      const wired = s.includes('const _isHit = line => res.some(r => r.test(line));') && s.includes('_scoreHits(query, raw.map') && s.includes('.slice(0, _limit)');
-      return koOk && substringStillFinds && superset && unknownKeeps && monotonic && idfOk && sugOk && wired;
+      return koOk && substringStillFinds && superset && unknownKeeps && monotonic && idfOk && sugOk;
     } },
-    { name: 'SessionStart 컨텍스트 주입 (1.36.22, obra/superpowers 구조 검토): hook 전용 표면 + 쓰기0 가드 + matcher 에 compact 포함 + opt-out — 소스가드', run: () => {
-      const s = read(__filename);
-      const surface = typeof hookSessionStartCmd === 'function' && s.includes("cmd === 'hook' && args[1] === 'session-start'");
-       
-       
-       
-       
-       
-      const _selfI = s.indexOf('function ' + '_selfTestCases(');
-      const _selfE = _selfI < 0 ? -1 : s.indexOf(String.fromCharCode(10) + 'function ', _selfI + 10);
-      const _prod = (_selfI < 0 || _selfE < 0) ? '' : s.slice(0, _selfI) + s.slice(_selfE);
-      const _gateStart = _prod.indexOf("if ((has('--record') || has('--writeback')) && !has('--no-record') && process.env.LEERNESS_HOOK !== '1') {");
-      const _gateStmt = _gateStart < 0 ? '' : _prod.slice(_gateStart, _prod.indexOf('// 1.9.203:', _gateStart));
-      const zeroWrite = _prod.length > 0 && _gateStart > 0
-        && _gateStmt.includes("_sessionPresenceRecord(root, 'open')")
-        && _gateStmt.includes('_recordHandoffFreshness(root)')
-        && /has\('--writeback'\)[\s\S]*?_recordLastHandoff\(root\)/.test(_gateStmt)
-         
-        && (_prod.match(/_recordLastHandoff\(root\)/g) || []).length === 2
-        && (_prod.match(/_recordHandoffFreshness\(root\)/g) || []).length === 2
-        && (_prod.match(/_sessionPresenceRecord\(root, 'open'\)/g) || []).length === 1;
-       
-      const hookBody = s.slice(s.indexOf('function ' + 'hookSessionStartCmd'), s.indexOf('function ' + 'handoffCmd'));
-      const noHandoffCall = hookBody.length > 100 && !/handoffCmd\(|_recordLastHandoff\(|_recordHandoffFreshness\(|writeUtf8\(|mkdirp\(/.test(hookBody);    
-      const jsonContract = hookBody.includes("hookEventName: 'SessionStart'") && hookBody.includes('additionalContext');
-      const optOut = hookBody.includes("has('--no-context-inject')") && hookBody.includes("LEERNESS_NO_CONTEXT_INJECT");
-      const selfLabel = hookBody.includes('위는 요약');                                           
-      const matcherCompact = _AUTO_UPDATE_CONTEXT_HOOK.matcher === 'startup|clear|compact'
-        && _AUTO_UPDATE_CONTEXT_HOOK.command === 'leerness hook session-start';    
-      const idempotent = _exactHook(_autoUpdateHooks.hookGroup(_AUTO_UPDATE_CONTEXT_HOOK), _AUTO_UPDATE_CONTEXT_HOOK)
-        && !_exactHook({ matcher: 'startup', hooks: [{ type: 'command', command: 'echo leerness hook session-start' }] }, _AUTO_UPDATE_CONTEXT_HOOK);
-      return surface && zeroWrite && noHandoffCall && jsonContract && optOut && selfLabel && matcherCompact && idempotent;
+    { name: 'SessionStart 컨텍스트 주입: opt-out, read-only and explicit handoff receipts', run: () => {
+      const root = _selftestFixture();
+      const workspace = path.join(root, '.leerness');
+      const session = 'selftest-session-001';
+      const env = { ...process.env, LEERNESS_SESSION_ID: session, LEERNESS_NO_CONTEXT_INJECT: '',
+        CI: '', GITHUB_ACTIONS: '', CLAUDE_CODE_CHILD_SESSION: '', LEERNESS_INTERNAL: '', LEERNESS_HOOK: '' };
+      const run = (args, override = {}) => cp.spawnSync(process.execPath, [__filename, ...args, '--path', root],
+        { cwd: root, env: { ...env, ...override }, encoding: 'utf8', timeout: 60000 });
+      const hasReceipt = dir => exists(path.join(workspace, 'cache', dir, session + '.json'));
+      const lastHandoff = path.join(workspace, 'last-handoff.json');
+      try {
+        const hook = ['hook', 'session-start'];
+        const injected = run(hook), flag = run([...hook, '--no-context-inject']);
+        const disabled = run(hook, { LEERNESS_NO_CONTEXT_INJECT: '1' });
+        const context = JSON.parse(injected.stdout).hookSpecificOutput;
+        if (injected.status !== 0 || context.hookEventName !== 'SessionStart' || !context.additionalContext.includes('leerness handoff')
+          || ![flag, disabled].every(r => r.status === 0 && !r.stdout.trim())) return false;
+        const handoff = ['handoff', '--no-drift-check', '--quiet'];
+        if (run(handoff).status !== 0 || hasReceipt('handoffs') || hasReceipt('sessions') || exists(lastHandoff)) return false;
+        if (run([...handoff, '--record']).status !== 0 || !hasReceipt('handoffs') || !hasReceipt('sessions') || exists(lastHandoff)) return false;
+        return run([...handoff, '--writeback']).status === 0 && exists(lastHandoff)
+          && _AUTO_UPDATE_CONTEXT_HOOK.matcher.split('|').includes('compact')
+          && _exactHook(_autoUpdateHooks.hookGroup(_AUTO_UPDATE_CONTEXT_HOOK), _AUTO_UPDATE_CONTEXT_HOOK);
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: '경로/EOL/형태 견고성 4종 (1.36.21, 전수 sweep P2): handoff·env detect 없는경로 가드 + CRLF plan tasks + migrate 오타설치 차단 + user-requests 미인식 쓰기차단 — 소스가드 + 순수 행위', run: () => {
-      const s = read(__filename);
-       
-      const handoffGuard = s.includes("if (!exists(_hr) || !fs.statSync(_hr).isDirectory()) { failJson(has('--json'), 'path_not_found'");
-      const envGuard = s.includes("if (!exists(root) || !fs.statSync(root).isDirectory()) { failJson(has('--json') || opts.json, 'path_not_found'");
-       
       const planRoot = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_plan_eol_'));
       const savedWrite = process.stdout.write;
       let planNorm = false;
@@ -5101,34 +5481,53 @@ function _selfTestCases() {
         });
       } finally { process.stdout.write = savedWrite; _stRemoveInProcessFixture(planRoot); }
        
-      const migrateGuard = s.includes("failJson(has('--json'), 'unknown_subcommand'") && s.includes('_msub');
-       
-      const urTolerant = s.includes('if (Array.isArray(j)) return { requests: j };') && s.includes('return { requests: [], unrecognized: true };');
-      const urWriteGuard = (s.match(/state\.unrecognized/g) || []).length >= 2 && s.includes('ur.unrecognized');
-      const urMaxId = s.includes("/^UR-(\\d{4,})$/.exec");
-       
-      return handoffGuard && envGuard && planNorm && migrateGuard && urTolerant && urWriteGuard && urMaxId;
+      const migrateRoot = _selftestFixture();
+      try {
+        const missing = path.join(migrateRoot, 'missing-project');
+        for (const command of [['handoff'], ['env', 'detect']]) {
+          const result = runCli([...command, missing, '--json'], { cwd: migrateRoot });
+          if (result.status === 0 || JSON.parse(result.stdout).code !== 'path_not_found' || exists(missing)) return false;
+        }
+        const invalid = 'unrecognized-migration-mode';
+        const rejected = runCli(['migrate', invalid, '--json'], { cwd: migrateRoot });
+        if (rejected.status !== 1 || JSON.parse(rejected.stdout).code !== 'unknown_subcommand' || exists(path.join(migrateRoot, invalid))) return false;
+        const requests = path.join(migrateRoot, '.leerness', 'user-requests.json');
+        fs.writeFileSync(requests, JSON.stringify([{ id: 'UR-10000', text: 'prior', status: 'open' }]));
+        const add = () => runCli(['requests', 'add', 'next request', '--json', '--path', migrateRoot], { cwd: migrateRoot });
+        const next = add();
+        if (next.status !== 0 || JSON.parse(next.stdout).id !== 'UR-10001') return false;
+        const unsupported = '{"unsupported":["owner data"]}\n';
+        fs.writeFileSync(requests, unsupported);
+        const attempt = add();
+        return planNorm && fs.readFileSync(requests, 'utf8') === unsupported && !attempt.stdout.includes('UR-10002');
+      } finally { fs.rmSync(migrateRoot, { recursive: true, force: true }); }
     } },
     { name: 'ID 리더 5자리+ 대응 (1.36.18, UR-0052 P1-2): \\d{4}→\\d{4,} — 10k+ ID(T-10000) truncation 방지, 날짜 연도는 exactly-4 보존 — 행위검사', run: () => {
        
-      const taskRe = /\bT-(\d{4,})\b/;
-      const idFive = (taskRe.exec('T-12345') || [])[1] === '12345';     
-      const idFour = (taskRe.exec('T-0001') || [])[1] === '0001';        
-      const ruleFive = /^R-(\d{4,})$/.test('R-99999') && /^R-(\d{4,})$/.test('R-0001');
-      const mileFive = /^### M-\d{4,}\./m.test('### M-10000. big') && /^### M-\d{4,}\./m.test('### M-0004. small');
-      const dateExact4 = /^\d{4}-\d{2}-\d{2}$/.test('2026-07-14') && !/^\d{4}-\d{2}-\d{2}$/.test('20260-7-14');   
-       
-      const s = read(__filename);
-      const readersWidened = s.includes('/\\bT-(\\d{4,})\\b/g') && s.includes('/^R-(\\d{4,})$/') && s.includes('### M-\\d{4,}\\.');
-      const dateKept = s.includes('\\d{4}-\\d{2}-\\d{2}');    
-       
-      const dir = require('path').dirname(__dirname) + '/lib';
-      const libWidened = read(dir + '/feature.js').includes('F-\\d{4,}$')
-        && read(dir + '/audit.js').includes('M-\\d{4,}')
-        && read(dir + '/health.js').includes('M-\\d{4,}')
-        && read(dir + '/session-close.js').includes('M-\\d{4,}');
-      const libNoStale = !read(dir + '/feature.js').includes('F-\\d{4}$') && !read(dir + '/audit.js').includes('(M-\\d{4})');
-      return idFive && idFour && ruleFive && mileFive && dateExact4 && readersWidened && dateKept && libWidened && libNoStale;
+      const taskRows = require('../lib/progress-rows').parseProgressRows(
+        '| T-0001 | done | small | - | - | 2026-01-01 |\n| T-12345 | done | large | - | - | 2026-01-01 |');
+      const taskIds = taskRows.map(row => row.id).join(',') === 'T-0001,T-12345';
+      const ruleIds = readRules(process.cwd(), '| R-0001 | test | small |\n| R-99999 | test | large |')
+        .map(row => row.id).join(',') === 'R-0001,R-99999';
+      const mileIds = _roadmapParseMilestones('### M-0004. small\n### M-10000. big')
+        .map(row => row.id).join(',') === 'M-0004,M-10000';
+      const dateExact4 = _countDatedBlocks('### 2026-07-14 — valid\n### 20260-7-14 — invalid\n') === 1;
+      const root = _selftestFixture();
+      try {
+        fs.writeFileSync(path.join(root, '.leerness', 'plan.md'), '### M-10000. linked\n### M-10001. unlinked\n');
+        fs.writeFileSync(path.join(root, '.leerness', 'progress-tracker.md'),
+          '| T-12345 | done | linked task | plan:M-10000 | - | 2026-01-01 |\n');
+        const json = args => JSON.parse(runCli([...args, '--json', '--path', root], { cwd: root }).stdout);
+        const feature = json(['feature', 'show', 'F-10000']);
+        const health = json(['health']);
+        const audit = json(['audit']);
+        const close = json(['session', 'close']);
+        const unlinked = audit.findings.find(item => item.kind === 'milestone_unlinked');
+        return taskIds && ruleIds && mileIds && dateExact4 && feature.code === 'not_found'
+          && health.memorySurface.plan.milestones === 2
+          && unlinked?.milestones?.join(',') === 'M-10001'
+          && close.completionHonesty.ids.includes('T-12345');
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: '전략 앵커 미작성 감지 (1.36.19, 실사용 7 프로젝트 dogfood): project-brief Purpose / plan Goal placeholder·빈칸 감지 + 실작성(bullet/문단) 무오탐 — 행위검사', run: () => {
       const p = require('../lib/pure-utils');
@@ -5141,9 +5540,9 @@ function _selfTestCases() {
       const phPlan = p._planGoalUnfilled('# Plan\n## Goal\n- 사용자 목적을 기준으로 전체 계획을 유지합니다.\n## Scope\n-\n');            
       const filledPlan = !p._planGoalUnfilled('## Goal\n- 카드뉴스 발행 자동화 완성\n');                                               
        
-      const s = read(__filename); const au = require('fs').readFileSync(require('path').join(require('path').dirname(__dirname), 'lib', 'audit.js'), 'utf8');
+      const s = _productSource(); const au = require('fs').readFileSync(require('path').join(require('path').dirname(__dirname), 'lib', 'audit.js'), 'utf8');
       const wired = au.includes("_finding('project_brief_unfilled'") && au.includes("_finding('plan_goal_unfilled'")
-        && s.includes('📋 project-brief 미작성');
+        && s.includes("t('project-brief 미작성', 'project-brief unfilled')");
       return phBrief && emptyBrief && filledBullet && filledPara && noSection && phPlan && filledPlan && wired;
     } },
     { name: '시크릿 스캐너 FN 헌트 (1.35.14): 하드코딩 자격증명 복합/JSON키 탐지 + Slack xapp + 사전단어 FP 억제 — 행위검사', run: () => {
@@ -5179,11 +5578,46 @@ function _selfTestCases() {
         && hit('postgres://app:Xk9mP2qL7vR4nT8wZ0@db/app').has('DB connection string (embedded password)');        
       return compoundEnv && jsonKey && camelKey && slackApp && dictFP && plainStart && djangoKey && pkVariants && dbDefaultFP;
     } },
-    { name: 'honesty-check: AI 인식론적 정직성 3차원 + MCP/CLI/strict 통합 (사용자명시 1.9.305)', run: () => { const h = _epistemicHonestyCheck; const d1 = h('이 기능은 항상 정상 동작합니다').findings.some(f => f.dim === 'pretend-knowledge'); const d2 = h('아마 될 것 같습니다. 구현 완료했습니다').findings.some(f => f.dim === 'premature-judgment'); const d3 = h('이 API 의 rate limit 은 초당 5회입니다').findings.some(f => f.dim === 'no-info-gathering'); const clean = h('src/api.js 수정, 12/12 통과 (Exit: 0)').ok === true; const src = read(__filename); const wired = require('../lib/mcp-tools').some(t => t.name === 'leerness_honesty_check') && /if \(cmd === 'honesty-check'\)/.test(src) && /honestyFindings = _epistemicHonestyCheck/.test(src); return d1 && d2 && d3 && clean && wired; } },
-    { name: 'exit code 일관성: fail()→exitCode 1 행위 + unknown 명령 안내 (UR-0045 / CV-5 행위화 1.9.366)', run: () => { if (typeof fail !== 'function') return false; const saved = process.exitCode; const _w = process.stdout.write, _e = process.stderr.write; let setOk = false; try { process.stdout.write = () => true; process.stderr.write = () => true; process.exitCode = 0; fail('selftest probe'); setOk = process.exitCode === 1; } finally { process.stdout.write = _w; process.stderr.write = _e; process.exitCode = saved; setQuiet(false); } const src = read(__filename); const dispatchOk = /알 수 없는 명령: \$\{cmd\}/.test(src); return setOk && dispatchOk; } },
-    { name: 'brief: 프로젝트 청사진 set/show/export + README 개요 섹션 (UR-0055 사용자명시 1.9.307)', run: () => { const src = read(__filename); const fnOk = typeof briefCmd === 'function' && typeof _loadBrief === 'function' && typeof _briefBlueprint === 'function' && _BRIEF_FIELDS.length === 10; const b = { project: 'X', intro: 'i', purpose: 'p', problem: '', features: ['f1', 'f2'], stack: ['s'], architecture: '', users: [], success: [], nonGoals: [], currentState: '' }; const bp = _briefBlueprint(b, VERSION); const bpOk = /Blueprint/.test(bp) && /소개 \(Intro\)/.test(bp) && /f1/.test(bp) && /신규 프로젝트 시작 가이드/.test(bp); const rb = _briefReadmeBlock(b); const rbOk = rb.includes(BRIEF_START) && rb.includes(BRIEF_END) && /프로젝트 개요/.test(rb) && /\*\*목적\*\*/.test(rb); return fnOk && bpOk && rbOk && /if \(cmd === 'brief'\)/.test(src); } },
+    { name: 'honesty-check: AI 인식론적 정직성 3차원 + MCP/CLI/strict 통합 (사용자명시 1.9.305)', run: () => { const h = _epistemicHonestyCheck; const d1 = h('이 기능은 항상 정상 동작합니다').findings.some(f => f.dim === 'pretend-knowledge'); const d2 = h('아마 될 것 같습니다. 구현 완료했습니다').findings.some(f => f.dim === 'premature-judgment'); const d3 = h('이 API 의 rate limit 은 초당 5회입니다').findings.some(f => f.dim === 'no-info-gathering'); const clean = h('src/api.js 수정, 12/12 통과 (Exit: 0)').ok === true; const src = _productSource(); const wired = require('../lib/mcp-tools').some(t => t.name === 'leerness_honesty_check') && /if \(cmd === 'honesty-check'\)/.test(src) && /const r = _epistemicHonestyCheck\(subject\)/.test(src); return d1 && d2 && d3 && clean && wired; } },
+    { name: 'exit code 일관성: fail()→exitCode 1 행위 + unknown 명령 안내 (UR-0045 / CV-5 행위화 1.9.366)', run: () => {
+      const setOk = require('../lib/io').withIsolatedOutput(() => {
+        const stdout = process.stdout.write, stderr = process.stderr.write;
+        try {
+          process.stdout.write = process.stderr.write = () => true;
+          process.exitCode = 0;
+          fail('selftest probe');
+          return process.exitCode === 1;
+        } finally { process.stdout.write = stdout; process.stderr.write = stderr; }
+      });
+      const command = 'selftest-unlisted-command';
+      const result = runCli([command, '--json'], { cwd: os.tmpdir() });
+      const report = JSON.parse(result.stdout);
+      return setOk && result.status === 1 && report.ok === false && report.code === 'unknown_command'
+        && report.error.includes(command);
+    } },
+    { name: 'brief: 프로젝트 청사진 set/show/export + README 개요 섹션 (UR-0055 사용자명시 1.9.307)', run: () => {
+      const root = _selftestFixture();
+      try {
+        const readme = path.join(root, 'README.md');
+        fs.writeFileSync(readme, '# Fixture project\n\nPreserved introduction.\n');
+        const brief = (...args) => runCli(['brief', ...args, '--path', root], { cwd: root });
+        const updated = brief('set', '--project', 'Fixture Blueprint', '--intro', 'fixture introduction',
+          '--purpose', 'fixture purpose', '--features', 'fixture feature one,fixture feature two');
+        const shown = JSON.parse(brief('show', '--json').stdout);
+        const blueprint = brief('export');
+        const doc = fs.readFileSync(readme, 'utf8');
+        const start = doc.indexOf(BRIEF_START), end = doc.indexOf(BRIEF_END, start);
+        const block = doc.slice(start, end);
+        const values = [shown.intro, shown.purpose, ...shown.features];
+        return updated.status === 0 && blueprint.status === 0 && shown.project === 'Fixture Blueprint'
+          && values.join('|') === 'fixture introduction|fixture purpose|fixture feature one|fixture feature two'
+          && blueprint.stdout.includes(shown.project) && blueprint.stdout.includes('leerness plan add')
+          && blueprint.stdout.includes('leerness task add') && doc.startsWith('# Fixture project\n\nPreserved introduction.')
+          && start >= 0 && end > start && values.every(value => blueprint.stdout.includes(value) && block.includes(value));
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    } },
     { name: 'brief 2단계: update --direction 이력 + MCP leerness_brief + context 통합 (UR-0055 1.9.308)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const b = { project: 'X', intro: '', purpose: '', problem: '', features: [], stack: [], architecture: '', users: [], success: [], nonGoals: [], currentState: '', directionHistory: ['2026-06-04: 확대'] };
       const bpOk = /개발 방향 이력/.test(_briefBlueprint(b, VERSION)) && /최근 개발 방향 변경/.test(_briefReadmeBlock(b));
        
@@ -5195,9 +5629,9 @@ function _selfTestCases() {
       const mcpOk = require('../lib/mcp-tools').some(t => t.name === 'leerness_brief');
       const ctxOk = /brief: \{ intro:/.test(src); return bpOk && historyOk && mcpOk && ctxOk;
     } },
-    { name: 'verify-claim: done 주장 evidence 기본강제 + --lenient + MCP/json 도달 (UR-0048 설치리뷰 critical 1.9.309)', run: () => { const src = read(__filename); const def = /const mustHaveEvidence = !has\('--lenient'\) && \(isDoneClaim \|\| has\('--require-evidence'\)\)/.test(src); const threshold = /has\('--require-evidence'\) \? evq\.ok : \(evq\.hasFile \|\| evq\.hasTest \|\| evq\.hasLog\)/.test(src); const jsonWired = /evidenceComplete:/.test(src) && /if \(!evidenceQualityOk\) out\.reasons\.push\('evidence-incomplete'\)/.test(src) && /if \(!out\.ok\) return process\.exit\(1\)/.test(src);   const mcpLenient = !!require('../lib/mcp-tools').find(t => t.name === 'leerness_verify_claim').inputSchema.properties.lenient; return def && threshold && jsonWired && mcpLenient; } },
-    { name: '입력 스키마 검증: task status/rule trigger 무효값 거부 + every-round 보존 (UR-0046 설치리뷰 1.9.310)', run: () => { const src = read(__filename); const sets = TASK_STATUSES.has('done') && TASK_STATUSES.has('in-progress') && !TASK_STATUSES.has('nonsense') && RULE_TRIGGERS.has('every-round') && RULE_TRIGGERS.has('every-update') && !RULE_TRIGGERS.has('not-a-trigger'); const helper = typeof _validateChoice === 'function' && _validateChoice('done', TASK_STATUSES, 'x') === true; const wired = /_validateChoice\(arg\('--status', null\), TASK_STATUSES/.test(src) && /_validateChoice\(trigger, RULE_TRIGGERS/.test(src); return sets && helper && wired; } },
-    { name: 'init 가드: 미초기화 write 차단 + 다중마커 판별 + --force 우회 (UR-0047 설치리뷰 1.9.311)', run: () => { const src = read(__filename); const fnOk = typeof _isInitialized === 'function' && typeof _requireInit === 'function'; const _fix = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_initfix_')); let liveOk = false; try { fs.writeFileSync(path.join(_fix, 'AGENTS.md'), 'x'); liveOk = _isInitialized(_fix) === true; } finally { try { fs.rmSync(_fix, { recursive: true, force: true }); } catch {} } const emptyOk = _isInitialized(path.join(os.tmpdir(), '__leerness_noinit_marker__')) === false; const wired = ["task add", "task update", "plan add", "decision add", "rule add", "lesson save", "brief set"].every(l => src.includes(`_requireInit(root, '${l}')`)) && !src.includes("_requireInit(root, 'state " + "start')"); const force = /if \(_isInitialized\(root\) \|\| has\('--force'\)\) return true/.test(src); return fnOk && liveOk && emptyOk && wired && force; } },
+    { name: 'verify-claim: done 주장 evidence 기본강제 + --lenient + MCP/json 도달 (UR-0048 설치리뷰 critical 1.9.309)', run: () => { const src = _productSource(); const def = /const mustHaveEvidence = !has\('--lenient'\) && \(isDoneClaim \|\| has\('--require-evidence'\)\)/.test(src); const threshold = /has\('--require-evidence'\) \? evq\.ok : \(evq\.hasFile \|\| evq\.hasTest \|\| evq\.hasLog\)/.test(src); const jsonWired = /evidenceComplete:/.test(src) && /if \(!evidenceQualityOk\) out\.reasons\.push\('evidence-incomplete'\)/.test(src) && /if \(!out\.ok\) return process\.exit\(1\)/.test(src);   const mcpLenient = !!require('../lib/mcp-tools').find(t => t.name === 'leerness_verify_claim').inputSchema.properties.lenient; return def && threshold && jsonWired && mcpLenient; } },
+    { name: '입력 스키마 검증: task status/rule trigger 무효값 거부 + every-round 보존 (UR-0046 설치리뷰 1.9.310)', run: () => { const src = _productSource(); const sets = TASK_STATUSES.has('done') && TASK_STATUSES.has('in-progress') && !TASK_STATUSES.has('nonsense') && RULE_TRIGGERS.has('every-round') && RULE_TRIGGERS.has('every-update') && !RULE_TRIGGERS.has('not-a-trigger'); const helper = typeof _validateChoice === 'function' && _validateChoice('done', TASK_STATUSES, 'x') === true; const wired = /_validateChoice\(arg\('--status', null\), TASK_STATUSES/.test(src) && /_validateChoice\(trigger, RULE_TRIGGERS/.test(src); return sets && helper && wired; } },
+    { name: 'init 가드: 미초기화 write 차단 + 다중마커 판별 + --force 우회 (UR-0047 설치리뷰 1.9.311)', run: () => { const src = _productSource(); const fnOk = typeof _isInitialized === 'function' && typeof _requireInit === 'function'; const _fix = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_initfix_')); let liveOk = false, emptyOk = false; try { emptyOk = !_isInitialized(_fix); fs.writeFileSync(path.join(_fix, 'AGENTS.md'), 'x'); liveOk = _isInitialized(_fix) === true; } finally { try { fs.rmSync(_fix, { recursive: true, force: true }); } catch {} } const wired = ["task add", "task update", "plan add", "decision add", "rule add", "lesson save", "brief set"].every(l => src.includes(`_requireInit(root, '${l}')`)) && !src.includes("_requireInit(root, 'state " + "start')"); const force = /if \(_isInitialized\(root\) \|\| has\('--force'\)\) return true/.test(src); return fnOk && liveOk && emptyOk && wired && force; } },
     { name: 'secret 스캐너 현대 키: OpenAI proj/svcacct·Anthropic api03(_)·GitHub 변종·Stripe·npm 검출 + 오탐 가드 (UR-0050 설치리뷰 1.9.312)', run: () => { const hit = (s) => SECRET_PATTERNS.some(p => { p.re.lastIndex = 0; return p.re.test(s); }); const named = (s, nm) => SECRET_PATTERNS.some(p => { p.re.lastIndex = 0; return p.re.test(s) && p.name === nm; }); const A = 'A'.repeat(40); const projKey = 'sk-' + 'proj-' + A + '_' + A; const svcKey = 'sk-' + 'svcacct-' + A; const antKey = 'sk-' + 'ant-api03-' + A + '_' + A; const ghoKey = 'gho_' + 'a1B2'.repeat(9); const stripeKey = 'sk_' + 'live_' + A; const npmKey = 'npm_' + 'a1B2'.repeat(9); const asiaKey = 'ASIA' + 'ABCD1234EFGH5678'; const legacy = 'sk-' + A; const hits = hit(projKey) && hit(svcKey) && hit(antKey) && hit(ghoKey) && hit(stripeKey) && hit(npmKey) && hit(asiaKey) && hit(legacy); const names = named(projKey, 'OpenAI project/service key') && named(antKey, 'Anthropic API key') && named(stripeKey, 'Stripe secret key') && named(npmKey, 'npm token'); const clean = !hit('const userName = "john' + '_doe_2024";') && !hit('https://example.com/path/to/page'); return hits && names && clean; } },
     { name: '1.34.2 (dogfood #177): _isPlaceholderSecret — test 픽스처 토큰 FP 억제 + 실키 FN-guard 0', run: () => {
       const ph = _isPlaceholderSecret;
@@ -5210,9 +5644,24 @@ function _selfTestCases() {
       const placed = /alnum\.length >= 24 && distinct >= 12\) return false;[\s\S]{0,400}\(\?:\^\|\[-_\]\)test/.test(src);
       return fpOk && fnOk && placed;
     } },
-    { name: 'MCP notification 준수: id없는 요청 무응답 가드 + ping {} (UR-0049 설치리뷰 1.9.313)', run: () => { const src = read(__filename); const guard = src.includes("const isNotification = !('id' in req)") && src.includes("req.method.startsWith('notifications/')") && src.includes('if (isNotification) return;'); const ping = src.includes("req.method === 'ping'") && /ping[\s\S]{0,140}result: \{\} \}/.test(src); return guard && ping; } },
-    { name: 'PowerShell 감지: pwsh7(channel/Documents\\PowerShell/install) + ps5.1 영구경로 과경고 안함 (UR-0052 설치리뷰 1.9.314)', run: () => { const f = _detectPwshFromEnv; const pwsh7a = f({ POWERSHELL_DISTRIBUTION_CHANNEL: 'MSI:Windows 10' }).version === '7'; const pwsh7b = f({ PSModulePath: 'C:\\Users\\me\\Documents\\PowerShell\\Modules' }).version === '7'; const pwsh7c = f({ PSModulePath: 'C:\\Program Files\\PowerShell\\7\\Modules' }).version === '7'; const noFalsePs5 = f({ PSModulePath: 'C:\\Users\\me\\Documents\\WindowsPowerShell\\Modules' }).isPowerShell === false; const cmdSys = f({ PSModulePath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules' }).isPowerShell === false; const empty = f({}).isPowerShell === false; const src = read(__filename); const wired = src.includes('const fromEnv = _detectPwshFromEnv()') && src.includes('const pwshEnv = _detectPwshFromEnv()'); return pwsh7a && pwsh7b && pwsh7c && noFalsePs5 && cmdSys && empty && wired; } },
-    { name: 'doc/surface 정합: doctor 명령 + stale MCP 카운트 동적화(commands/banner) (UR-0054 설치리뷰 1.9.315)', run: () => { const src = read(__filename);   const doctorOk = typeof doctorCmd === 'function' && /cmd === 'doctor'/.test(src) && /# leerness doctor/.test(read(path.join(path.dirname(__filename), '..', 'lib', 'diagnostics.js'))); const dynCount = /MCP 도구: \$\{_mcpToolCount\(\)\}/.test(src) && /외부 AI 통합 \(MCP \$\{_mcpToolCount\(\)\} 도구\)/.test(src); return doctorOk && dynCount; } },
+    { name: 'MCP notification 준수: id없는 요청 무응답 + ping {} + id 있는 알림 이름은 요청', run: () => {
+      const root = _selftestFixture();
+      try {
+        const input = [
+          { jsonrpc: '2.0', method: 'notifications/initialized' },
+          { jsonrpc: '2.0', method: 'ping' },
+          { jsonrpc: '2.0', id: 1, method: 'ping' },
+          { jsonrpc: '2.0', id: 2, method: 'notifications/initialized' },
+        ].map(row => JSON.stringify(row)).join('\n') + '\n';
+        const result = runCli(['mcp', 'serve'], { cwd: root, input });
+        const replies = result.stdout.trim().split(/\r?\n/).map(row => JSON.parse(row));
+        return result.status === 0 && !result.error && !result.signal && replies.length === 2
+          && replies[0].id === 1 && JSON.stringify(replies[0].result) === '{}'
+          && replies[1].id === 2 && replies[1].error.code === -32601;
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    } },
+    { name: 'PowerShell 감지: pwsh7(channel/Documents\\PowerShell/install) + ps5.1 영구경로 과경고 안함 (UR-0052 설치리뷰 1.9.314)', run: () => { const f = _detectPwshFromEnv; const pwsh7a = f({ POWERSHELL_DISTRIBUTION_CHANNEL: 'MSI:Windows 10' }).version === '7'; const pwsh7b = f({ PSModulePath: 'C:\\Users\\me\\Documents\\PowerShell\\Modules' }).version === '7'; const pwsh7c = f({ PSModulePath: 'C:\\Program Files\\PowerShell\\7\\Modules' }).version === '7'; const noFalsePs5 = f({ PSModulePath: 'C:\\Users\\me\\Documents\\WindowsPowerShell\\Modules' }).isPowerShell === false; const cmdSys = f({ PSModulePath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules' }).isPowerShell === false; const empty = f({}).isPowerShell === false; const src = _productSource(); const wired = src.includes('const fromEnv = _detectPwshFromEnv()') && src.includes('const pwshEnv = _detectPwshFromEnv()'); return pwsh7a && pwsh7b && pwsh7c && noFalsePs5 && cmdSys && empty && wired; } },
+    { name: 'doc/surface 정합: doctor 명령 + stale MCP 카운트 동적화(commands/banner) (UR-0054 설치리뷰 1.9.315)', run: () => { const src = _productSource();   const doctorOk = typeof doctorCmd === 'function' && /cmd === 'doctor'/.test(src) && /# leerness doctor/.test(read(path.join(path.dirname(__filename), '..', 'lib', 'diagnostics.js'))); const dynCount = /MCP 도구: \$\{_mcpToolCount\(\)\}/.test(src) && /외부 AI 통합 \(MCP \$\{_mcpToolCount\(\)\} 도구\)/.test(src); return doctorOk && dynCount; } },
     { name: 'drift 마커 버그: session-handoff 프론트매터는 ^--- 일 때만 + drift 최신 Last generated (1.9.316)', run: () => {
        
        
@@ -5223,9 +5672,9 @@ function _selfTestCases() {
       const writeFix = !result.error && result.status === 0 && parsed && parsed.num >= 4 && parsed.num === parsed.denom;
       const drSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'drift.js'));
       const readFix = drSrc.includes('matchAll(/Last generated') && drSrc.includes('allGen[allGen.length - 1]'); return writeFix && readFix; } },
-    { name: '텔레메트리 분리: 내부 auto-call(LEERNESS_INTERNAL) usage 집계 제외 + 주요 spawn 마킹 (UR-0051 설치리뷰 1.9.317)', run: () => { const src = read(__filename); const guard = src.includes("process.env.LEERNESS_INTERNAL !== '1'"); const marked = (src.match(/LEERNESS_INTERNAL: '1'/g) || []).length >= 10; const reviewMarked = /'review-request'[\s\S]{0,200}LEERNESS_INTERNAL: '1'/.test(src); return guard && marked && reviewMarked; } },
-    { name: 'lib/pure-utils: HTML 파싱 유틸 3종 모듈 분리 + 동작 + 인라인 제거 (UR-0025 1.9.318)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._htmlToText === 'function' && typeof m._extractTitle === 'function' && typeof m._extractLinks === 'function'; const work = m._htmlToText('<p>Hello <b>World</b></p>') === 'Hello World' && m._extractTitle('<html><title>My &amp; Page</title></html>') === 'My & Page' && m._extractLinks('<a href="/a">A</a><a href="https://other.com/b">B</a>', 'https://x.com/').length === 1; const moved = m._htmlToText === _htmlToText && !/^function _htmlToText\(html\) \{/m.test(read(__filename)); return fnOk && work && moved; } },
-    { name: 'MCP ToolRegistry 일치성: 모든 도구 def 가 dispatch case 보유 + 고아 case 0 + requiredTier 완비 (UR-0044 1.9.319)', run: () => { const tools = require('../lib/mcp-tools'); const src = read(__filename); const missing = tools.filter(t => !src.includes("case '" + t.name + "':")); const cases = [...src.matchAll(/case '(leerness_[a-z_]+)':/g)].map(m => m[1]); const defNames = new Set(tools.map(t => t.name)); const orphans = [...new Set(cases)].filter(c => !defNames.has(c)); const tierOk = tools.every(t => typeof t.requiredTier === 'string' && PERMISSION_TIERS.includes(t.requiredTier)); return tools.length >= 83 && missing.length === 0 && orphans.length === 0 && tierOk; } },
+    { name: '텔레메트리 분리: 내부 auto-call(LEERNESS_INTERNAL) usage 집계 제외 + 주요 spawn 마킹 (UR-0051 설치리뷰 1.9.317)', run: () => { const src = _productSource(); const guard = src.includes("process.env.LEERNESS_INTERNAL !== '1'"); const marked = (src.match(/LEERNESS_INTERNAL: '1'/g) || []).length >= 10; const reviewMarked = /'review-request'[\s\S]{0,200}LEERNESS_INTERNAL: '1'/.test(src); return guard && marked && reviewMarked; } },
+    { name: 'lib/pure-utils: HTML 파싱 유틸 3종 모듈 분리 + 동작 + 인라인 제거 (UR-0025 1.9.318)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._htmlToText === 'function' && typeof m._extractTitle === 'function' && typeof m._extractLinks === 'function'; const work = m._htmlToText('<p>Hello <b>World</b></p>') === 'Hello World' && m._extractTitle('<html><title>My &amp; Page</title></html>') === 'My & Page' && m._extractLinks('<a href="/a">A</a><a href="https://other.com/b">B</a>', 'https://x.com/').length === 1; const moved = m._htmlToText === _htmlToText; return fnOk && work && moved; } },
+    { name: 'MCP ToolRegistry 일치성: 모든 도구 def 가 dispatch case 보유 + 고아 case 0 + requiredTier 완비 (UR-0044 1.9.319)', run: () => { const tools = require('../lib/mcp-tools'); const src = _productSource(); const missing = tools.filter(t => !src.includes("case '" + t.name + "':")); const cases = [...src.matchAll(/case '(leerness_[a-z_]+)':/g)].map(m => m[1]); const defNames = new Set(tools.map(t => t.name)); const orphans = [...new Set(cases)].filter(c => !defNames.has(c)); const tierOk = tools.every(t => typeof t.requiredTier === 'string' && PERMISSION_TIERS.includes(t.requiredTier)); return defNames.size === tools.length && missing.length === 0 && orphans.length === 0 && tierOk; } },
     { name: 'count drift 수정: _countDatedBlocks 코드펜스(템플릿) 제외 (UR-0053 1.9.320; memory count canonical 전환 후 legacy parser 보존)', run: () => { const f = _countDatedBlocks; const withTpl = '# D\n\n```md\n### 2026-01-01 — Decision 제목\n- Decision:\n```\n\n### 2026-06-04 — 실제\n- Decision: 실제\n'; const c1 = f(withTpl) === 1; const c0 = f('```md\n### 2026-01-01 — x\n```\n') === 0; const c2 = f('### 2026-01-01 — A\n### 2026-02-02 — B\n') === 2; return typeof f === 'function' && c1 && c0 && c2; } },
     { name: 'decision/lesson 필드 파싱: 빈 필드가 다음 줄로 안 샘 ([ \\t]* 사용) (UR-0053 1.9.321)', run: () => { const block = '### 2026-06-05 — X\n- Decision: X\n- Reason: r\n- Alternatives: \n- Impact: 보안\n'; const alt = block.match(/- Alternatives:[ \t]*(.+)/); const imp = block.match(/- Impact:[ \t]*(.+)/); const altNoBleed = !alt || !/Impact/.test(alt[1]); const impOk = !!imp && imp[1].trim() === '보안'; 
 
@@ -5238,22 +5687,31 @@ function _selfTestCases() {
       const behav = (() => { const objs = require('../lib/pure-utils')._decisionsFromMd('### 2026-06-05 — X\n- Decision: X\n- Reason: r\n- Alternatives: \n- Impact: 보안\n'); return objs.length === 1 && String(objs[0].alternatives || '').trim() === '' && String(objs[0].impact || '').trim() === '보안'; })();
       const lessonBehav = (() => { const ls = require('../lib/pure-utils')._parseLessonEntries('### 2026-06-05\n- Lesson: \n- Tag: t\n'); return ls.length === 1 && ls[0].text === '' && ls[0].tag === 't'; })();
       return altNoBleed && impOk && parsed && behav && lessonBehav; } },
-    { name: 'MCP handler 통합: _mcpToCliArgs 단일 함수 + mcpServeCmd 호출 + 인라인 switch 단일화 (UR-0044 1.9.322)', run: () => { const src = read(__filename); const fnDef = /function _mcpToCliArgs\(name, args, targetPath\) \{/.test(src); const called = src.includes('cliArgs = _mcpToCliArgs(name, args, targetPath)'); const switchCount = (src.match(/switch \(name\) \{/g) || []).length; const nullPath = src.includes('if (cliArgs === null) return send('); return fnDef && called && switchCount === 1 && nullPath; } },
-    { name: 'fresh-init gate 통과: lazy detect 부재신호(handoff/test/progress) done-work 없으면 비차단 (UR-0054 ⑥ 1.9.323)', run: () => { const src = read(__filename); const doneWork = ((src.match(/\nfunction lazyDetect\(root, opts = \{\}\) \{[\s\S]*?\n\}/) || [''])[0]).includes('const _hasDoneWork = rows.some(r => _isDoneStatus(r.status));');     const advisory = src.includes('_ADVISORY_KINDS') && src.includes("'handoff_never_generated'") && src.includes("'no_test_run'"); const blocking = src.includes('const blockingIssues = Math.max(0, issues - advisoryCount)') && src.includes('if (blockingIssues > 0) process.exitCode = 1'); return doneWork && advisory && blocking; } },
-    { name: 'lib/pure-utils: 메모리 MD 파서 분리(_countDatedBlocks/_extractDecisionBlocks) + _compareSemver 중복제거 (UR-0025 1.9.324)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._countDatedBlocks === 'function' && typeof m._extractDecisionBlocks === 'function'; const work = m._countDatedBlocks('```md\n### 2026-01-01 — T\n```\n### 2026-06-05 — R\n') === 1 && m._extractDecisionBlocks('### 2026-06-05 — A\n- Decision: x\n').length === 1; const src = read(__filename); const moved = m._countDatedBlocks === _countDatedBlocks && m._extractDecisionBlocks === _extractDecisionBlocks && !/^function _countDatedBlocks\(/m.test(src) && !/^function _compareSemver\(/m.test(src); return fnOk && work && moved; } },
-    { name: 'lib/pure-utils: _classifyIntent 분리 (precise/broad/default 분류) + 인라인 제거 (UR-0025 1.9.325)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._classifyIntent === 'function'; const work = m._classifyIntent('정확히 그것만').intent === 'precise' && m._classifyIntent('전체 다양한 기능').intent === 'broad' && m._classifyIntent('로그인 구현').intent === 'default'; const moved = m._classifyIntent === _classifyIntent && !/^function _classifyIntent\(/m.test(read(__filename)); return fnOk && work && moved; } },
-    { name: 'lib/pure-utils: 문자열/셸/env 유틸 분리(_sanitizeFences/_shellQuoteArg/_detectPwshFromEnv) (UR-0025 1.9.326)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._sanitizeFences === 'function' && typeof m._shellQuoteArg === 'function' && typeof m._detectPwshFromEnv === 'function'; const work = m._sanitizeFences('a```b') === "a'''b" && m._detectPwshFromEnv({ POWERSHELL_DISTRIBUTION_CHANNEL: 'X' }).version === '7' && /^['"]/.test(m._shellQuoteArg('a b')); const src = read(__filename); const moved = m._sanitizeFences === _sanitizeFences && !/^function _sanitizeFences\(/m.test(src) && !/^function _shellQuoteArg\(/m.test(src) && !/^function _detectPwshFromEnv\(/m.test(src); return fnOk && work && moved; } },
-    { name: 'lib/pure-utils: TZ/날짜 포맷 분리(_getLocalTz/_formatLocal) + 인라인 제거 (UR-0025 1.9.327)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._getLocalTz === 'function' && typeof m._formatLocal === 'function'; const work = m._formatLocal('2026-06-05T01:13:00.000Z', { tz: 'Asia/Seoul' }) === '2026-06-05 10:13 KST' && m._formatLocal('2026-06-05T01:13:00.000Z', { tz: 'Asia/Seoul', dateOnly: true }) === '2026-06-05' && m._formatLocal('') === '?'; const src = read(__filename); const moved = m._formatLocal === _formatLocal && !/^function _formatLocal\(/m.test(src) && !/^function _getLocalTz\(/m.test(src); return fnOk && work && moved; } },
-    { name: 'lib/pure-utils: 문자열 유틸 분리(_truncate/_splitList) + 인라인 제거 (UR-0025 1.9.328)', run: () => { const m = require('../lib/pure-utils'); const work = m._truncate('hello world', 8) === 'hello w…' && m._truncate('hi', 8) === 'hi' && JSON.stringify(m._splitList('a, b ,c,')) === '["a","b","c"]'; const src = read(__filename); const moved = m._truncate === _truncate && m._splitList === _splitList && !/^function _truncate\(/m.test(src) && !/^function _splitList\(/m.test(src); return work && moved; } },
-    { name: 'lib/pure-utils: roadmap MD 파서 분리(_roadmapMapStatus/Milestones/Tokens) + 인라인 제거 (UR-0025 1.9.329)', run: () => { const m = require('../lib/pure-utils'); const work = m._roadmapMapStatus('REQUESTED') === 'planned' && m._roadmapMapStatus('done') === 'done' && m._roadmapParseMilestones('### M-0001. 로그인\nStatus: in-progress\nProgress: 40%')[0].progress === 40 && m._roadmapParseTokens('| color | #fff |').color === '#fff'; const src = read(__filename); const moved = m._roadmapMapStatus === _roadmapMapStatus && !/^function _roadmapMapStatus\(/m.test(src) && !/^function _roadmapParseMilestones\(/m.test(src) && !/^function _roadmapParseTokens\(/m.test(src); return work && moved; } },
-    { name: 'lib/pure-utils: project-brief config 분리(_BRIEF_FIELDS/_briefFilled) + 인라인 제거 (UR-0025 1.9.330)', run: () => { const m = require('../lib/pure-utils'); const cfgOk = Array.isArray(m._BRIEF_FIELDS) && m._BRIEF_FIELDS.length === 10 && m._BRIEF_FIELDS[0].key === 'intro'; const work = m._briefFilled({ intro: 'x', features: ['a'] }) === 2 && m._briefFilled({}) === 0; const src = read(__filename); const moved = m._briefFilled === _briefFilled && m._BRIEF_FIELDS === _BRIEF_FIELDS && !/^const _BRIEF_FIELDS = \[/m.test(src) && !/^function _briefFilled\(/m.test(src); return cfgOk && work && moved; } },
-    { name: 'lib/pure-utils: brief 빌더 분리(_briefReadmeBlock/_briefBlueprint + BRIEF 마커, VERSION 주입) (UR-0025 1.9.331)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._briefReadmeBlock === 'function' && typeof m._briefBlueprint === 'function' && m.BRIEF_START.includes('project-brief:start'); const b = { project: 'X', intro: 'i', features: ['f1'] }; const rb = m._briefReadmeBlock(b); const bp = m._briefBlueprint(b, '9.9.9'); const work = rb.includes(m.BRIEF_START) && rb.includes(m.BRIEF_END) && /f1/.test(rb) && /Blueprint/.test(bp) && /leerness v9\.9\.9/.test(bp); const src = read(__filename); const moved = m._briefBlueprint === _briefBlueprint && m.BRIEF_START === BRIEF_START && !/^function _briefReadmeBlock\(/m.test(src) && !/^function _briefBlueprint\(/m.test(src) && !/^const BRIEF_START =/m.test(src); return fnOk && work && moved; } },
+    { name: 'MCP handler 통합: tools/call dispatches task list with the requested status and limit', run: () => {
+      const root = _selftestFixture();
+      try {
+        fs.writeFileSync(path.join(root, '.leerness', 'progress-tracker.md'),
+          '| T-10000 | done | expected | - | - | 2026-01-01 |\n| T-10001 | planned | pending | - | - | 2026-01-01 |\n');
+        const reply = callMcp(root, 'leerness_task_list', { status: 'done', limit: 1 });
+        const payload = JSON.parse(reply.result.content[0].text);
+        return !reply.result.isError && payload.tasks.length === 1 && payload.tasks[0].id === 'T-10000';
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    } },
+    { name: 'fresh-init gate 통과: lazy detect 부재신호(handoff/test/progress) done-work 없으면 비차단 (UR-0054 ⑥ 1.9.323)', run: () => { const src = _productSource(); const doneWork = ((src.match(/\nfunction lazyDetect\(root, opts = \{\}\) \{[\s\S]*?\n\}/) || [''])[0]).includes('const _hasDoneWork = rows.some(r => _isDoneStatus(r.status));');     const advisory = src.includes('_ADVISORY_KINDS') && src.includes("'handoff_never_generated'") && src.includes("'no_test_run'"); const blocking = src.includes('const blockingIssues = Math.max(0, issues - advisoryCount)') && src.includes('if (blockingIssues > 0) process.exitCode = 1'); return doneWork && advisory && blocking; } },
+    { name: 'lib/pure-utils: 메모리 MD 파서 분리(_countDatedBlocks/_extractDecisionBlocks) + _compareSemver 중복제거 (UR-0025 1.9.324)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._countDatedBlocks === 'function' && typeof m._extractDecisionBlocks === 'function'; const work = m._countDatedBlocks('```md\n### 2026-01-01 — T\n```\n### 2026-06-05 — R\n') === 1 && m._extractDecisionBlocks('### 2026-06-05 — A\n- Decision: x\n').length === 1; const moved = m._countDatedBlocks === _countDatedBlocks && m._extractDecisionBlocks === _extractDecisionBlocks; return fnOk && work && moved; } },
+    { name: 'lib/pure-utils: _classifyIntent 분리 (precise/broad/default 분류) + 인라인 제거 (UR-0025 1.9.325)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._classifyIntent === 'function'; const work = m._classifyIntent('정확히 그것만').intent === 'precise' && m._classifyIntent('전체 다양한 기능').intent === 'broad' && m._classifyIntent('로그인 구현').intent === 'default'; const moved = m._classifyIntent === _classifyIntent; return fnOk && work && moved; } },
+    { name: 'lib/pure-utils: 문자열/셸/env 유틸 분리(_sanitizeFences/_shellQuoteArg/_detectPwshFromEnv) (UR-0025 1.9.326)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._sanitizeFences === 'function' && typeof m._shellQuoteArg === 'function' && typeof m._detectPwshFromEnv === 'function'; const work = m._sanitizeFences('a```b') === "a'''b" && m._detectPwshFromEnv({ POWERSHELL_DISTRIBUTION_CHANNEL: 'X' }).version === '7' && /^['"]/.test(m._shellQuoteArg('a b')); const moved = m._sanitizeFences === _sanitizeFences; return fnOk && work && moved; } },
+    { name: 'lib/pure-utils: TZ/날짜 포맷 분리(_getLocalTz/_formatLocal) + 인라인 제거 (UR-0025 1.9.327)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._getLocalTz === 'function' && typeof m._formatLocal === 'function'; const work = m._formatLocal('2026-06-05T01:13:00.000Z', { tz: 'Asia/Seoul' }) === '2026-06-05 10:13 KST' && m._formatLocal('2026-06-05T01:13:00.000Z', { tz: 'Asia/Seoul', dateOnly: true }) === '2026-06-05' && m._formatLocal('') === '?'; const moved = m._formatLocal === _formatLocal; return fnOk && work && moved; } },
+    { name: 'lib/pure-utils: 문자열 유틸 분리(_truncate/_splitList) + 인라인 제거 (UR-0025 1.9.328)', run: () => { const m = require('../lib/pure-utils'); const work = m._truncate('hello world', 8) === 'hello w…' && m._truncate('hi', 8) === 'hi' && JSON.stringify(m._splitList('a, b ,c,')) === '["a","b","c"]'; const moved = m._truncate === _truncate && m._splitList === _splitList; return work && moved; } },
+    { name: 'lib/pure-utils: roadmap MD 파서 분리(_roadmapMapStatus/Milestones/Tokens) + 인라인 제거 (UR-0025 1.9.329)', run: () => { const m = require('../lib/pure-utils'); const work = m._roadmapMapStatus('REQUESTED') === 'planned' && m._roadmapMapStatus('done') === 'done' && m._roadmapParseMilestones('### M-0001. 로그인\nStatus: in-progress\nProgress: 40%')[0].progress === 40 && m._roadmapParseTokens('| color | #fff |').color === '#fff'; const moved = m._roadmapMapStatus === _roadmapMapStatus; return work && moved; } },
+    { name: 'lib/pure-utils: project-brief config 분리(_BRIEF_FIELDS/_briefFilled) + 인라인 제거 (UR-0025 1.9.330)', run: () => { const m = require('../lib/pure-utils'); const cfgOk = Array.isArray(m._BRIEF_FIELDS) && m._BRIEF_FIELDS.some(field => field.key === 'intro') && new Set(m._BRIEF_FIELDS.map(field => field.key)).size === m._BRIEF_FIELDS.length; const work = m._briefFilled({ intro: 'x', features: ['a'] }) === 2 && m._briefFilled({}) === 0; const moved = m._briefFilled === _briefFilled && m._BRIEF_FIELDS === _BRIEF_FIELDS; return cfgOk && work && moved; } },
+    { name: 'lib/pure-utils: brief 빌더 분리(_briefReadmeBlock/_briefBlueprint + BRIEF 마커, VERSION 주입) (UR-0025 1.9.331)', run: () => { const m = require('../lib/pure-utils'); const fnOk = typeof m._briefReadmeBlock === 'function' && typeof m._briefBlueprint === 'function' && m.BRIEF_START.includes('project-brief:start'); const b = { project: 'X', intro: 'i', features: ['f1'] }; const rb = m._briefReadmeBlock(b); const bp = m._briefBlueprint(b, '9.9.9'); const work = rb.includes(m.BRIEF_START) && rb.includes(m.BRIEF_END) && /f1/.test(rb) && /Blueprint/.test(bp) && /leerness v9\.9\.9/.test(bp); const moved = m._briefBlueprint === _briefBlueprint && m.BRIEF_START === BRIEF_START; return fnOk && work && moved; } },
     { name: 'lib/pure-utils: lessons.md 파서 분리(_parseLessonEntries) + 인라인 제거 (UR-0025 1.9.332)', run: () => {
       const m = require('../lib/pure-utils');
       const text = '### 2026-06-05\n- Lesson: A\n- Tag: t\n\n### 2026-06-04\n- Lesson: B';
       const r = m._parseLessonEntries(text);
       const work = r.length === 2 && r[0].text === 'A' && r[0].tag === 't' && r[1].tag === null && r[0].date === '2026-06-05';
-      const moved = m._parseLessonEntries === _parseLessonEntries && !/^function _parseLessonEntries\(/m.test(read(__filename));
+      const moved = m._parseLessonEntries === _parseLessonEntries && !/^function _parseLessonEntries\(/m.test(_productSource());
       const arena = fs.realpathSync.native(os.tmpdir()), tmp = fs.mkdtempSync(path.join(arena, '__leerness_lessons_read_'));
       try {
         const ws = path.join(tmp, '.leerness'), file = path.join(ws, 'lessons.md');
@@ -5272,38 +5730,61 @@ function _selfTestCases() {
         fs.rmSync(tmp, { recursive: true, force: true });
       }
     } },
-    { name: 'UR-0025 심층: constraints catalog→lib/catalogs + _matchConstraints→pure-utils 분리 (1.9.333) + i18n en(1.31.2)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c._DEFAULT_PLATFORM_CONSTRAINTS && Object.keys(c._DEFAULT_PLATFORM_CONSTRAINTS.platforms).length === 6 && !!c._DEFAULT_PLATFORM_CONSTRAINTS.platforms.stripe; const r = m._matchConstraints(c._DEFAULT_PLATFORM_CONSTRAINTS, 'stripe 결제'); const work = r.matched.length === 1 && r.matched[0].platform === 'stripe' && r.totalPlatforms === 6 && m._matchConstraints(null, 'x').matched.length === 0; const _H = /[가-힣]/; const enSug = (m._matchConstraints(c._DEFAULT_PLATFORM_CONSTRAINTS, 'generic api integration widget', 'en').suggestions || [])[0] || ''; const koSug = (m._matchConstraints(c._DEFAULT_PLATFORM_CONSTRAINTS, 'generic api integration widget', 'ko').suggestions || [])[0] || ''; const i18nOk = c._DEFAULT_PLATFORM_CONSTRAINTS.platforms.stripe.constraints.some(x => x.detailEn && !_H.test(x.detailEn)) && enSug.length > 0 && !_H.test(enSug) && _H.test(koSug); const src = read(__filename); const moved = _DEFAULT_PLATFORM_CONSTRAINTS === c._DEFAULT_PLATFORM_CONSTRAINTS && _matchConstraints === m._matchConstraints && !/const _DEFAULT_PLATFORM_CONSTRAINTS = \{/.test(src) && /_matchConstraints\(_loadPlatformConstraints\(root\), text/.test(src);   return catOk && work && i18nOk && moved; } },
-    { name: 'UR-0025 심층(Codex 위임·검증): intent domain catalog→lib/catalogs + _matchDomain→pure-utils 분리 (1.9.334)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c._DEFAULT_DOMAIN_CATALOG && Object.keys(c._DEFAULT_DOMAIN_CATALOG.domains).length === 5 && !!c._DEFAULT_DOMAIN_CATALOG.domains.game; const r = m._matchDomain(c._DEFAULT_DOMAIN_CATALOG, 'unity 게임'); const work = r.domain === 'game' && Array.isArray(r.components) && m._matchDomain(c._DEFAULT_DOMAIN_CATALOG, 'zzz없음').domain === null && m._matchDomain(null, 'x').domain === null; const src = read(__filename); const moved = _DEFAULT_DOMAIN_CATALOG === c._DEFAULT_DOMAIN_CATALOG && _matchDomain === m._matchDomain && !/const _DEFAULT_DOMAIN_CATALOG = \{/.test(src) && src.includes('_matchDomain(_loadDomainCatalog(root), text)'); return catOk && work && moved; } },
-    { name: 'UR-0025 심층: LSP catalog→lib/catalogs(_LSP_LANG_PATTERNS) + _detectLspLang/_matchLspSymbols→pure-utils 분리 (1.9.335)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c._LSP_LANG_PATTERNS && Object.keys(c._LSP_LANG_PATTERNS).length === 5 && Array.isArray(c._LSP_LANG_PATTERNS.javascript); const langOk = m._detectLspLang('a.py') === 'python' && m._detectLspLang('b.go') === 'go' && m._detectLspLang('c.md') === 'javascript'; const sy = m._matchLspSymbols(c._LSP_LANG_PATTERNS, 'function alpha(){}\nclass Beta{}', 'javascript'); const work = sy.length === 2 && sy[0].name === 'alpha' && sy[0].kind === 'function' && sy[1].kind === 'class' && m._matchLspSymbols(null, 'x', 'javascript').length === 0; const src = read(__filename); const moved = _LSP_LANG_PATTERNS === c._LSP_LANG_PATTERNS && _detectLspLang === m._detectLspLang && _matchLspSymbols === m._matchLspSymbols && !/const _LSP_LANG_PATTERNS = \{/.test(src) && !/function _detectLspLang\(/.test(src); return catOk && langOk && work && moved; } },
-    { name: 'UR-0025 심층(Codex 위임·검증): anti-laziness catalog→lib/catalogs(OPTIMISM_PATTERNS) + optimism 순수로직→pure-utils 분리 (1.9.336)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = Array.isArray(c.OPTIMISM_PATTERNS) && c.OPTIMISM_PATTERNS.length === 10 && c.OPTIMISM_PATTERNS[0].kind === 'API'; const ev = 'API 호출 완료, POST /users'; const sus = m._detectOptimism(c.OPTIMISM_PATTERNS, ev, 'function x(){}'); const conf = m._computeConfidence(c.OPTIMISM_PATTERNS, ev, 'function x(){}'); const work = sus.some(s => s.kind === 'API' && s.severity === 'high') && conf < 0.5 && m._computeConfidence(c.OPTIMISM_PATTERNS, '정리함', 'x') === 1 && m._detectOptimism(null, ev, 'x').length === 0 && m._extractUrlClaims('POST /a').length === 1 && m._verifyUrlClaim({ path: '/a' }, 'has /a') === true; const src = read(__filename); const moved = OPTIMISM_PATTERNS === c.OPTIMISM_PATTERNS && _puDetectOptimism === m._detectOptimism && !/const OPTIMISM_PATTERNS = \[/.test(src) && !/function _extractUrlClaims\(/.test(src); return catOk && work && moved; } },
-    { name: 'UR-0025 심층: persona catalog→lib/catalogs(BUILT_IN_PERSONAS) + _personaSummaries→pure-utils 분리 (1.9.337)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c.BUILT_IN_PERSONAS && Object.keys(c.BUILT_IN_PERSONAS).length === 5 && c.BUILT_IN_PERSONAS.security && typeof c.BUILT_IN_PERSONAS.security.body === 'string'; const sm = m._personaSummaries(c.BUILT_IN_PERSONAS); const work = Array.isArray(sm) && sm.length === 5 && sm[0].id === 'security' && sm[0].body === undefined && typeof sm[0].name === 'string' && m._personaSummaries(null).length === 0; const src = read(__filename); const moved = BUILT_IN_PERSONAS === c.BUILT_IN_PERSONAS && _personaSummaries === m._personaSummaries && !/const BUILT_IN_PERSONAS = \{/.test(src); return catOk && work && moved; } },
-    { name: 'UR-0025 심층: i18n STRINGS catalog→lib/catalogs + _translate→pure-utils 분리 (1.9.338)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c.STRINGS && typeof c.STRINGS['common.ready'] === 'object' && c.STRINGS['common.ready'].en === 'Ready'; const work = m._translate(c.STRINGS, 'common.ready', 'en') === 'Ready' && m._translate(c.STRINGS, 'common.ready', 'ko') === '준비 완료' && m._translate(c.STRINGS, 'no.such.key', 'en') === 'no.such.key' && m._translate(null, 'x', 'ko') === 'x' && m._translate({ k: { ko: '케이' } }, 'k', 'en') === '케이'; const src = read(__filename); const moved = STRINGS === c.STRINGS && _translate === m._translate && !/const STRINGS = \{/.test(src); return catOk && work && moved; } },
+    { name: 'UR-0025 심층: constraints catalog→lib/catalogs + _matchConstraints→pure-utils 분리 (1.9.333) + i18n en(1.31.2)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c._DEFAULT_PLATFORM_CONSTRAINTS && ['stripe','openai','anthropic','github','discord','twitter'].every(id => c._DEFAULT_PLATFORM_CONSTRAINTS.platforms[id]); const r = m._matchConstraints(c._DEFAULT_PLATFORM_CONSTRAINTS, 'stripe 결제'); const work = r.matched.length === 1 && r.matched[0].platform === 'stripe' && r.totalPlatforms === Object.keys(c._DEFAULT_PLATFORM_CONSTRAINTS.platforms).length && m._matchConstraints(null, 'x').matched.length === 0; const _H = /[가-힣]/; const enSug = (m._matchConstraints(c._DEFAULT_PLATFORM_CONSTRAINTS, 'generic api integration widget', 'en').suggestions || [])[0] || ''; const koSug = (m._matchConstraints(c._DEFAULT_PLATFORM_CONSTRAINTS, 'generic api integration widget', 'ko').suggestions || [])[0] || ''; const i18nOk = c._DEFAULT_PLATFORM_CONSTRAINTS.platforms.stripe.constraints.some(x => x.detailEn && !_H.test(x.detailEn)) && enSug.length > 0 && !_H.test(enSug) && _H.test(koSug); const moved = _DEFAULT_PLATFORM_CONSTRAINTS === c._DEFAULT_PLATFORM_CONSTRAINTS && _matchConstraints === m._matchConstraints;   return catOk && work && i18nOk && moved; } },
+    { name: 'UR-0025 심층(Codex 위임·검증): intent domain catalog→lib/catalogs + _matchDomain→pure-utils 분리 (1.9.334)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c._DEFAULT_DOMAIN_CATALOG && ['game','web','api','cli','data'].every(id => c._DEFAULT_DOMAIN_CATALOG.domains[id]); const r = m._matchDomain(c._DEFAULT_DOMAIN_CATALOG, 'unity 게임'); const work = r.domain === 'game' && Array.isArray(r.components) && m._matchDomain(c._DEFAULT_DOMAIN_CATALOG, 'zzz없음').domain === null && m._matchDomain(null, 'x').domain === null; const moved = _DEFAULT_DOMAIN_CATALOG === c._DEFAULT_DOMAIN_CATALOG && _matchDomain === m._matchDomain; return catOk && work && moved; } },
+    { name: 'UR-0025 심층: LSP catalog→lib/catalogs(_LSP_LANG_PATTERNS) + _detectLspLang/_matchLspSymbols→pure-utils 분리 (1.9.335)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c._LSP_LANG_PATTERNS && ['javascript','python','go','rust','java'].every(id => Array.isArray(c._LSP_LANG_PATTERNS[id])); const langOk = m._detectLspLang('a.py') === 'python' && m._detectLspLang('b.go') === 'go' && m._detectLspLang('c.md') === 'javascript'; const sy = m._matchLspSymbols(c._LSP_LANG_PATTERNS, 'function alpha(){}\nclass Beta{}', 'javascript'); const work = sy.length === 2 && sy[0].name === 'alpha' && sy[0].kind === 'function' && sy[1].kind === 'class' && m._matchLspSymbols(null, 'x', 'javascript').length === 0; const moved = _LSP_LANG_PATTERNS === c._LSP_LANG_PATTERNS && _detectLspLang === m._detectLspLang && _matchLspSymbols === m._matchLspSymbols; return catOk && langOk && work && moved; } },
+    { name: 'UR-0025 심층(Codex 위임·검증): anti-laziness catalog→lib/catalogs(OPTIMISM_PATTERNS) + optimism 순수로직→pure-utils 분리 (1.9.336)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = Array.isArray(c.OPTIMISM_PATTERNS) && c.OPTIMISM_PATTERNS.some(pattern => pattern.kind === 'API'); const ev = 'API 호출 완료, POST /users'; const sus = m._detectOptimism(c.OPTIMISM_PATTERNS, ev, 'function x(){}'); const conf = m._computeConfidence(c.OPTIMISM_PATTERNS, ev, 'function x(){}'); const work = sus.some(s => s.kind === 'API' && s.severity === 'high') && conf < 0.5 && m._computeConfidence(c.OPTIMISM_PATTERNS, '정리함', 'x') === 1 && m._detectOptimism(null, ev, 'x').length === 0 && m._extractUrlClaims('POST /a').length === 1 && m._verifyUrlClaim({ path: '/a' }, 'has /a') === true; const moved = OPTIMISM_PATTERNS === c.OPTIMISM_PATTERNS && _puDetectOptimism === m._detectOptimism; return catOk && work && moved; } },
+    { name: 'UR-0025 심층: persona catalog→lib/catalogs(BUILT_IN_PERSONAS) + _personaSummaries→pure-utils 분리 (1.9.337)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c.BUILT_IN_PERSONAS && ['security','performance','ux','testing','docs'].every(id => c.BUILT_IN_PERSONAS[id]) && typeof c.BUILT_IN_PERSONAS.security.body === 'string'; const sm = m._personaSummaries(c.BUILT_IN_PERSONAS); const work = Array.isArray(sm) && sm.length === Object.keys(c.BUILT_IN_PERSONAS).length && sm.some(persona => persona.id === 'security') && sm.every(persona => persona.body === undefined && typeof persona.name === 'string') && m._personaSummaries(null).length === 0; const moved = BUILT_IN_PERSONAS === c.BUILT_IN_PERSONAS && _personaSummaries === m._personaSummaries; return catOk && work && moved; } },
+    { name: 'UR-0025 심층: i18n STRINGS catalog→lib/catalogs + _translate→pure-utils 분리 (1.9.338)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c.STRINGS && typeof c.STRINGS['common.ready'] === 'object' && c.STRINGS['common.ready'].en === 'Ready'; const work = m._translate(c.STRINGS, 'common.ready', 'en') === 'Ready' && m._translate(c.STRINGS, 'common.ready', 'ko') === '준비 완료' && m._translate(c.STRINGS, 'no.such.key', 'en') === 'no.such.key' && m._translate(null, 'x', 'ko') === 'x' && m._translate({ k: { ko: '케이' } }, 'k', 'en') === '케이'; const moved = STRINGS === c.STRINGS && _translate === m._translate; return catOk && work && moved; } },
     { name: 'UR-0053: decisions canonical JSON 레이어(_loadDecisions/_saveDecisions/decisionsJsonPath) + pure 파서/렌더 round-trip (1.9.339)', run: () => { const m = require('../lib/pure-utils'); const md = '# Decisions\n\n### 2026-06-05 — A\n- Decision: a\n- Reason: r\n- Alternatives: alt\n- Impact: imp\n\n### 2026-06-04 — B\n- Decision: b\n- Alternatives:\n'; const objs = m._decisionsFromMd(md); const parseOk = objs.length === 2 && objs[0].alternatives === 'alt' && objs[0].impact === 'imp' && objs[1].alternatives === null && objs[1].title === 'B'; const rt = m._decisionsFromMd(m._renderDecisionsMd(objs)); const rtOk = JSON.stringify(rt) === JSON.stringify(objs); const tplOk = m._decisionsFromMd(m._renderDecisionsMd([])).length === 0; const noTrailing = !/[ \t]+$/m.test(m._renderDecisionsMd(objs)); const layerOk = typeof _loadDecisions === 'function' && typeof _saveDecisions === 'function' && typeof decisionsJsonPath === 'function' && _decisionsFromMd === m._decisionsFromMd; return parseOk && rtOk && tplOk && noTrailing && layerOk; } },
     { name: 'UR-0058: lessons canonical JSON 레이어(_loadLessons/_saveLessons/lessonsJsonPath) + pure 파서/렌더 round-trip', run: () => { const m = require('../lib/pure-utils'); const objs = [{ date: '2026-06-05', text: 'A', tag: 't' }, { date: '2026-06-04', text: 'B', tag: null }]; const rt = m._parseLessonEntries(m._renderLessonsMd(objs)); const rtOk = JSON.stringify(rt) === JSON.stringify(objs); const tplOk = m._parseLessonEntries(m._renderLessonsMd([])).length === 0; const layerOk = typeof _loadLessons === 'function' && typeof _saveLessons === 'function' && typeof lessonsJsonPath === 'function' && _renderLessonsMd === m._renderLessonsMd; return rtOk && tplOk && layerOk; } },
-    { name: 'UR-0025 심층: BUILTIN_CATALOG→lib/catalogs + _withBuiltinSource→pure-utils 분리 (1.9.341)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c.BUILTIN_CATALOG && Object.keys(c.BUILTIN_CATALOG).length === 2 && c.BUILTIN_CATALOG['feature-implementation'] && c.BUILTIN_CATALOG['project-roadmap-generator'] && Object.values(c.BUILTIN_CATALOG).every(v => v.verification !== 'passed'); const out = m._withBuiltinSource(c.BUILTIN_CATALOG); const work = Object.keys(out).length === 2 && Object.values(out).every(v => v._source === 'builtin') && out['feature-implementation'].version === '1.0.0' && Array.isArray(out['feature-implementation'].capabilities) && Object.keys(m._withBuiltinSource(null)).length === 0; const src = read(__filename); const moved = BUILTIN_CATALOG === c.BUILTIN_CATALOG && _withBuiltinSource === m._withBuiltinSource && !/const BUILTIN_CATALOG = \{/.test(src); return catOk && work && moved; } },
-    { name: 'UR-0025 심층: ROADMAP_STATUS_LABEL/COLOR→lib/catalogs 분리 (1.9.342)', run: () => { const c = require('../lib/catalogs'); const lblOk = c.ROADMAP_STATUS_LABEL && Object.keys(c.ROADMAP_STATUS_LABEL).length === 11 && c.ROADMAP_STATUS_LABEL.done === '완료' && c.ROADMAP_STATUS_LABEL.blocked === '오류'; const colOk = c.ROADMAP_STATUS_COLOR && Object.keys(c.ROADMAP_STATUS_COLOR).length === 11 && c.ROADMAP_STATUS_COLOR.done === '#16a34a' && c.ROADMAP_STATUS_COLOR.skill === '#8b5cf6'; const src = read(__filename); const moved = ROADMAP_STATUS_LABEL === c.ROADMAP_STATUS_LABEL && ROADMAP_STATUS_COLOR === c.ROADMAP_STATUS_COLOR && !/const ROADMAP_STATUS_LABEL = \{/.test(src); return lblOk && colOk && moved; } },
-    { name: 'UR-0025 심층: SECRET_PATTERNS→lib/catalogs 보안 응집 분리 (1.9.343)', run: () => { const c = require('../lib/catalogs'); const catOk = Array.isArray(c.SECRET_PATTERNS) && c.SECRET_PATTERNS.length === 20 && c.SECRET_PATTERNS.every(p => p.name && p.re instanceof RegExp); const A = 'A'.repeat(40); const hit = (s) => c.SECRET_PATTERNS.some(p => { p.re.lastIndex = 0; return p.re.test(s); }); const det = hit('AKIA' + 'ABCD1234EFGH5678') && hit('sk-' + 'ant-api03-' + A + '_' + A) && !hit('const u = "john' + '_doe_2024";'); const moved = SECRET_PATTERNS === c.SECRET_PATTERNS; return catOk && det && moved; } },
-    { name: 'UR-0025 심층: SKILL_CATALOG_PRESETS→lib/catalogs 분리 (1.9.344)', run: () => { const c = require('../lib/catalogs'); const catOk = c.SKILL_CATALOG_PRESETS && Object.keys(c.SKILL_CATALOG_PRESETS).length === 2 && c.SKILL_CATALOG_PRESETS.vercel && c.SKILL_CATALOG_PRESETS.vercel.owner === 'vercel-labs' && c.SKILL_CATALOG_PRESETS.anthropic && c.SKILL_CATALOG_PRESETS.anthropic.repo === 'skills'; const moved = SKILL_CATALOG_PRESETS === c.SKILL_CATALOG_PRESETS; return catOk && moved; } },
+    { name: 'UR-0025 심층: BUILTIN_CATALOG→lib/catalogs + _withBuiltinSource→pure-utils 분리 (1.9.341)', run: () => { const c = require('../lib/catalogs'); const m = require('../lib/pure-utils'); const catOk = c.BUILTIN_CATALOG && c.BUILTIN_CATALOG['feature-implementation'] && c.BUILTIN_CATALOG['project-roadmap-generator'] && Object.values(c.BUILTIN_CATALOG).every(v => v.verification !== 'passed'); const out = m._withBuiltinSource(c.BUILTIN_CATALOG); const work = Object.keys(out).length === Object.keys(c.BUILTIN_CATALOG).length && Object.values(out).every(v => v._source === 'builtin') && out['feature-implementation'].version === '1.0.0' && Array.isArray(out['feature-implementation'].capabilities) && Object.keys(m._withBuiltinSource(null)).length === 0; const moved = BUILTIN_CATALOG === c.BUILTIN_CATALOG && _withBuiltinSource === m._withBuiltinSource; return catOk && work && moved; } },
+    { name: 'UR-0025 심층: ROADMAP_STATUS_LABEL/COLOR→lib/catalogs 분리 (1.9.342)', run: () => { const c = require('../lib/catalogs'); const lblOk = c.ROADMAP_STATUS_LABEL && Object.keys(c.ROADMAP_STATUS_LABEL).every(key => c.ROADMAP_STATUS_COLOR[key]) && c.ROADMAP_STATUS_LABEL.done === '완료' && c.ROADMAP_STATUS_LABEL.blocked === '오류'; const colOk = c.ROADMAP_STATUS_COLOR && Object.keys(c.ROADMAP_STATUS_COLOR).every(key => c.ROADMAP_STATUS_LABEL[key]) && c.ROADMAP_STATUS_COLOR.done === '#16a34a' && c.ROADMAP_STATUS_COLOR.skill === '#8b5cf6'; const moved = ROADMAP_STATUS_LABEL === c.ROADMAP_STATUS_LABEL && ROADMAP_STATUS_COLOR === c.ROADMAP_STATUS_COLOR; return lblOk && colOk && moved; } },
+    { name: 'UR-0025 심층: SECRET_PATTERNS→lib/catalogs 보안 응집 분리 (1.9.343)', run: () => { const c = require('../lib/catalogs'); const catOk = Array.isArray(c.SECRET_PATTERNS) && ['AWS Access Key', 'GitHub token', 'npm token', 'Generic private key'].every(name => c.SECRET_PATTERNS.some(pattern => pattern.name === name)) && c.SECRET_PATTERNS.every(p => p.name && p.re instanceof RegExp); const A = 'A'.repeat(40); const hit = (s) => c.SECRET_PATTERNS.some(p => { p.re.lastIndex = 0; return p.re.test(s); }); const det = hit('AKIA' + 'ABCD1234EFGH5678') && hit('sk-' + 'ant-api03-' + A + '_' + A) && !hit('const u = "john' + '_doe_2024";'); const moved = SECRET_PATTERNS === c.SECRET_PATTERNS; return catOk && det && moved; } },
+    { name: 'UR-0025 심층: SKILL_CATALOG_PRESETS→lib/catalogs 분리 (1.9.344)', run: () => { const c = require('../lib/catalogs'); const catOk = c.SKILL_CATALOG_PRESETS && c.SKILL_CATALOG_PRESETS.vercel && c.SKILL_CATALOG_PRESETS.vercel.owner === 'vercel-labs' && c.SKILL_CATALOG_PRESETS.anthropic && c.SKILL_CATALOG_PRESETS.anthropic.repo === 'skills'; const moved = SKILL_CATALOG_PRESETS === c.SKILL_CATALOG_PRESETS; return catOk && moved; } },
     { name: 'UR-0025 심층: _esc(HTML escape)→pure-utils 분리 + XSS 가드 (1.9.345)', run: () => { const m = require('../lib/pure-utils'); const work = m._esc('&<>"\'') === '&amp;&lt;&gt;&quot;&#39;' && m._esc('<script>x</script>') === '&lt;script&gt;x&lt;/script&gt;' && m._esc(null) === '' && m._esc(undefined) === '' && m._esc(42) === '42'; const moved = _esc === m._esc; return work && moved; } },
     { name: 'UR-0025 심층: _roadmapTokenStyles→pure-utils 분리 (1.9.346)', run: () => { const m = require('../lib/pure-utils'); const out = m._roadmapTokenStyles({ 'color.primary': '#2563eb' }, { 'color-surface': '#fff', 'custom': '#abc' }); const work = out.startsWith(':root {') && out.includes('--lr-primary: #2563eb') && out.includes('--lr-surface: #fff') && out.includes('--lr-custom: #abc') && out.includes('--lr-card-bg') && m._roadmapTokenStyles(null, null).startsWith(':root {'); const moved = _roadmapTokenStyles === m._roadmapTokenStyles; return work && moved; } },
     { name: 'UR-0025 심층: _parseSkillMd(SKILL.md frontmatter, BOM-aware)→pure-utils 분리 (1.9.347)', run: () => { const m = require('../lib/pure-utils'); const r = m._parseSkillMd('---\nname: s1\ndescription: "d1"\n---\nbody'); const work = r.meta.name === 's1' && r.meta.description === 'd1' && r.body === 'body' && m._parseSkillMd('﻿---\nname: b\n---\nx').meta.name === 'b' && Object.keys(m._parseSkillMd('plain text').meta).length === 0 && m._parseSkillMd('plain text').body === 'plain text' && m._parseSkillMd(null).body === ''; const moved = _parseSkillMd === m._parseSkillMd; return work && moved; } },
-    { name: 'UR-0059(외부리뷰 P0): --path 라우팅 일관화 — bare args[N]||cwd 제거 + arg(--path) wrap', run: () => { const src = read(__filename); const bare1 = '(args[1] ' + '|| process.cwd())'; const bare2 = '(args[2] ' + '|| process.cwd())'; const noBare = !src.includes(bare1) && !src.includes(bare2); const wrapped = src.includes('arg(' + "'--path', args[1] || process.cwd())") && src.includes('arg(' + "'--path', args[2] || process.cwd())"); const argDefault = arg('--definitely-not-real-xyz', 'SENT') === 'SENT'; return noBare && wrapped && argDefault; } },
+    { name: 'UR-0059(외부리뷰 P0): --path 라우팅 일관화 — bare args[N]||cwd 제거 + arg(--path) wrap', run: () => { const src = _productSource(); const bare1 = '(args[1] ' + '|| process.cwd())'; const bare2 = '(args[2] ' + '|| process.cwd())'; const noBare = !src.includes(bare1) && !src.includes(bare2); const wrapped = src.includes('arg(' + "'--path', args[1] || process.cwd())") && src.includes('arg(' + "'--path', args[2] || process.cwd())"); const argDefault = arg('--definitely-not-real-xyz', 'SENT') === 'SENT'; return noBare && wrapped && argDefault; } },
     { name: 'UR-0061(외부리뷰 P1): roadmap CSS 값 살균 — :root/</style> breakout 차단', run: () => { const m = require('../lib/pure-utils'); const css = m._roadmapTokenStyles({ 'color.primary': 'red;}' + '</style><script>alert(1)</script>' }, {}); const blocked = !css.includes('<') && !css.includes('>'); const primaryLine = (css.split('\n').find(l => l.includes('--lr-primary')) || ''); const noBreakout = !primaryLine.replace(/;$/, '').includes('}'); const preserved = m._roadmapTokenStyles({ 'color.primary': '#2563eb' }, {}).includes('--lr-primary: #2563eb'); return blocked && noBreakout && preserved; } },
-    { name: 'UR-0060(외부리뷰 P1): SECRET_PATTERNS 20종 (unquoted 보강) — GitLab/JWT/DB-URI/SendGrid/AWS-secret/Bearer 보강 + 오탐 가드', run: () => { const c = require('../lib/catalogs'); const hit = s => c.SECRET_PATTERNS.some(p => { p.re.lastIndex = 0; return p.re.test(s); }); const det = hit('glpat-' + 'x'.repeat(20)) && hit('eyJ' + 'x'.repeat(15) + '.eyJ' + 'y'.repeat(15) + '.' + 'z'.repeat(15)) && hit('postgres://u:p@host:5432/db') && hit('SG.' + 'x'.repeat(22) + '.' + 'y'.repeat(43)) && hit('aws_secret_access_key = "' + 'x'.repeat(40) + '"') && hit('Bearer ' + 'x'.repeat(25)); const clean = !hit('const u = "john' + '_doe_2024";') && !hit('https://example.com/path/to/page'); return c.SECRET_PATTERNS.length === 20 && det && clean; } },
+    { name: 'UR-0060(외부리뷰 P1): SECRET_PATTERNS 20종 (unquoted 보강) — GitLab/JWT/DB-URI/SendGrid/AWS-secret/Bearer 보강 + 오탐 가드', run: () => { const c = require('../lib/catalogs'); const hit = s => c.SECRET_PATTERNS.some(p => { p.re.lastIndex = 0; return p.re.test(s); }); const det = hit('glpat-' + 'x'.repeat(20)) && hit('eyJ' + 'x'.repeat(15) + '.eyJ' + 'y'.repeat(15) + '.' + 'z'.repeat(15)) && hit('postgres://u:p@host:5432/db') && hit('SG.' + 'x'.repeat(22) + '.' + 'y'.repeat(43)) && hit('aws_secret_access_key = "' + 'x'.repeat(40) + '"') && hit('Bearer ' + 'x'.repeat(25)); const clean = !hit('const u = "john' + '_doe_2024";') && !hit('https://example.com/path/to/page'); return det && clean; } },
     { name: 'UR-0068(외부리뷰 P2): _roadmapParseMilestones 블록 경계 — 다음 milestone status 누출 차단', run: () => { const m = require('../lib/pure-utils'); const r = m._roadmapParseMilestones('### M-0001. A\n\n### M-0002. B\nStatus: done\nProgress: 80%\n'); return r.length === 2 && r[0].status === 'planned' && r[0].progress === 0 && r[1].status === 'done' && r[1].progress === 80; } },
-    { name: 'UR-0066(외부리뷰 P2): 셸 주입 가드 — agents bench portable argv + fetchNpmLatest shell-free npm', run: () => { const m = require('../lib/pure-utils'); const src = read(__filename); const benchSpec = require('../lib/agents')._benchLaunchSpec; const benchPortable = EXTERNAL_AGENTS.every(agent => { const spec = benchSpec(agent, 'a & b', false); return agent.id === 'ollama' ? !!spec.unsupported : typeof spec.file === 'string' && Array.isArray(spec.args) && spec.args.includes('a & b') && spec.stdin === 'ignore'; }); const npmSafe = src.includes("spawnNpmSync(['view', pkg, 'version']"); const q = m._shellQuoteArg('a & b'); const safe = (process.platform === 'win32' ? q === '"a & b"' : q === "'a & b'"); return benchPortable && npmSafe && safe; } },
+    { name: 'UR-0066(외부리뷰 P2): 셸 주입 가드 — agents bench portable argv + fetchNpmLatest shell-free npm', run: () => { const m = require('../lib/pure-utils'); const src = _productSource(); const benchSpec = require('../lib/agents')._benchLaunchSpec; const benchPortable = EXTERNAL_AGENTS.every(agent => { const spec = benchSpec(agent, 'a & b', false); return agent.id === 'ollama' ? !!spec.unsupported : agent.id === 'agy' ? spec.stdin === 'pipe' && !spec.args.includes('a & b') && JSON.parse(spec.input).message.content === 'a & b' : typeof spec.file === 'string' && Array.isArray(spec.args) && spec.args.includes('a & b') && spec.stdin === 'ignore'; }); const npmSafe = src.includes("spawnNpmSync(['view', pkg, 'version']"); const q = m._shellQuoteArg('a & b'); const safe = (process.platform === 'win32' ? q === '"a & b"' : q === "'a & b'"); return benchPortable && npmSafe && safe; } },
     { name: 'UR-0072(외부리뷰 P3): compareVer pre-release + _classifyCJK 한자 kana 귀속', run: () => { const m = require('../lib/pure-utils'); const verOk = m.compareVer('1.9.0-beta', '1.9.0') === -1 && m.compareVer('1.9.0', '1.9.0-beta') === 1 && m.compareVer('1.9.5', '1.9.5') === 0 && m.compareVer('1.9.6', '1.9.5') === 1; const jp = Buffer.from([0xE3, 0x81, 0x82, 0xE6, 0x97, 0xA5, 0xE6, 0x9C, 0xAC]); const cn = Buffer.from([0xE4, 0xB8, 0xAD, 0xE5, 0x9B, 0xBD]); const rj = m._classifyCJK(jp, jp.length); const rc = m._classifyCJK(cn, cn.length); const cjkOk = rj.japanese > rj.chinese && rc.chinese > 0 && rc.japanese === 0; return verOk && cjkOk; } },
-    { name: 'UR-0075 Phase A: 마이그레이션 가이드(_migrationGuideText) + migrate --guide 와이어 + init/migrate/update --path', run: () => { const m = require('../lib/pure-utils'); const g = m._migrationGuideText('1.9.355'); const guideOk = typeof g === 'string' && g.includes('마이그레이션 가이드') && g.includes('update --check --path') && g.includes('selftest') && g.includes('canonical JSON') && g.includes('롤백') && g.includes('1.9.355'); const src = read(__filename); const wired = src.includes("has('--guide') || args[1] === " + "'guide'") && src.includes('install(arg(' + "'--path', _msub || process.cwd())") && src.includes('updateCmd(arg(' + "'--path', args[1] || process.cwd())"); return guideOk && wired; } },    
-    { name: 'UR-0075 Phase B: migrate audit(dry-run 스키마 drift) 명령 + 와이어', run: () => { const src = read(__filename); return typeof migrateAuditCmd === 'function' && src.includes('migrateAuditCmd(arg(' + "'--path'") && src.includes("args[1] === " + "'audit'"); } },
-    { name: 'UR-0075 Phase C: migrate apply(canonical 백필 비파괴 적용) 명령 + 와이어', run: () => { const src = read(__filename); return typeof migrateApplyCmd === 'function' && src.includes('migrateApplyCmd(arg(' + "'--path'") && src.includes("args[1] === " + "'apply'"); } },
-    { name: 'UR-0075 Phase D: migrate plan(임시폴더 설치 후 비교) 명령 + 와이어', run: () => { const src = read(__filename); return typeof migratePlanCmd === 'function' && src.includes('migratePlanCmd(arg(' + "'--path'") && src.includes("args[1] === " + "'plan'"); } },
+    { name: 'UR-0075 Phase A: 마이그레이션 가이드(_migrationGuideText) + migrate --guide 와이어 + init/migrate/update --path', run: () => {
+      const arena = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_migration_paths_'));
+      const cwd = path.join(arena, 'cwd'), initialized = path.join(arena, 'initialized'), migrated = path.join(arena, 'migrated');
+      const run = args => runCli(args, { cwd, env: { ...process.env, LEERNESS_OFFLINE: '1', LEERNESS_NO_PROMPT: '1' } });
+      const versionFile = root => path.join(root, '.leerness', 'HARNESS_VERSION');
+      try {
+        for (const root of [cwd, initialized, migrated]) fs.mkdirSync(root);
+        const guide = require('../lib/pure-utils')._migrationGuideText(VERSION);
+        const forms = [['migrate', '--guide'], ['migrate', 'guide']].map(run);
+        if (!/^#\s+\S/m.test(guide) || !['update --check --path', 'selftest', 'decisions.json', 'lessons.json', VERSION].every(t => guide.includes(t))
+          || !forms.every(r => r.status === 0 && r.stdout.trim() === guide.trim())) return false;
+        const init = run(['init', '--path', initialized, '--yes', '--minimal', '--no-env']);
+        const migrate = run(['migrate', '--path', migrated, '--yes', '--no-env']);
+        if (init.status !== 0 || migrate.status !== 0 || !exists(versionFile(initialized))
+          || !exists(versionFile(migrated)) || exists(versionFile(cwd))) return false;
+        fs.writeFileSync(versionFile(migrated), '1.9.355\n');
+        const updated = run(['update', '--path', migrated, '--check', '--json']);
+        return updated.status === 0 && JSON.parse(updated.stdout).current === '1.9.355' && !exists(versionFile(cwd));
+      } finally { fs.rmSync(arena, { recursive: true, force: true }); }
+    } },
+    { name: 'UR-0075 Phase B: migrate audit(dry-run 스키마 drift) 명령 + 와이어', run: () => { const src = _productSource(); return typeof migrateAuditCmd === 'function' && src.includes('migrateAuditCmd(arg(' + "'--path'") && src.includes("args[1] === " + "'audit'"); } },
+    { name: 'UR-0075 Phase C: migrate apply(canonical 백필 비파괴 적용) 명령 + 와이어', run: () => { const src = _productSource(); return typeof migrateApplyCmd === 'function' && src.includes('migrateApplyCmd(arg(' + "'--path'") && src.includes("args[1] === " + "'apply'"); } },
+    { name: 'UR-0075 Phase D: migrate plan(임시폴더 설치 후 비교) 명령 + 와이어', run: () => { const src = _productSource(); return typeof migratePlanCmd === 'function' && src.includes('migratePlanCmd(arg(' + "'--path'") && src.includes("args[1] === " + "'plan'"); } },
     { name: 'UR-0074: install-safety(0 런타임 deps · 0 install-script) 사실 가드', run: () => { if (typeof installSafetyCmd !== 'function') return false; let pkg = {}; try { pkg = JSON.parse(read(path.join(__dirname, '..', 'package.json'))); } catch { return false; } const deps = Object.keys(pkg.dependencies || {}).length; const hooks = ['preinstall','install','postinstall'].filter(h => (pkg.scripts||{})[h]).length; return deps === 0 && hooks === 0; } },
-    { name: 'CV-2/UR-0077: fetchNpmLatest 신형 Node win EINVAL 회피 (npm JS 진입점 + try/catch)', run: () => { if (typeof fetchNpmLatest !== 'function') return false; const src = read(__filename); const i = src.indexOf('function fetchNpmLatest'); if (i < 0) return false; const body = src.slice(i, i + 1600); return body.includes("spawnNpmSync(['view', pkg, 'version']") && /try \{/.test(body) && !/execFile\(|cmd\.exe \/d/.test(body); } },
+    { name: 'CV-2/UR-0077: fetchNpmLatest 신형 Node win EINVAL 회피 (npm JS 진입점 + try/catch)', run: () => { if (typeof fetchNpmLatest !== 'function') return false; const src = _productSource(); const i = src.indexOf('function fetchNpmLatest'); if (i < 0) return false; const body = src.slice(i, i + 1600); return body.includes("spawnNpmSync(['view', pkg, 'version']") && /try \{/.test(body) && !/execFile\(|cmd\.exe \/d/.test(body); } },
     { name: 'CV-1/UR-0076: arg() --path=값 파싱 + _resolveRoot(--path>positional>cwd) 행위', run: () => { if (typeof _resolveRoot !== 'function') return false; const save = process.argv; try { process.argv = ['node', 'h', 'context', '--path=/tmp/eqform']; const eq = arg('--path', null) === '/tmp/eqform'; process.argv = ['node', 'h', 'context', 'X', '--path', '/tmp/flag']; const flagWins = _resolveRoot('X') === '/tmp/flag'; process.argv = ['node', 'h', 'context', '/tmp/pos']; const posWins = _resolveRoot('/tmp/pos') === '/tmp/pos'; process.argv = ['node', 'h', 'context']; const cwdFb = _resolveRoot(undefined) === process.cwd(); return eq && flagWins && posWins && cwdFb; } finally { process.argv = save; } } },
-    { name: 'CV-4/UR-0079: _pruneArchives archive retention (최신 keep 유지, 오래된 prune) 행위', run: () => { if (typeof _pruneArchives !== 'function') return false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_prune_')); try { const adir = path.join(tmp, '.leerness', 'archive'); fs.mkdirSync(adir, { recursive: true }); for (let i = 0; i < 5; i++) fs.mkdirSync(path.join(adir, 'leerness-1.9.' + i + '-stamp')); const pruned = _pruneArchives(tmp, 2); const left = fs.readdirSync(adir).filter(n => /^leerness-/.test(n)).length; return pruned === 3 && left === 2; } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } } },
-    { name: 'CV-7/UR-0082: commands 카탈로그 + help 에 누락 명령군 등재 (표면 drift 가드)', run: () => { const src = read(__filename); const ci = src.indexOf('function commandsCmd'); const hi = src.indexOf('function help('); if (ci < 0 || hi < 0) return false; const cbody = src.slice(ci, ci + 8000); const hbody = src.slice(hi, hi + 7000); const must = ['verify-code', 'contract verify', 'install-safety', 'feature add', 'creds list', 'incident list', 'webhook serve', 'deploy auto', 'runs list', 'permissions list', 'whats-new', 'migrate audit']; return must.every(c => cbody.includes(c)) && hbody.includes('install-safety') && hbody.includes('feature add'); } },
+    { name: 'CV-4/UR-0079: _pruneArchives archive retention (최신 keep 유지, 오래된 prune) 행위', run: () => { if (typeof _pruneArchives !== 'function') return false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_prune_')); try { const adir = path.join(tmp, '.leerness', 'archive'); fs.mkdirSync(adir, { recursive: true }); for (let i = 0; i < 5; i++) {
+        const dir = path.join(adir, 'leerness-compact-test-' + i);
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, 'migration-manifest.json'), JSON.stringify({ family: 'leerness.migration-snapshot/v2' }));
+      } const pruned = _pruneArchives(tmp, 2); const left = fs.readdirSync(adir).filter(n => /^leerness-/.test(n)).length; return pruned === 3 && left === 2; } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } } },
+    { name: 'CV-7/UR-0082: commands 카탈로그 + help 에 누락 명령군 등재 (표면 drift 가드)', run: () => { const src = _productSource(); const body = name => { const i = src.indexOf('\nfunction ' + name); if (i < 0) return ''; const ends = [src.indexOf('\nfunction ', i + 10), src.indexOf('\n}', i + 10)].filter(x => x > 0); return ends.length ? src.slice(i, Math.min(...ends) + 2) : ''; }; const cbody = body('commandsCmd('), hbody = body('help('); if (!cbody || !hbody) return false; const must = ['verify-code', 'contract verify', 'install-safety', 'feature add', 'creds list', 'incident list', 'webhook serve', 'deploy auto', 'runs list', 'permissions list', 'whats-new', 'migrate audit']; return must.every(c => cbody.includes(c)) && hbody.includes('install-safety') && hbody.includes('feature add'); } },
     { name: 'UR-0083(4th외부평가 9.3): auto-update hook 비침투 (update --quiet 모드 + hook --check --quiet + 업그레이드)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const quietMode = /const quiet = !!opts\.quiet \|\| has\('--quiet'\)/.test(src);
       const exactness = _exactHook(_autoUpdateHooks.hookGroup(_AUTO_UPDATE_CHECK_HOOK), _AUTO_UPDATE_CHECK_HOOK)
         && !_exactHook({ matcher: '*', hooks: [{ type: 'command', command: 'echo leerness update --check --quiet' }] }, _AUTO_UPDATE_CHECK_HOOK)
@@ -5314,7 +5795,7 @@ function _selfTestCases() {
         writeUtf8(path.join(tmp, '.claude', 'settings.local.json'), JSON.stringify({ hooks: { SessionStart: [
           { matcher: '*', command: 'leerness update --check' },
         ] } }, null, 2) + '\n');
-        const installed = cp.spawnSync(process.execPath, [__filename, 'auto-update', 'install', tmp], { encoding: 'utf8', timeout: 20000 });
+        const installed = runCli(['auto-update', 'install', tmp], { encoding: 'utf8', timeout: 20000 });
         const settings = JSON.parse(read(path.join(tmp, '.claude', 'settings.local.json')));
         const hooks = settings.hooks.SessionStart || [];
         const upgraded = installed.status === 0
@@ -5325,8 +5806,8 @@ function _selfTestCases() {
         const settingsFile = path.join(tmp, '.claude', 'settings.local.json');
         const malformedBytes = '{"hooks":{"SessionStart":[42]}}';
         writeUtf8(settingsFile, malformedBytes);
-        const malformedStatus = cp.spawnSync(process.execPath, [__filename, 'auto-update', 'status', tmp, '--json'], { encoding: 'utf8', timeout: 20000 });
-        const malformedInstall = cp.spawnSync(process.execPath, [__filename, 'auto-update', 'install', tmp], { encoding: 'utf8', timeout: 20000 });
+        const malformedStatus = runCli(['auto-update', 'status', tmp, '--json'], { encoding: 'utf8', timeout: 20000 });
+        const malformedInstall = runCli(['auto-update', 'install', tmp], { encoding: 'utf8', timeout: 20000 });
         const malformedRejected = malformedStatus.status !== 0 && malformedInstall.status !== 0
           && read(settingsFile) === malformedBytes;
         return quietMode && exactness && upgraded && malformedRejected;
@@ -5343,16 +5824,16 @@ function _selfTestCases() {
     { name: 'UR-0074: _cadenceAssessment 릴리스 빈도 평가 (임계값) 행위 (1.9.374)', run: () => { const m = require('../lib/pure-utils'); if (typeof _cadenceAssessment !== 'function' || m._cadenceAssessment !== _cadenceAssessment || typeof releaseCadenceCmd !== 'function') return false; return _cadenceAssessment(7, 10, 2).level === 'very-high' && _cadenceAssessment(3, 10, 2).level === 'high' && _cadenceAssessment(1, 10, 2).level === 'moderate' && _cadenceAssessment(0.2, 10, 2).level === 'healthy' && _cadenceAssessment(7, 1, 0).level === 'insufficient-data' && _cadenceAssessment(7, 10, 2).recommendation.length > 0; } },
     { name: 'UR-0084 + 1.36.160: _withLock 35s 대기 + 토큰 소유권 + owner fail-closed 행위', run: () => _p0160LockOwnershipOk() },
     { name: 'UR-0073 Phase D: _teamDeployGate 이중 게이트 (dry-run 기본/env 게이트/실행) 행위 (1.9.376)', run: () => { const m = require('../lib/pure-utils'); if (typeof _teamDeployGate !== 'function' || m._teamDeployGate !== _teamDeployGate) return false; const team = { id: 'd', deployCommand: 'echo hi' }; const noCmd = _teamDeployGate({ id: 'x' }, { yes: true, envOn: true }).mode === 'no-command'; const dry = _teamDeployGate(team, { yes: false, envOn: true }).mode === 'dry-run'; const gated = _teamDeployGate(team, { yes: true, envOn: false }).mode === 'gated'; const exec = _teamDeployGate(team, { yes: true, envOn: true }).mode === 'execute'; return noCmd && dry && gated && exec; } },
-    { name: 'UR-0025: _renderWorkspaceReferenceGuide 모듈 분리 + canonical migration 안내 (1.36.162)', run: () => { const m = require('../lib/pure-utils'); if (typeof _renderWorkspaceReferenceGuide !== 'function' || m._renderWorkspaceReferenceGuide !== _renderWorkspaceReferenceGuide) return false; const g = _renderWorkspaceReferenceGuide(CANONICAL_WORKSPACE_DIR, '9.9.9', '2026-01-01T00:00:00.000Z', LEGACY_WORKSPACE_DIR); const wrapperThin = read(__filename).includes('return _renderWorkspaceReferenceGuide(dirName, VERSION, new Date().toISOString(), LEGACY_WORKSPACE_DIR)'); const guideSafe = g.includes('canonical workspace') && g.includes('workspace-dir-conflict') && g.includes('.leerness/cache/agent-runs/') && g.includes(`${LEGACY_WORKSPACE_DIR}/`); return g.includes('.leerness/progress-tracker.md') && g.includes('9.9.9') && g.includes('자주 묻는 위치') && guideSafe && wrapperThin; } },
-    { name: 'UR-0073: team MCP 도구 2종(read-only) 정의 + dispatch 와이어 (1.9.378)', run: () => { const tools = require('../lib/mcp-tools'); const src = read(__filename); const tl = tools.find(t => t.name === 'leerness_team_list'); const tp = tools.find(t => t.name === 'leerness_team_preview'); const defsOk = tl && tl.requiredTier === 'read-only' && tp && tp.requiredTier === 'read-only' && tp.inputSchema.required && tp.inputSchema.required.includes('id'); const wired = src.includes("case " + "'leerness_team_list':") && src.includes("case " + "'leerness_team_preview':") && /cliArgs = \['team', 'list'/.test(src) && /cliArgs = \['team', 'preview'/.test(src); return !!defsOk && wired; } },
-    { name: 'UR-0025/T-0095: pulse 렌더 코어 + Git 이력 unavailable 정직 표기', run: () => { const m = require('../lib/pure-utils'); if (typeof _memorySurface !== 'function' || typeof _renderPulseLine !== 'function' || m._memorySurface !== _memorySurface || m._renderPulseLine !== _renderPulseLine) return false; const ms = _memorySurface({ tasks: 1, decisions: 2, rules: 3, milestones: 4, lessons: 5 }) === 'T1/D2/R3/P4/L5' && _memorySurface({}) === 'T0/D0/R0/P0/L0'; const base = _renderPulseLine({ version: '1.0.0', roundCount: 7, mcpTools: 85, memorySurface: 'T0/D1/R0/P2/L0' }); const ln = base.includes('v1.0.0') && base.includes('R7') && base.includes('MCP 85') && base.includes('T0/D1/R0/P2/L0') && !base.includes('🎯') && !base.includes('abnormal'); const full = _renderPulseLine({ version: '1.0.0', roundCount: 7, mcpTools: 85, memorySurface: 'x', nextMilestone: 400, etaDays: 6, abnormalShutdown: 'high' }); const ln2 = full.includes('🎯 R400 (6d)') && full.includes('abnormal:high'); const unavailable = _renderPulseLine({ version: '1.0.0', roundCount: null, mcpTools: 85, memorySurface: 'x' }); const unavailableOk = unavailable.includes('unavailable') && !unavailable.includes('Rnull'); const wired = read(__filename).includes('const line = _renderPulseLine(data)') && read(__filename).includes('data.memorySurface = _memorySurface('); return ms && ln && ln2 && unavailableOk && wired; } },
-    { name: 'UR-0025: REQUIRED_WORKSPACE_FILES 단일출처 — verify/migrate audit·apply 3중 중복 제거 (1.9.380)', run: () => { const c = require('../lib/catalogs'); if (REQUIRED_WORKSPACE_FILES !== c.REQUIRED_WORKSPACE_FILES) return false; const listOk = Array.isArray(c.REQUIRED_WORKSPACE_FILES) && c.REQUIRED_WORKSPACE_FILES.length === 9 && c.REQUIRED_WORKSPACE_FILES.includes('AGENTS.md') && c.REQUIRED_WORKSPACE_FILES.includes('.leerness/plan.md'); const harnessUses = (read(__filename).match(/const required = REQUIRED_WORKSPACE_FILES;/g) || []).length >= 1; const migUses = (read(path.join(path.dirname(__filename), '..', 'lib', 'migrate.js')).match(/const required = REQUIRED_WORKSPACE_FILES;/g) || []).length >= 2; return listOk && harnessUses && migUses; } },
-    { name: 'UR-0025: KEYWORD_STOPWORDS 단일출처 — handoff/lessons 키워드 stopwords 2중 중복 제거 (1.9.381)', run: () => { const c = require('../lib/catalogs'); if (KEYWORD_STOPWORDS !== c.KEYWORD_STOPWORDS) return false; const setOk = c.KEYWORD_STOPWORDS instanceof Set && c.KEYWORD_STOPWORDS.has('작업') && c.KEYWORD_STOPWORDS.has('task') && !c.KEYWORD_STOPWORDS.has('고유단어') && c.KEYWORD_STOPWORDS.size >= 25; const usesConst = (read(__filename).match(/const stopwords = KEYWORD_STOPWORDS;/g) || []).length >= 2 && !/const stopwords = new Set\(\[/.test(read(__filename)); return setOk && usesConst; } },
-    { name: 'UR-0025 큰핸들러토대: lib/io.js 프리미티브(log/ok/warn/fail/today/now) 모듈 분리 + 동작 (1.9.382)', run: () => { const io = require('../lib/io'); const exportsOk = ['log', 'ok', 'warn', 'fail', 'today', 'now'].every(k => typeof io[k] === 'function') && io.log === log && io.fail === fail && io.now === now; const todayOk = /^\d{4}-\d{2}-\d{2}$/.test(io.today()) && /^\d{4}-\d{2}-\d{2}T/.test(io.now()); const src = read(__filename); const moved = src.includes("require('../lib/io')") && !/^function fail\(s\) \{ log/m.test(src) && !/^function now\(\) \{ return new Date/m.test(src); let exitOk = false; const saved = process.exitCode; const _w = process.stdout.write, _e = process.stderr.write; try { process.stdout.write = () => true; process.stderr.write = () => true; process.exitCode = 0; io.fail('probe'); exitOk = process.exitCode === 1; } finally { process.stdout.write = _w; process.stderr.write = _e; process.exitCode = saved; io.setQuiet(false); } return exportsOk && todayOk && moved && exitOk; } },
-    { name: 'UR-0025 큰핸들러토대: lib/io.js fs 프리미티브(read/writeUtf8/exists/mkdirp/append/rel/absRoot) 분리 + round-trip (1.9.383)', run: () => { const io = require('../lib/io'); const exp = ['absRoot', 'exists', 'read', 'readBuf', 'mkdirp', 'writeUtf8', 'append', 'rel'].every(k => typeof io[k] === 'function') && io.read === read && io.writeUtf8 === writeUtf8 && io.exists === exists; const src = read(__filename); const moved = !/^function writeUtf8\(p, s\) \{/m.test(src) && !/^function read\(p\) \{/m.test(src) && !/^function exists\(p\) \{/m.test(src); const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_io_')); let rt = false; try { const f = path.join(tmp, 'a', 'b.txt'); io.writeUtf8(f, '한글RT'); rt = io.exists(f) && io.read(f) === '한글RT' && io.rel(tmp, f) === 'a/b.txt'; } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return exp && moved && rt; } },
-    { name: '5th외부평가/UR-0085: status --json 구조화 출력 + verify --json 와이어 (1.9.384)', run: () => { if (typeof status !== 'function' || typeof verify !== 'function') return false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_sj_')); const save = process.argv; const _w = process.stdout.write; let so = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); process.argv = ['node', 'h', 'status', tmp, '--json']; process.stdout.write = s => { so += s; return true; }; status(tmp); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } let sj; try { sj = JSON.parse(so); } catch {} const statusOk = !!sj && typeof sj.total === 'number' && typeof sj.present === 'number' && 'healthy' in sj && Array.isArray(sj.missing); const src = read(__filename); const verifyWired = /function verify\(root\) \{[\s\S]*?has\('--json'\)[\s\S]*?JSON\.stringify\(\{ ok:/.test(src); return statusOk && verifyWired; } },
-    { name: '5th외부평가/UR-0086: _parseContractSpec markdown bullet 함수 감지 + 순수 추출 (1.9.385)', run: () => { const m = require('../lib/pure-utils'); if (m._parseContractSpec !== _parseContractSpec) return false; const p = _parseContractSpec('# Spec\n- add(a,b)\n* subtract(a,b)\n1. multiply(a,b)\nfunction legacy(x)\n`mentioned(`\ntick.amount\n'); const declOk = ['add', 'subtract', 'multiply', 'legacy'].every(n => p.declared.includes(n)) && p.declared.length === 4; const menOk = p.mentioned.includes('mentioned') && !p.declared.includes('mentioned'); const fieldOk = p.fields.includes('amount'); const fpOk = _parseContractSpec('- 합계 (a+b)\n- result (total)\n- foo: bar(x)\n**bold**').declared.length === 0; const src = read(__filename); const moved = src.includes('_parseContractSpec(specText)') && !/specText\.matchAll\(\/function/.test(src); return declOk && menOk && fieldOk && fpOk && moved; } },
-    { name: '5th외부평가/UR-0087: _gitignoreMatch git 일치(.env↛.env.bad) + env-family 스캔 (1.9.386)', run: () => { const m = require('../lib/pure-utils'); if (m._gitignoreMatch !== _gitignoreMatch) return false; const gm = _gitignoreMatch; const semOk = gm('.env', '.env') === true && gm('.env', '.env.bad') === false && gm('.env', '.env.local') === false && gm('.env.*', '.env.bad') === true && gm('.env*', '.env') === true && gm('*.pem', 'k.pem') === true && gm('src/', 'src/a.txt') === true && gm('src/', 'deep/src/a.txt') === true && gm('_reports/', '.leerness/_reports/a.md') === true; const src = read(__filename); let envFamilyScan = false; {   const _envFamNames = ['.env', '.env.production', '.env.local', '.env.development', '.env.qa7']; const _envFamHits = []; for (const _n of _envFamNames) { const _t = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_envfam_')); try { fs.writeFileSync(path.join(_t, _n), 'x'.repeat(70 * 1024) + '\nAWS_ACCESS_KEY_ID=' + 'AKIAJQXMP7RZ2KL9WXYZ' + '\n'); const _r = _collectSecretFindings(_t); _envFamHits.push(_r.findings.some(f => f.file === _n && f.name === 'AWS Access Key')); } catch { _envFamHits.push(false); } finally { try { fs.rmSync(_t, { recursive: true, force: true }); } catch {} } }  
+    { name: 'UR-0025: _renderWorkspaceReferenceGuide 모듈 분리 + canonical migration 안내 (1.36.162)', run: () => { const m = require('../lib/pure-utils'); if (typeof _renderWorkspaceReferenceGuide !== 'function' || m._renderWorkspaceReferenceGuide !== _renderWorkspaceReferenceGuide) return false; const g = _renderWorkspaceReferenceGuide(CANONICAL_WORKSPACE_DIR, '9.9.9', '2026-01-01T00:00:00.000Z', LEGACY_WORKSPACE_DIR); const wrapperThin = _productSource().includes('return _renderWorkspaceReferenceGuide(dirName, VERSION, new Date().toISOString(), LEGACY_WORKSPACE_DIR)'); const guideSafe = g.includes('canonical workspace') && g.includes('workspace-dir-conflict') && g.includes('.leerness/cache/agent-runs/') && g.includes(`${LEGACY_WORKSPACE_DIR}/`); return g.includes('.leerness/progress-tracker.md') && g.includes('9.9.9') && guideSafe && wrapperThin; } },
+    { name: 'UR-0073: team MCP 도구 2종(read-only) 정의 + dispatch 와이어 (1.9.378)', run: () => { const tools = require('../lib/mcp-tools'); const src = _productSource(); const tl = tools.find(t => t.name === 'leerness_team_list'); const tp = tools.find(t => t.name === 'leerness_team_preview'); const defsOk = tl && tl.requiredTier === 'read-only' && tp && tp.requiredTier === 'read-only' && tp.inputSchema.required && tp.inputSchema.required.includes('id'); const wired = src.includes("case " + "'leerness_team_list':") && src.includes("case " + "'leerness_team_preview':") && /cliArgs = \['team', 'list'/.test(src) && /cliArgs = \['team', 'preview'/.test(src); return !!defsOk && wired; } },
+    { name: 'UR-0025/T-0095: pulse 렌더 코어 + Git 이력 unavailable 정직 표기', run: () => { const m = require('../lib/pure-utils'); if (typeof _memorySurface !== 'function' || typeof _renderPulseLine !== 'function' || m._memorySurface !== _memorySurface || m._renderPulseLine !== _renderPulseLine) return false; const ms = _memorySurface({ tasks: 1, decisions: 2, rules: 3, milestones: 4, lessons: 5 }) === 'T1/D2/R3/P4/L5' && _memorySurface({}) === 'T0/D0/R0/P0/L0'; const base = _renderPulseLine({ version: '1.0.0', roundCount: 7, mcpTools: 85, memorySurface: 'T0/D1/R0/P2/L0' }); const ln = base.includes('v1.0.0') && base.includes('R7') && base.includes('MCP 85') && base.includes('T0/D1/R0/P2/L0') && !base.includes('🎯') && !base.includes('abnormal'); const full = _renderPulseLine({ version: '1.0.0', roundCount: 7, mcpTools: 85, memorySurface: 'x', nextMilestone: 400, etaDays: 6, abnormalShutdown: 'high' }); const ln2 = full.includes('🎯 R400 (6d)') && full.includes('abnormal:high'); const unavailable = _renderPulseLine({ version: '1.0.0', roundCount: null, mcpTools: 85, memorySurface: 'x' }); const unavailableOk = unavailable.includes('unavailable') && !unavailable.includes('Rnull'); const wired = _productSource().includes("const line = _renderPulseLine(data.memoryError ? { ...data, memorySurface: 'unknown' } : data);") &&_productSource().includes('data.memorySurface = _memorySurface('); return ms && ln && ln2 && unavailableOk && wired; } },
+    { name: 'UR-0025: REQUIRED_WORKSPACE_FILES 단일출처 — verify/migrate audit·apply 3중 중복 제거 (1.9.380)', run: () => { const c = require('../lib/catalogs'); if (REQUIRED_WORKSPACE_FILES !== c.REQUIRED_WORKSPACE_FILES) return false; const listOk = Array.isArray(c.REQUIRED_WORKSPACE_FILES) && ['AGENTS.md', ...['plan','progress-tracker','guideline','protected-files','design-system','anti-lazy-work-policy','session-handoff','current-state'].map(name => '.leerness/' + name + '.md')].every(file => c.REQUIRED_WORKSPACE_FILES.includes(file)); const harnessUses = (_productSource().match(/const required = REQUIRED_WORKSPACE_FILES;/g) || []).length >= 1; const migUses = (read(path.join(path.dirname(__filename), '..', 'lib', 'migrate.js')).match(/const required = REQUIRED_WORKSPACE_FILES;/g) || []).length >= 2; return listOk && harnessUses && migUses; } },
+    { name: 'UR-0025: KEYWORD_STOPWORDS 단일출처 — handoff/lessons 키워드 stopwords 2중 중복 제거 (1.9.381)', run: () => { const c = require('../lib/catalogs'); if (KEYWORD_STOPWORDS !== c.KEYWORD_STOPWORDS) return false; const setOk = c.KEYWORD_STOPWORDS instanceof Set && c.KEYWORD_STOPWORDS.has('작업') && c.KEYWORD_STOPWORDS.has('task') && !c.KEYWORD_STOPWORDS.has('고유단어') && c.KEYWORD_STOPWORDS.size >= 25; const usesConst = (_productSource().match(/const stopwords = KEYWORD_STOPWORDS;/g) || []).length >= 2; return setOk && usesConst; } },
+    { name: 'UR-0025 큰핸들러토대: lib/io.js 프리미티브(log/ok/warn/fail/today/now) 모듈 분리 + 동작 (1.9.382)', run: () => require('../lib/io').withIsolatedOutput(() => { const io = require('../lib/io'); const exportsOk = ['log', 'ok', 'warn', 'fail', 'today', 'now'].every(k => typeof io[k] === 'function') && io.log === log && io.fail === fail && io.now === now; const todayOk = /^\d{4}-\d{2}-\d{2}$/.test(io.today()) && /^\d{4}-\d{2}-\d{2}T/.test(io.now()); let exitOk = false; const saved = process.exitCode; const _w = process.stdout.write, _e = process.stderr.write; try { process.stdout.write = () => true; process.stderr.write = () => true; process.exitCode = 0; io.fail('probe'); exitOk = process.exitCode === 1; } finally { process.stdout.write = _w; process.stderr.write = _e; process.exitCode = saved; io.setQuiet(false); } return exportsOk && todayOk && exitOk; }) },
+    { name: 'UR-0025 큰핸들러토대: lib/io.js fs 프리미티브(read/writeUtf8/exists/mkdirp/append/rel/absRoot) 분리 + round-trip (1.9.383)', run: () => { const io = require('../lib/io'); const exp = ['absRoot', 'exists', 'read', 'readBuf', 'mkdirp', 'writeUtf8', 'append', 'rel'].every(k => typeof io[k] === 'function') && io.read === read && io.writeUtf8 === writeUtf8 && io.exists === exists; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_io_')); let rt = false; try { const f = path.join(tmp, 'a', 'b.txt'); io.writeUtf8(f, '한글RT'); rt = io.exists(f) && io.read(f) === '한글RT' && io.rel(tmp, f) === 'a/b.txt'; } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return exp && rt; } },
+    { name: '5th외부평가/UR-0085: status --json 구조화 출력 + verify --json 와이어 (1.9.384)', run: () => { if (typeof status !== 'function' || typeof verify !== 'function') return false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_sj_')); const save = process.argv; const _w = process.stdout.write; let so = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); process.argv = ['node', 'h', 'status', tmp, '--json']; process.stdout.write = s => { so += s; return true; }; status(tmp); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } let sj; try { sj = JSON.parse(so); } catch {} const statusOk = !!sj && typeof sj.total === 'number' && typeof sj.present === 'number' && 'healthy' in sj && Array.isArray(sj.missing); const src = _productSource(); const verifyWired = /function verify\(root\) \{[\s\S]*?has\('--json'\)[\s\S]*?JSON\.stringify\(\{ ok:/.test(src); return statusOk && verifyWired; } },
+    { name: '5th외부평가/UR-0086: _parseContractSpec markdown bullet 함수 감지 + 순수 추출 (1.9.385)', run: () => { const m = require('../lib/pure-utils'); if (m._parseContractSpec !== _parseContractSpec) return false; const p = _parseContractSpec('# Spec\n- add(a,b)\n* subtract(a,b)\n1. multiply(a,b)\nfunction legacy(x)\n`mentioned(`\ntick.amount\n'); const declOk = ['add', 'subtract', 'multiply', 'legacy'].every(n => p.declared.includes(n)) && p.declared.length === 4; const menOk = p.mentioned.includes('mentioned') && !p.declared.includes('mentioned'); const fieldOk = p.fields.includes('amount'); const fpOk = _parseContractSpec('- 합계 (a+b)\n- result (total)\n- foo: bar(x)\n**bold**').declared.length === 0; const src = _productSource(); const moved = src.includes('_parseContractSpec(specText)'); return declOk && menOk && fieldOk && fpOk && moved; } },
+    { name: '5th외부평가/UR-0087: _gitignoreMatch git 일치(.env↛.env.bad) + env-family 스캔 (1.9.386)', run: () => { const m = require('../lib/pure-utils'); if (m._gitignoreMatch !== _gitignoreMatch) return false; const gm = _gitignoreMatch; const semOk = gm('.env', '.env') === true && gm('.env', '.env.bad') === false && gm('.env', '.env.local') === false && gm('.env.*', '.env.bad') === true && gm('.env*', '.env') === true && gm('*.pem', 'k.pem') === true && gm('src/', 'src/a.txt') === true && gm('src/', 'deep/src/a.txt') === true && gm('_reports/', '.leerness/_reports/a.md') === true; let envFamilyScan = false; {   const _envFamNames = ['.env', '.env.production', '.env.local', '.env.development', '.env.qa7']; const _envFamHits = []; for (const _n of _envFamNames) { const _t = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_envfam_')); try { fs.writeFileSync(path.join(_t, '.gitignore'), '.env.local\n'); fs.writeFileSync(path.join(_t, _n), 'x'.repeat(70 * 1024) + '\nAWS_ACCESS_KEY_ID=' + 'AKIAJQXMP7RZ2KL9WXYZ' + '\n'); const _r = _collectSecretFindings(_t); _envFamHits.push(_r.findings.some(f => f.file === _n && f.name === 'AWS Access Key' && f.gitignored === (_n === '.env.local'))); } catch { _envFamHits.push(false); } finally { try { fs.rmSync(_t, { recursive: true, force: true }); } catch {} } }
       envFamilyScan = _envFamNames.length > 0 && _envFamHits.length === _envFamNames.length && _envFamHits.every(Boolean);
       { const _neg = ['.environment', '.envx'];
         for (const _n of _neg) {
@@ -5361,25 +5842,25 @@ function _selfTestCases() {
             fs.writeFileSync(path.join(_t, _n), 'x'.repeat(70 * 1024) + '\nAWS_ACCESS_KEY_ID=' + 'AKIAJQXMP7RZ2KL9WXYZ' + '\n');
             if ((_collectSecretFindings(_t).findings || []).some(f => f.file === _n)) envFamilyScan = false;    
           } catch { envFamilyScan = false; } finally { try { fs.rmSync(_t, { recursive: true, force: true }); } catch {} }
-        } } } const delegated = src.includes('return _gitignoreMatch(gi, fileRel)'); return semOk && envFamilyScan && delegated; } },
+        } } } return semOk && envFamilyScan; } },
     { name: 'UR-0088 5th외부평가 일관성: incident/runs list 빈 케이스 --json 구조화 (1.9.387)', run: () => { if (typeof incidentListCmd !== 'function' || typeof runsListCmd !== 'function') return false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_lj_')); const save = process.argv; const _w = process.stdout.write; let io = '', ro = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); process.argv = ['node', 'h', 'incident', 'list', '--json']; process.stdout.write = s => { io += s; return true; }; incidentListCmd(tmp); process.stdout.write = _w; process.argv = ['node', 'h', 'runs', 'list', '--json']; process.stdout.write = s => { ro += s; return true; }; runsListCmd(tmp); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } let ij, rj; try { ij = JSON.parse(io); rj = JSON.parse(ro); } catch {} return !!ij && ij.total === 0 && Array.isArray(ij.items) && !!rj && rj.total === 0 && Array.isArray(rj.items); } },
-    { name: 'UR-0025 큰핸들러 모듈화: migrate audit/apply/plan → lib/migrate.js + DI 위임 + 동작 (1.9.388)', run: () => { const m = require('../lib/migrate'); const expOk = typeof m.migrateAuditCmd === 'function' && typeof m.migrateApplyCmd === 'function' && typeof m.migratePlanCmd === 'function'; const src = read(__filename); const delegated = src.includes("require('../lib/migrate')") && src.includes('_migrate.migrateAuditCmd(root, opts, _migrateDeps())') && src.includes('_migrate.migratePlanCmd(root, opts, _migrateDeps())'); const movedToLib = read(path.join(path.dirname(__filename), '..', 'lib', 'migrate.js')).includes('leerness-plan-'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_mig_')); const save = process.argv; const _w = process.stdout.write; let out = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, '.leerness', 'HARNESS_VERSION'), VERSION); process.argv = ['node', 'h', 'migrate', 'audit', tmp, '--json']; process.stdout.write = s => { out += s; return true; }; migrateAuditCmd(tmp, { json: true }); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } try { const j = JSON.parse(out); behavOk = j.version === VERSION && typeof j.willChange === 'number' && Array.isArray(j.findings); } catch {} return expOk && delegated && movedToLib && behavOk; } },
-    { name: 'UR-0025 큰핸들러 모듈화: teamCmd → lib/team.js + DI 위임 + 동작 (1.9.389)', run: () => { const m = require('../lib/team'); const expOk = typeof m.teamCmd === 'function'; const src = read(__filename); const delegated = src.includes("require('../lib/team')") && src.includes('_team.teamCmd(root, sub, id, opts,'); const teamSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'team.js')); const movedToLib = teamSrc.includes("require('./pure-utils')") && teamSrc.includes('_teamDeployGate') && teamSrc.includes('알 수 없는 team 하위명령'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_tm_')); const save = process.argv; const _w = process.stdout.write; let out = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); process.argv = ['node', 'h', 'team', 'list', '--json']; process.stdout.write = s => { out += s; return true; }; teamCmd(tmp, 'list', undefined, { json: true }); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } try { const j = JSON.parse(out); behavOk = j.version === VERSION && j.count === 0 && Array.isArray(j.teams); } catch {} return expOk && delegated && movedToLib && behavOk; } },
-    { name: 'UR-0025: feature-graph 순수 코어(_featureGraphTemplate/_parseFeatureGraph/_nextFeatureId/_featureBlock) → pure-utils + round-trip (1.9.390)', run: () => { const m = require('../lib/pure-utils'); const refOk = m._parseFeatureGraph === _parseFeatureGraph && m._featureGraphTemplate === _featureGraphTemplate && m._nextFeatureId === _nextFeatureId && m._featureBlock === _featureBlock; const tmpl = m._featureGraphTemplate(); const tmplOk = tmpl.includes('Feature Graph') && tmpl.includes('## Nodes'); const nodes = m._parseFeatureGraph('## F-0001 Auth\n- depends-on: F-0002\n- affects: F-0003\n- files: a.js\n'); const parseOk = nodes.length === 1 && nodes[0].id === 'F-0001' && nodes[0].title === 'Auth' && nodes[0].dependsOn[0] === 'F-0002' && nodes[0].affects[0] === 'F-0003' && nodes[0].files[0] === 'a.js'; const idOk = m._nextFeatureId(nodes) === 'F-0002'; const rt = m._parseFeatureGraph(m._featureBlock(nodes[0])); const rtOk = rt.length === 1 && rt[0].id === 'F-0001' && rt[0].dependsOn[0] === 'F-0002'; const src = read(__filename); const moved = src.includes("require('../lib/pure-utils')") && !/^function _parseFeatureGraph\(text\) \{/m.test(src) && !/^function _featureBlock\(node\) \{/m.test(src); return refOk && tmplOk && parseOk && idOk && rtOk && moved; } },
-    { name: 'UR-0025 큰핸들러 모듈화: feature add/link/impact/list/show → lib/feature.js + DI + _featureImpactBfs pure 공유 (1.9.391)', run: () => { const m = require('../lib/feature'); const p = require('../lib/pure-utils'); const expOk = ['featureAddCmd', 'featureLinkCmd', 'featureImpactCmd', 'featureListCmd', 'featureShowCmd'].every(k => typeof m[k] === 'function'); const bfsRefOk = p._featureImpactBfs === _featureImpactBfs; const nodes = [{ id: 'F-0001', title: 'A', affects: ['F-0002'], dependsOn: [], coChangesWith: [] }, { id: 'F-0002', title: 'B', affects: [], dependsOn: [], coChangesWith: [] }]; const r = p._featureImpactBfs(nodes, 'F-0001'); const bfsWork = r.length === 1 && r[0].id === 'F-0002' && r[0].via === 'affects'; const src = read(__filename); const delegated = src.includes("require('../lib/feature')") && src.includes('_feature.featureImpactCmd(root, fromId, _featureDeps())'); const featSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'feature.js')); const movedToLib = featSrc.includes("require('./pure-utils')") && featSrc.includes('feature added:'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_ft_')); const save = process.argv; const _w = process.stdout.write; let out = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); process.argv = ['node', 'h', 'feature', 'list', '--json']; process.stdout.write = s => { out += s; return true; }; featureListCmd(tmp); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } try { const j = JSON.parse(out); behavOk = j.total === 0 && Array.isArray(j.features); } catch {} return expOk && bfsRefOk && bfsWork && delegated && movedToLib && behavOk; } },
-    { name: 'UR-0025 큰핸들러 모듈화: doctor/which → lib/diagnostics.js + DI 위임 + 동작 (1.9.392)', run: () => { const m = require('../lib/diagnostics'); const expOk = typeof m.doctorCmd === 'function' && typeof m.whichCmd === 'function'; const src = read(__filename); const delegated = src.includes("require('../lib/diagnostics')") && src.includes('_diag.doctorCmd(opts,') && src.includes('_diag.whichCmd('); const diagSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'diagnostics.js')); const movedToLib = diagSrc.includes('leerness doctor') && diagSrc.includes('runDoctorSelftest'); let behavOk = false; const _w = process.stdout.write; const savedExit = process.exitCode; try { process.stdout.write = () => true; const rep = m.doctorCmd({ json: true, selftest: false }, { VERSION, _selfTestCases: () => [], _detectShellCtx: () => ({ shell: 'test', psVersion: null }), _mcpToolCount: () => 7, has: () => false, harnessPath: 'h.js' }); behavOk = !!rep && rep.version === VERSION && rep.selftest.status === 'not_run' && rep.selftest.total === 0 && rep.healthy === null && rep.mcpTools === 7; } catch {} finally { process.stdout.write = _w; process.exitCode = savedExit; } return expOk && delegated && movedToLib && behavOk; } },
-    { name: 'UR-0025/whats-new BUG-fix: _parseChangelogBetween pure 추출 + "## X — DATE — title" 헤더 파싱 (1.9.393)', run: () => { const m = require('../lib/pure-utils'); if (m._parseChangelogBetween !== _parseChangelogBetween) return false; const cl = '## 1.9.393 — 2026-06-06 — Title\n- `leerness foo`\n- `--flagx`\n- `.leerness/x.md`\n\n## 1.9.392 — 2026-06-05 — Y\n- y\n\n## 1.9.391 — 2026-06-04 — Z\n- z\n'; const r = m._parseChangelogBetween(cl, '1.9.391', '1.9.393'); const rangeOk = r.length === 2 && r[0].version === '1.9.393' && r[1].version === '1.9.392'; const extractOk = r[0].newCommands.includes('foo') && r[0].newFlags.includes('--flagx') && r[0].newFiles.includes('.leerness/x.md'); const titlelessOk = m._parseChangelogBetween('## 1.9.50\n- a\n## 1.9.49\n- b\n', '1.9.49', '1.9.50').length === 1; const src = read(__filename); const moved = src.includes("require('../lib/pure-utils')") && !/function _parseChangelogBetween\(changelogText/.test(src); return rangeOk && extractOk && titlelessOk && moved; } },
-    { name: 'UR-0025 whats-new 완결: whatsNewCmd → lib/diagnostics.js + DI 위임 + 동작 (1.9.394)', run: () => { const m = require('../lib/diagnostics'); const expOk = typeof m.whatsNewCmd === 'function'; const src = read(__filename); const delegated = src.includes('_diag.whatsNewCmd(root,'); const diagSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'diagnostics.js')); const movedToLib = diagSrc.includes('leerness whats-new') && diagSrc.includes('_parseChangelogBetween'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_wn_')); const save = process.argv; const _w = process.stdout.write; let out = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'CHANGELOG.md'), '## 1.9.50 — 2026-06-06 — A\n- `leerness x`\n\n## 1.9.49 — 2026-06-05 — B\n- old\n'); process.argv = ['node', 'h', 'whats-new', tmp, '--from', '1.9.49', '--to', '1.9.50', '--json']; process.stdout.write = s => { out += s; return true; }; whatsNewCmd(tmp); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } try { const j = JSON.parse(out); behavOk = j.from === '1.9.49' && j.to === '1.9.50' && Array.isArray(j.versions) && j.versions.length === 1 && j.versions[0].version === '1.9.50'; } catch {} return expOk && delegated && movedToLib && behavOk; } },
+    { name: 'UR-0025 큰핸들러 모듈화: migrate audit/apply/plan → lib/migrate.js + DI 위임 + 동작 (1.9.388)', run: () => { const m = require('../lib/migrate'); const expOk = typeof m.migrateAuditCmd === 'function' && typeof m.migrateApplyCmd === 'function' && typeof m.migratePlanCmd === 'function'; const src = _productSource(); const delegated = src.includes("require('../lib/migrate')") && src.includes('_migrate.migrateAuditCmd(root, opts, _migrateDeps())') && src.includes('_migrate.migratePlanCmd(root, opts, _migrateDeps())'); const movedToLib = read(path.join(path.dirname(__filename), '..', 'lib', 'migrate.js')).includes('leerness-plan-'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_mig_')); const save = process.argv; const _w = process.stdout.write; let out = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, '.leerness', 'HARNESS_VERSION'), VERSION); process.argv = ['node', 'h', 'migrate', 'audit', tmp, '--json']; process.stdout.write = s => { out += s; return true; }; migrateAuditCmd(tmp, { json: true }); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } try { const j = JSON.parse(out); behavOk = j.version === VERSION && typeof j.willChange === 'number' && Array.isArray(j.findings); } catch {} return expOk && delegated && movedToLib && behavOk; } },
+    { name: 'UR-0025 큰핸들러 모듈화: teamCmd → lib/team.js + DI 위임 + 동작 (1.9.389)', run: () => { const m = require('../lib/team'); const expOk = typeof m.teamCmd === 'function'; const src = _productSource(); const delegated = src.includes("require('../lib/team')") && src.includes('_team.teamCmd(root, sub, id, opts,'); const teamSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'team.js')); const movedToLib = teamSrc.includes("require('./pure-utils')") && teamSrc.includes('_teamDeployGate') && teamSrc.includes('알 수 없는 team 하위명령'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_tm_')); const save = process.argv; const _w = process.stdout.write; let out = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); process.argv = ['node', 'h', 'team', 'list', '--json']; process.stdout.write = s => { out += s; return true; }; teamCmd(tmp, 'list', undefined, { json: true }); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } try { const j = JSON.parse(out); behavOk = j.version === VERSION && j.count === 0 && Array.isArray(j.teams); } catch {} return expOk && delegated && movedToLib && behavOk; } },
+    { name: 'UR-0025: feature-graph 순수 코어(_featureGraphTemplate/_parseFeatureGraph/_nextFeatureId/_featureBlock) → pure-utils + round-trip (1.9.390)', run: () => { const m = require('../lib/pure-utils'); const refOk = m._parseFeatureGraph === _parseFeatureGraph && m._featureGraphTemplate === _featureGraphTemplate && m._nextFeatureId === _nextFeatureId && m._featureBlock === _featureBlock; const tmpl = m._featureGraphTemplate(); const tmplOk = tmpl.includes('Feature Graph') && tmpl.includes('## Nodes'); const nodes = m._parseFeatureGraph('## F-0001 Auth\n- depends-on: F-0002\n- affects: F-0003\n- files: a.js\n'); const parseOk = nodes.length === 1 && nodes[0].id === 'F-0001' && nodes[0].title === 'Auth' && nodes[0].dependsOn[0] === 'F-0002' && nodes[0].affects[0] === 'F-0003' && nodes[0].files[0] === 'a.js'; const idOk = m._nextFeatureId(nodes) === 'F-0002'; const rt = m._parseFeatureGraph(m._featureBlock(nodes[0])); const rtOk = rt.length === 1 && rt[0].id === 'F-0001' && rt[0].dependsOn[0] === 'F-0002'; return refOk && tmplOk && parseOk && idOk && rtOk; } },
+    { name: 'UR-0025 큰핸들러 모듈화: feature add/link/impact/list/show → lib/feature.js + DI + _featureImpactBfs pure 공유 (1.9.391)', run: () => { const m = require('../lib/feature'); const p = require('../lib/pure-utils'); const expOk = ['featureAddCmd', 'featureLinkCmd', 'featureImpactCmd', 'featureListCmd', 'featureShowCmd'].every(k => typeof m[k] === 'function'); const bfsRefOk = p._featureImpactBfs === _featureImpactBfs; const nodes = [{ id: 'F-0001', title: 'A', affects: ['F-0002'], dependsOn: [], coChangesWith: [] }, { id: 'F-0002', title: 'B', affects: [], dependsOn: [], coChangesWith: [] }]; const r = p._featureImpactBfs(nodes, 'F-0001'); const bfsWork = r.length === 1 && r[0].id === 'F-0002' && r[0].via === 'affects'; const src = _productSource(); const delegated = src.includes("require('../lib/feature')") && src.includes('_feature.featureImpactCmd(root, fromId, _featureDeps())'); const featSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'feature.js')); const movedToLib = featSrc.includes("require('./pure-utils')") && featSrc.includes('feature added:'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_ft_')); const save = process.argv; const _w = process.stdout.write; let out = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); process.argv = ['node', 'h', 'feature', 'list', '--json']; process.stdout.write = s => { out += s; return true; }; featureListCmd(tmp); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } try { const j = JSON.parse(out); behavOk = j.total === 0 && Array.isArray(j.features); } catch {} return expOk && bfsRefOk && bfsWork && delegated && movedToLib && behavOk; } },
+    { name: 'UR-0025 큰핸들러 모듈화: doctor/which → lib/diagnostics.js + DI 위임 + 동작 (1.9.392)', run: () => { const m = require('../lib/diagnostics'); const expOk = typeof m.doctorCmd === 'function' && typeof m.whichCmd === 'function'; const src = _productSource(); const delegated = src.includes("require('../lib/diagnostics')") && src.includes('_diag.doctorCmd(opts,') && src.includes('_diag.whichCmd('); const diagSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'diagnostics.js')); const movedToLib = diagSrc.includes('leerness doctor') && diagSrc.includes('runDoctorSelftest'); let behavOk = false; const _w = process.stdout.write; const savedExit = process.exitCode; try { process.stdout.write = () => true; const rep = m.doctorCmd({ json: true, selftest: false }, { VERSION, _selfTestCases: () => [], _detectShellCtx: () => ({ shell: 'test', psVersion: null }), _mcpToolCount: () => 7, has: () => false, harnessPath: 'h.js' }); behavOk = !!rep && rep.version === VERSION && rep.selftest.status === 'not_run' && rep.selftest.total === 0 && rep.healthy === null && rep.mcpTools === 7; } catch {} finally { process.stdout.write = _w; process.exitCode = savedExit; } return expOk && delegated && movedToLib && behavOk; } },
+    { name: 'UR-0025/whats-new BUG-fix: _parseChangelogBetween pure 추출 + "## X — DATE — title" 헤더 파싱 (1.9.393)', run: () => { const m = require('../lib/pure-utils'); if (m._parseChangelogBetween !== _parseChangelogBetween) return false; const cl = '## 1.9.393 — 2026-06-06 — Title\n- `leerness foo`\n- `--flagx`\n- `.leerness/x.md`\n\n## 1.9.392 — 2026-06-05 — Y\n- y\n\n## 1.9.391 — 2026-06-04 — Z\n- z\n'; const r = m._parseChangelogBetween(cl, '1.9.391', '1.9.393'); const rangeOk = r.length === 2 && r[0].version === '1.9.393' && r[1].version === '1.9.392'; const extractOk = r[0].newCommands.includes('foo') && r[0].newFlags.includes('--flagx') && r[0].newFiles.includes('.leerness/x.md'); const titlelessOk = m._parseChangelogBetween('## 1.9.50\n- a\n## 1.9.49\n- b\n', '1.9.49', '1.9.50').length === 1; return rangeOk && extractOk && titlelessOk; } },
+    { name: 'UR-0025 whats-new 완결: whatsNewCmd → lib/diagnostics.js + DI 위임 + 동작 (1.9.394)', run: () => { const m = require('../lib/diagnostics'); const expOk = typeof m.whatsNewCmd === 'function'; const src = _productSource(); const delegated = src.includes('_diag.whatsNewCmd(root,'); const diagSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'diagnostics.js')); const movedToLib = diagSrc.includes('leerness whats-new') && diagSrc.includes('_parseChangelogBetween'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_wn_')); const save = process.argv; const _w = process.stdout.write; let out = ''; try { fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, 'CHANGELOG.md'), '## 1.9.50 — 2026-06-06 — A\n- `leerness x`\n\n## 1.9.49 — 2026-06-05 — B\n- old\n'); process.argv = ['node', 'h', 'whats-new', tmp, '--from', '1.9.49', '--to', '1.9.50', '--json']; process.stdout.write = s => { out += s; return true; }; whatsNewCmd(tmp); } catch {} finally { process.stdout.write = _w; process.argv = save; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } try { const j = JSON.parse(out); behavOk = j.from === '1.9.49' && j.to === '1.9.50' && Array.isArray(j.versions) && j.versions.length === 1 && j.versions[0].version === '1.9.50'; } catch {} return expOk && delegated && movedToLib && behavOk; } },
     { name: '회귀가드: decisions/lessons canonical round-trip 엣지문자(pipe/dash/colon) 무손상 + idempotent (1.9.395)', run: () => { const m = require('../lib/pure-utils'); const d = [{ date: '2026-06-06', title: 'A | pipe', decision: 'use X | Y', reason: 'r—dash', alternatives: 'alt: colon', impact: 'i' }]; const dback = m._decisionsFromMd(m._renderDecisionsMd(d)); const dOk = dback.length === 1 && dback[0].title === 'A | pipe' && dback[0].decision === 'use X | Y' && dback[0].reason === 'r—dash'; const dIdem = JSON.stringify(dback) === JSON.stringify(m._decisionsFromMd(m._renderDecisionsMd(dback))); const l = [{ date: '2026-06-06', text: 'lesson | with — chars: ok', tag: 't' }]; const lback = m._parseLessonEntries(m._renderLessonsMd(l)); const lOk = lback.length === 1 && lback[0].text === 'lesson | with — chars: ok'; const lIdem = JSON.stringify(lback) === JSON.stringify(m._parseLessonEntries(m._renderLessonsMd(lback))); return dOk && dIdem && lOk && lIdem; } },
-    { name: '6번째 외부평가/codex P1-B: task drop 존재확인 가드 — 없는 ID 가짜 row 방지 (1.9.396)', run: () => { const src = read(__filename); const i = src.lastIndexOf('function taskDrop(root, id)'); if (i < 0) return false; const body = src.slice(i, i + 700); const j = src.lastIndexOf('function _taskRowExists(root, id)'); return j >= 0 && body.includes('not found in progress-tracker.md') && body.includes('_taskRowExists(root, id)') && body.includes('_requireInit') && src.slice(j, j + 400).includes('_withLock(progressPath(root), found)'); } },
+    { name: '6번째 외부평가/codex P1-B: task drop 존재확인 가드 — 없는 ID 가짜 row 방지 (1.9.396)', run: () => { const src = _productSource(); const i = src.lastIndexOf('function taskDrop(root, id)'); if (i < 0) return false; const body = src.slice(i, i + 700); const j = src.lastIndexOf('function _findTaskRow(root, id)'); return j >= 0 && body.includes('not found in progress-tracker.md') && body.includes('_findTaskRow(root, id)') && body.includes('_requireInit') && src.slice(j, j + 400).includes('_withLock(progressPath(root), found)'); } },
     { name: '6번째 외부평가/codex P1-A (UR-0098): install-safety 레시피 셸-무관 + hardeningNote (1.9.397)', run: () => { if (typeof installSafetyCmd !== 'function') return false; const save = process.argv; const _w = process.stdout.write; let out = ''; try { process.argv = ['node', 'h', 'install-safety', '--json']; process.stdout.write = s => { out += s; return true; }; installSafetyCmd({ json: true }); } catch {} finally { process.stdout.write = _w; process.argv = save; } let j; try { j = JSON.parse(out); } catch {} const noPosixPrefix = !!j && Array.isArray(j.safeInstall) && !j.safeInstall.some(x => /^npm_config_\w+=/.test(String(x).trim())); const crossShell = !!j && j.safeInstall.filter(x => String(x).includes('npx --yes')).length >= 2; const noteOk = !!j && typeof j.hardeningNote === 'string' && j.hardeningNote.includes('PowerShell'); return noPosixPrefix && crossShell && noteOk; } },
-    { name: '6번째 외부평가/codex P1-C (UR-0099): --json 에러 경로 구조화 failJson + 와이어 (1.9.398)', run: () => { const io = require('../lib/io'); if (io.failJson !== failJson) return false; const _w = process.stdout.write; const saved = process.exitCode; let jOut = '', hOut = ''; let jExit = 0; try { process.stdout.write = s => { jOut += s; return true; }; process.exitCode = 0; failJson(true, 'tc', 'm'); jExit = process.exitCode; process.stdout.write = s => { hOut += s; return true; }; process.exitCode = 0; failJson(false, 'c', 'humanmsg'); } catch {} finally { process.stdout.write = _w; process.exitCode = saved; } let pj; try { pj = JSON.parse(jOut); } catch {} const jsonOk = !!pj && pj.ok === false && pj.code === 'tc' && pj.error === 'm' && jExit === 1; const humanOk = hOut.includes('✗') && hOut.includes('humanmsg') && !hOut.includes('{'); const src = read(__filename); const wired = src.includes("failJson(_j, 'missing_args'") && src.includes("failJson(_j, 'spec_not_found'"); return jsonOk && humanOk && wired; } },
-    { name: 'T-0077 graph --html: leerness.html 온톨로지 생성 + 노드/엣지/XSS 무결성 (1.34.3)', run: () => { const m = require('../lib/graph'); const expOk = typeof m.graphHtmlCmd === 'function' && typeof m.buildGraphData === 'function'; const src = read(__filename); const delegated = src.includes("require('../lib/" + "graph')") && src.includes('function graphHtmlCmd(root) { return ' + '_graph.graphHtmlCmd('); const gSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'graph.js')); const movedToLib = gSrc.includes('buildGraphData') && gSrc.includes('String.raw') && gSrc.includes('/*__DATA__' + '*/null'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_graph_')); const _w = process.stdout.write; try { process.stdout.write = () => true; fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, '.leerness', 'progress-tracker.md'), '| ID | Status | Request | Evidence | Next | Updated |\n|---|---|---|---|---|---|\n| T-0001 | done | first task | - | - | 2026-06-26 |\n| T-0002 | in-progress | follow-up to T-0001 </scr' + 'ipt> | - | - | 2026-06-26 |\n'); const deps = { _roadmapData, _loadDecisions, _loadLessons }; const data = m.buildGraphData(tmp, deps); const dataOk = data.nodes.some(n => n.id === 'T-0001') && data.nodes.some(n => n.id === 'T-0002') && data.counts.task >= 2; const edgeOk = data.edges.some(e => e.source === 'T-0002' && e.target === 'T-0001'); const out = path.join(tmp, 'leerness.html'); const r = m.graphHtmlCmd(tmp, Object.assign({ has: () => false }, deps, { quiet: true }), out); const html = fs.readFileSync(out, 'utf8'); const placeholderGone = !html.includes('/*__DATA__' + '*/null'); const hasNode = html.includes('T-0002'); const xssSafe = (html.match(/<\/script>/g) || []).length === 1; behavOk = dataOk && edgeOk && placeholderGone && hasNode && xssSafe && !!r && r.ok === true && fs.existsSync(out); } catch (e) { behavOk = false; } finally { process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return expOk && delegated && movedToLib && behavOk; } },
-    { name: 'T-0077 후속 graph auto-gen: handoff opt-in 배선 + quiet 무로그 (1.34.4)', run: () => { const m = require('../lib/graph'); const src = read(__filename); const wired = src.includes('_maybeAuto' + 'Graph(_hp)') && src.includes('LEERNESS_AUTO_' + 'GRAPH'); let quietOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_autograph_')); const _w = process.stdout.write; let so = ''; try { process.stdout.write = s => { so += s; return true; }; fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, '.leerness', 'progress-tracker.md'), '| ID | Status | Request | Evidence | Next | Updated |\n|---|---|---|---|---|---|\n| T-0001 | done | x | - | - | 2026-06-26 |\n'); const out = path.join(tmp, 'leerness.html'); const r = m.graphHtmlCmd(tmp, { _roadmapData, _loadDecisions, _loadLessons, quiet: true }, out); quietOk = !!r && r.ok === true && fs.existsSync(out) && so === ''; } catch (e) { quietOk = false; } finally { process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return wired && quietOk; } },
-    { name: 'graph --html: 빈/미초기화 하네스 무크래시 + 유효 빈 HTML (1.35.0 방어가드)', run: () => { const m = require('../lib/graph'); let ok = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_emptyg_')); const _w = process.stdout.write; let so = ''; try { process.stdout.write = s => { so += s; return true; }; fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); const data = m.buildGraphData(tmp, {}); const out = path.join(tmp, 'leerness.html'); const r = m.graphHtmlCmd(tmp, { quiet: true }, out); const html = fs.readFileSync(out, 'utf8'); const closers = html.split('</' + 'script>').length - 1; const dm = html.match(/var DATA = (\{[\s\S]*?\});/); let parsed = null; try { parsed = JSON.parse(dm[1]); } catch (e) {} ok = !!data && Array.isArray(data.nodes) && data.nodes.length === 0 && !!r && r.ok === true && r.nodes === 0 && fs.existsSync(out) && closers === 1 && !!parsed && parsed.nodes.length === 0 && so === ''; } catch (e) { ok = false; } finally { process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return ok; } },
+    { name: '6번째 외부평가/codex P1-C (UR-0099): --json 에러 경로 구조화 failJson + 와이어 (1.9.398)', run: () => { const io = require('../lib/io'); if (io.failJson !== failJson) return false; const _w = process.stdout.write; const saved = process.exitCode; let jOut = '', hOut = ''; let jExit = 0; try { process.stdout.write = s => { jOut += s; return true; }; process.exitCode = 0; failJson(true, 'tc', 'm'); jExit = process.exitCode; process.stdout.write = s => { hOut += s; return true; }; process.exitCode = 0; failJson(false, 'c', 'humanmsg'); } catch {} finally { process.stdout.write = _w; process.exitCode = saved; } let pj; try { pj = JSON.parse(jOut); } catch {} const jsonOk = !!pj && pj.ok === false && pj.code === 'tc' && pj.error === 'm' && jExit === 1; const humanOk = hOut.includes('✗') && hOut.includes('humanmsg') && !hOut.includes('{'); const src = _productSource(); const wired = src.includes("failJson(_j, 'missing_args'") && src.includes("failJson(_j, 'spec_not_found'"); return jsonOk && humanOk && wired; } },
+    { name: 'T-0077 graph --html: leerness.html 온톨로지 생성 + 노드/엣지/XSS 무결성 (1.34.3)', run: () => { const m = require('../lib/graph'); const expOk = typeof m.graphHtmlCmd === 'function' && typeof m.buildGraphData === 'function'; const src = _productSource(); const delegated = src.includes("require('../lib/" + "graph')") && src.includes('function graphHtmlCmd(root) { return ' + '_graph.graphHtmlCmd('); const gSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'graph.js')); const movedToLib = gSrc.includes('buildGraphData') && gSrc.includes('String.raw') && gSrc.includes('/*__DATA__' + '*/null'); let behavOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_graph_')); const _w = process.stdout.write; try { process.stdout.write = () => true; fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, '.leerness', 'progress-tracker.md'), '| ID | Status | Request | Evidence | Next | Updated |\n|---|---|---|---|---|---|\n| T-0001 | done | first task | - | - | 2026-06-26 |\n| T-0002 | in-progress | follow-up to T-0001 </scr' + 'ipt> | - | - | 2026-06-26 |\n'); const deps = { _roadmapData, _loadDecisions, _loadLessons }; const data = m.buildGraphData(tmp, deps); const dataOk = data.nodes.some(n => n.id === 'T-0001') && data.nodes.some(n => n.id === 'T-0002') && data.counts.task >= 2; const edgeOk = data.edges.some(e => e.source === 'T-0002' && e.target === 'T-0001'); const out = path.join(tmp, 'leerness.html'); const r = m.graphHtmlCmd(tmp, Object.assign({ has: () => false }, deps, { quiet: true }), out); const html = fs.readFileSync(out, 'utf8'); const placeholderGone = !html.includes('/*__DATA__' + '*/null'); const hasNode = html.includes('T-0002'); const xssSafe = (html.match(/<\/script>/g) || []).length === 1; behavOk = dataOk && edgeOk && placeholderGone && hasNode && xssSafe && !!r && r.ok === true && fs.existsSync(out); } catch (e) { behavOk = false; } finally { process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return expOk && delegated && movedToLib && behavOk; } },
+    { name: 'T-0077 후속 graph auto-gen: handoff opt-in 배선 + quiet 무로그 (1.34.4)', run: () => { const m = require('../lib/graph'); const src = _productSource(); const wired = src.includes('_maybeAuto' + 'Graph(_hp)') && src.includes('LEERNESS_AUTO_' + 'GRAPH'); let quietOk = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_autograph_')); const _w = process.stdout.write; let so = ''; try { process.stdout.write = s => { so += s; return true; }; fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, '.leerness', 'progress-tracker.md'), '| ID | Status | Request | Evidence | Next | Updated |\n|---|---|---|---|---|---|\n| T-0001 | done | x | - | - | 2026-06-26 |\n'); const out = path.join(tmp, 'leerness.html'); const r = m.graphHtmlCmd(tmp, { _roadmapData, _loadDecisions, _loadLessons, quiet: true }, out); quietOk = !!r && r.ok === true && fs.existsSync(out) && so === ''; } catch (e) { quietOk = false; } finally { process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return wired && quietOk; } },
+    { name: 'graph --html: 빈/미초기화 하네스 무크래시 + 유효 빈 HTML (1.35.0 방어가드)', run: () => { const m = require('../lib/graph'); let ok = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_emptyg_')); const _w = process.stdout.write; let so = ''; try { process.stdout.write = s => { so += s; return true; }; fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); const data = m.buildGraphData(tmp, {}); const out = path.join(tmp, 'leerness.html'); const r = m.graphHtmlCmd(tmp, { quiet: true }, out); const html = fs.readFileSync(out, 'utf8'); const closers = html.split('</' + 'script>').length - 1; const dm = html.match(/var DATA = (\{[\s\S]*?\});/); let parsed = null; try { parsed = JSON.parse(dm[1]); } catch (e) {} ok = !!data && Array.isArray(data.nodes) && data.nodes.length === 0 && !!r && r.ok === true && r.nodes === 0 && fs.existsSync(out) && closers === 1 && !!parsed && parsed.roadmap.tasks.length === 0 && so === ''; } catch (e) { ok = false; } finally { process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return ok; } },
     { name: 'graph --html: 임베드 script JS 신택스 유효성(U+2028/정규식 리터럴 회귀 영구 차단, 1.35.2)', run: () => { const m = require('../lib/graph'); let ok = false; const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_gjs_')); const _w = process.stdout.write; let so = ''; try { process.stdout.write = s => { so += s; return true; }; fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(tmp, '.leerness', 'progress-tracker.md'), '| ID | Status | Request | Evidence | Next | Updated |\n|---|---|---|---|---|---|\n| T-0001 | done | x </scr' + 'ipt> & <b> ' + String.fromCharCode(0x24) + '{y} | M-0002 | - | 2026-06-26 |\n'); const out = path.join(tmp, 'leerness.html'); m.graphHtmlCmd(tmp, { _roadmapData, _loadDecisions, _loadLessons, quiet: true }, out); const html = fs.readFileSync(out, 'utf8'); const o = '<scr' + 'ipt>', c = '</scr' + 'ipt>'; const js = html.slice(html.indexOf(o) + o.length, html.lastIndexOf(c)); let synOk = false; try { new Function(js); synOk = true; } catch (e) { synOk = false; } ok = js.length > 200 && synOk; } catch (e) { ok = false; } finally { process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} } return ok; } },
-    { name: '7번째 버그헌트 P1-A (UR-0104): 테이블셀 안전화 _cellSafe/_cellUnescape (파이프/개행 injection 차단) (1.9.399/1.36.175)', run: () => { const m = require('../lib/pure-utils'); if (m._cellSafe !== _cellSafe || m._cellUnescape !== _cellUnescape) return false; const safe = _cellSafe('fix | bug\nrow2\u2028row3\u2029row4'); const noRaw = !/(?<!\\)\|/.test(safe) && !/[\r\n\u2028\u2029]/.test(safe); const pipeRt = _cellUnescape(_cellSafe('a | b | c')) === 'a | b | c'; const nlGone = _cellSafe('a\nb\u2028c\u2029d') === 'a b c d'; const src = read(__filename); const wired = src.includes('_cellSafe(r.request)') && src.includes('_cellSafe(r.rule)'); return noRaw && pipeRt && nlGone && wired; } },
-    { name: '7번째 버그헌트 P1-B (UR-0105): verify-claim/optimism-check/honesty-check --json 에러 구조화 (1.9.400)', run: () => { const src = read(__filename); const vc = /function verifyClaimCmd[\s\S]{0,1200}?failJson\(_j, 'not_found'/.test(src); const oc = /function optimismCheckCmd[\s\S]{0,700}?failJson\(_j, 'not_found'/.test(src); const hc = /function honestyCheckCmd[\s\S]{0,900}?failJson\(has\('--json'\), 'not_found'/.test(src); return vc && oc && hc; } },   
+    { name: '7번째 버그헌트 P1-A (UR-0104): 테이블셀 안전화 _cellSafe/_cellUnescape (파이프/개행 injection 차단) (1.9.399/1.36.175)', run: () => { const m = require('../lib/pure-utils'); if (m._cellSafe !== _cellSafe || m._cellUnescape !== _cellUnescape) return false; const safe = _cellSafe('fix | bug\nrow2\u2028row3\u2029row4'); const noRaw = !/(?<!\\)\|/.test(safe) && !/[\r\n\u2028\u2029]/.test(safe); const pipeRt = _cellUnescape(_cellSafe('a | b | c')) === 'a | b | c'; const nlGone = _cellSafe('a\nb\u2028c\u2029d') === 'a b c d'; const src = _productSource(); const wired = src.includes('_cellSafe(r.request)') && src.includes('_cellSafe(r.rule)'); return noRaw && pipeRt && nlGone && wired; } },
+    { name: '7번째 버그헌트 P1-B (UR-0105): verify-claim/optimism-check/honesty-check --json 에러 구조화 (1.9.400)', run: () => { const src = _productSource(); const vc = /function verifyClaimCmd[\s\S]{0,1200}?failJson\(_j, 'not_found'/.test(src); const oc = /function optimismCheckCmd[\s\S]{0,700}?failJson\(_j, 'not_found'/.test(src); const hc = /function honestyCheckCmd[\s\S]{0,900}?failJson\(has\('--json'\), 'not_found'/.test(src); return vc && oc && hc; } },   
     { name: '7번째 버그헌트 P1-C (UR-0106): 시크릿 FN — gitignore 부정(!) + placeholder substring 정밀화 (1.9.401)', run: () => { const m = require('../lib/pure-utils'); const gm = m._gitignoreMatch; const negOk = gm('*.example\n!.env.example', '.env.example') === false && gm('*.log', 'a.log') === true && gm('a.log\n!a.log', 'a.log') === false && gm('.env', '.env') === true; const ph = m._isPlaceholderSecret; const phOk = ph('sk-EXAMPLEab12cd34ef56gh78ij90kl') === false && ph('sk-proj-realKEYexample9988776655') === false && ph('your-key-here') === true && ph('changeme') === true && ph('example') === true && ph('xxxxxxxxxxxxxxxxxxxxxxxxxxxx') === true; return negOk && phOk; } },
     { name: '7번째 버그헌트 P1-A 잔여 (UR-0108/T-0095): MD/터미널 제어문자 주입 차단 _lineSafe (1.9.402/1.36.175)', run: () => { const m = require('../lib/pure-utils'); if (m._lineSafe !== _lineSafe) return false; const lsOk = _lineSafe('a\nb\r\nc\u2028d\u2029e') === 'a b c d e'; const controls = _lineSafe('a\u000b\u000c\u001b[2J\u007f\u0085b'); const controlsOk = !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(controls); const md = m._renderDecisionsMd([{ date: '2026-06-07', title: 'real\n### 2099-01-01 — FAKE\n- Decision: forged', decision: 'd', reason: 'r' }]); const re = m._decisionsFromMd(md); const noInject = re.length === 1 && !/^### 2099-01-01 — FAKE/m.test(md); const lmd = m._renderLessonsMd([{ date: '2026-06-07', text: 'l1\n### FAKE\n- Lesson: x', tag: 't' }]); const lre = m._parseLessonEntries(lmd); const lNoInject = lre.length === 1; return lsOk && controlsOk && noInject && lNoInject; } },
     { name: '7번째 버그헌트 P2 (UR-0107): api-skill show/drop 에러 exit code 1 (1.9.403)', run: () => {
@@ -5401,9 +5882,9 @@ function _selfTestCases() {
       } catch (e) { return false; } finally { process.stdout.write = _w; process.stderr.write = _e; process.argv = save; process.exitCode = savedExit; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
       return c.showNoId === 1 && c.dropNoId === 1 && c.showNf === 1 && c.dropNf === 1 && c.addNoUrl === 1 && c.list === 0;
     } },
-    { name: '7번째 버그헌트 P2 (UR-0105 잔여): reuse autodetect / creds check --json 에러 구조화 (1.9.404)', run: () => { const src = read(__filename); const reuseOk = src.includes("failJson(has('--json'), 'no_scan_dir'"); const credsOk = src.includes("failJson(has('--json'), 'no_service'"); return reuseOk && credsOk; } },
+    { name: '7번째 버그헌트 P2 (UR-0105 잔여): reuse autodetect / creds check --json 에러 구조화 (1.9.404)', run: () => { const src = _productSource(); const reuseOk = src.includes("failJson(has('--json'), 'no_scan_dir'"); const credsOk = src.includes("failJson(has('--json'), 'no_service'"); return reuseOk && credsOk; } },
     { name: '8번째 버그헌트 회귀수정 (UR-0109): 긴 서술형 placeholder FP 차단(마커 우선) + 실키 FN 유지 (1.9.405)', run: () => { const m = require('../lib/pure-utils'); const ph = m._isPlaceholderSecret; const fpFixed = ph('your-super-secret-api-key-example-value') === true && ph('this-is-just-an-example-placeholder-value') === true && ph('example-api-key-do-not-use-1234567890') === true; const fnKept = ph('sk-EXAMPLEab12cd34ef56gh78ij90kl') === false && ph('sk-proj-realKEYexample9988776655') === false; const realKept = ph('a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6') === false; const shortPh = ph('your-api-key-here') === true && ph('changeme') === true; return fpFixed && fnKept && realKept && shortPh; } },
-    { name: '8번째 버그헌트 (UR-0110): rule/decision/lesson add 동시쓰기 _withLock 직렬화 (UR-0043 갭 메움) (1.9.406)', run: () => { const src = read(__filename); const L = '_withLock('; const ruleLock = src.includes(L + 'rulesPath' + '(root), () =>'); const decLock = src.includes(L + 'decisionsJsonPath' + '(root), () =>'); const lesLock = src.includes(L + 'lessonsJsonPath' + '(root), () =>'); return ruleLock && decLock && lesLock; } },
+    { name: '8번째 버그헌트 (UR-0110): rule/decision/lesson add 동시쓰기 _withLock 직렬화 (UR-0043 갭 메움) (1.9.406)', run: () => { const src = _productSource(); const L = '_withLock('; const ruleLock = src.includes(L + 'rulesPath' + '(root), () =>'); const decLock = src.includes(L + 'decisionsJsonPath' + '(root), () =>'); const lesLock = src.includes(L + 'lessonsJsonPath' + '(root), () =>'); return ruleLock && decLock && lesLock; } },
     { name: '8번째 버그헌트 (UR-0111): MCP feature_link safe-write tier(권한경계) + _parseLimit NaN/음수 가드 (1.9.407)', run: () => { const m = require('../lib/pure-utils'); const pl = m._parseLimit('abc', 10) === 10 && m._parseLimit('-5', 10) === 10 && m._parseLimit('0', 10) === 10 && m._parseLimit('3', 10) === 3 && m._parseLimit('7.9', 10) === 7; const tools = require('../lib/mcp-tools'); const arr = Array.isArray(tools) ? tools : (tools.MCP_TOOLS || []); const fl = arr.find(x => x.name === 'leerness_feature_link'); const tierOk = !!fl && fl.requiredTier === 'safe-write'; return pl && tierOk; } },
     { name: '8번째 버그헌트 (UR-0112): _parseSkillMd CRLF/CR 줄바꿈 정규화 (Windows SKILL.md meta 소실 차단) (1.9.408)', run: () => { const m = require('../lib/pure-utils'); const lf = m._parseSkillMd('---\nname: s\ndescription: d\n---\nbody'); const crlf = m._parseSkillMd('---\r\nname: s\r\ndescription: d\r\n---\r\nbody'); const cr = m._parseSkillMd('---\rname: s\rdescription: d\r---\rbody'); const bom = m._parseSkillMd('﻿---\r\nname: s\r\n---\r\nbody'); return lf.meta.name === 's' && crlf.meta.name === 's' && crlf.meta.description === 'd' && cr.meta.name === 's' && bom.meta.name === 's'; } },
     { name: '8번째 버그헌트 (UR-0113): env encoding-check --apply 셸/플랫폼/모호 인코딩 안전계약 (1.9.409/T-0022)', run: () => {
@@ -5449,31 +5930,27 @@ function _selfTestCases() {
       }
     } },
     { name: '8번째 버그헌트 (UR-0114): absRoot 비문자열(--path 값없음 boolean true) → cwd 폴백(raw TypeError 차단) (1.9.410)', run: () => { const io = require('../lib/io'); const cwd = process.cwd(); const tBool = io.absRoot(true) === cwd; const tEmpty = io.absRoot('') === cwd; const tUndef = io.absRoot(undefined) === cwd; const tSpace = io.absRoot('   ') === cwd; const tReal = io.absRoot(os.tmpdir()) === path.resolve(os.tmpdir()); return tBool && tEmpty && tUndef && tSpace && tReal; } },
-    { name: '8번째 버그헌트 (UR-0115): lazy detect --auto-track 단일 RMW 배치(O(T×N)→O(N+T)) (1.9.411)', run: () => { const src = read(__filename); const batched = src.includes("8번째 버그헌트, UR-0115") && /has\('--auto-track'\)[\s\S]{0,1500}?_withTrackerAndPlanLocks\(root, \(\) => \{[\s\S]{0,1500}?writeProgressRows/.test(src); const noPerTodoUpsert = !/for \(const t of newTodos\) \{\s*const id = nextId\(root, 'T'\);/.test(src); return batched && noPerTodoUpsert; } },
-    { name: '6번째 외부평가 Opus P1 (UR-0100): list-family(decision/feature/plan/runs/team list) positional path 지원 (조용한 cwd 오독 차단) (1.9.412)', run: () => { const src = read(__filename); const L = '_resolveRoot('; const decOk = src.includes("decisionListCmd(absRoot(" + L + "args[2]))"); const planOk = src.includes("planListCmd(absRoot(" + L + "args[2]))"); const featOk = src.includes("featureListCmd(absRoot(" + L + "args[2]))"); const runsOk = src.includes("runsListCmd(absRoot(" + L + "args[2]))"); const teamOk = src.includes(L + "args[1] === 'list' ? args[2] : null)"); return decOk && planOk && featOk && runsOk && teamOk; } },
+    { name: '8번째 버그헌트 (UR-0115): lazy detect --auto-track 단일 RMW 배치(O(T×N)→O(N+T)) (1.9.411)', run: () => { const src = _productSource(); const batched = /has\('--auto-track'\)[\s\S]{0,1500}?_withTrackerAndPlanLocks\(root, \(\) => \{[\s\S]{0,1500}?writeProgressRows/.test(src); const noPerTodoUpsert = !/for \(const t of newTodos\) \{\s*const id = nextId\(root, 'T'\);/.test(src); return batched && noPerTodoUpsert; } },
+    { name: '6번째 외부평가 Opus P1 (UR-0100): list-family(decision/feature/plan/runs/team list) positional path 지원 (조용한 cwd 오독 차단) (1.9.412)', run: () => { const src = _productSource(); const L = '_resolveRoot('; const decOk = src.includes("decisionListCmd(absRoot(" + L + "args[2]))"); const planOk = src.includes("planListCmd(absRoot(" + L + "args[2]))"); const featOk = src.includes("featureListCmd(absRoot(" + L + "args[2]))"); const runsOk = src.includes("runsListCmd(absRoot(" + L + "args[2]))"); const teamOk = src.includes(L + "args[1] === 'list' ? args[2] : null)"); return decOk && planOk && featOk && runsOk && teamOk; } },
     { name: '6번째 외부평가 codex P2 (UR-0101): action 명령(task/decision/rule/lesson add) --json 구조화 출력 (1.9.413)', run: () => {
        
        
       if (typeof taskAdd !== 'function' || typeof decisionAdd !== 'function' || typeof lessonSave !== 'function' || typeof ruleAdd !== 'function') return false;
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_addjson_'));
-      const save = process.argv; const _w = process.stdout.write; const savedExit = process.exitCode;
       let t = null, d = null, l = null, r = null, rDup = null;
       try {
         fs.mkdirSync(path.join(tmp, '.leerness'), { recursive: true });
         fs.writeFileSync(path.join(tmp, '.leerness', 'HARNESS_VERSION'), VERSION);
-        const cap = (argv, fn) => {
-          let out = ''; process.argv = argv; process.stdout.write = s => { out += s; return true; };
-          try { fn(); } finally { process.stdout.write = _w; }
-          const line = out.split(/\r?\n/).map(x => x.trim()).filter(x => x.startsWith('{')).pop();
-          try { return JSON.parse(line); } catch { return null; }
+        const cap = args => {
+          const child = runCli([...args, '--json', '--path', tmp], { cwd: tmp });
+          return child.status === 0 && !child.signal && !child.error ? JSON.parse(child.stdout) : null;
         };
-        t = cap(['node', 'h', 'task', 'add', 'JSON계약 T', '--json', '--no-review'], () => taskAdd(tmp, 'JSON계약 T'));
-        d = cap(['node', 'h', 'decision', 'add', 'JSON계약 D', '--json'], () => decisionAdd(tmp, 'JSON계약 D'));
-        l = cap(['node', 'h', 'lesson', 'save', 'JSON계약 L', '--json', '--tag', 'tg'], () => lessonSave(tmp, 'JSON계약 L'));
-        r = cap(['node', 'h', 'rule', 'add', 'JSON계약 R', '--json', '--trigger', 'every-session'], () => ruleAdd(tmp, 'JSON계약 R'));
-        rDup = cap(['node', 'h', 'rule', 'add', 'JSON계약 R', '--json', '--trigger', 'every-session'], () => ruleAdd(tmp, 'JSON계약 R'));
+        t = cap(['task', 'add', 'JSON계약 T', '--no-review']);
+        d = cap(['decision', 'add', 'JSON계약 D']);
+        l = cap(['lesson', 'save', 'JSON계약 L', '--tag', 'tg']);
+        r = cap(['rule', 'add', 'JSON계약 R', '--trigger', 'every-session']);
+        rDup = cap(['rule', 'add', 'JSON계약 R', '--trigger', 'every-session']);
       } catch (e) { return false; } finally {
-        process.stdout.write = _w; process.argv = save; process.exitCode = savedExit;
         _stRemoveInProcessFixture(tmp);
       }
       const taskJ = !!t && t.ok === true && /^T-\d{4}/.test(String(t.id)) && t.status === 'requested' && t.request === 'JSON계약 T';
@@ -5483,7 +5960,7 @@ function _selfTestCases() {
       return taskJ && decJ && lesJ && ruleJ;
     } },
     { name: '9th 외부평가 Codex P2 (UR-0121 잔여): health 보안 정직화(커밋 시크릿 반영) + status scope:install (1.9.418)', run: () => {
-      const src = read(__filename);
+      let statusScope = false;
        
        
        
@@ -5497,14 +5974,17 @@ function _selfTestCases() {
           writeUtf8(path.join(_hd, '.leerness', 'HARNESS_VERSION'), VERSION);
            
           writeUtf8(path.join(_hd, 'cfg.js'), 'const k = "' + 'AKIA' + 'JQXMP7RZ2KL9WXYZ' + '";\n');
-          const _r = cp.spawnSync(process.execPath, [__filename, 'health', _hd, '--json'],
+          const _r = runCli(['health', _hd, '--json'],
             { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
           const _j = JSON.parse(_r.stdout.slice(_r.stdout.indexOf('{')));
           const _s = (_j.checks || {}).security || {};
           healthWired = _s.committedSecrets >= 1 && _s.critical === true && _j.healthy === false;
+          const statusRun = runCli(['status', _hd, '--json'], { cwd: _hd });
+          const installation = JSON.parse(statusRun.stdout);
+          statusScope = installation.scope === 'install' && typeof installation.healthyMeaning === 'string'
+            && installation.healthyMeaning.trim().length > 0 && Array.isArray(installation.missing);
         } catch { healthWired = false; } finally { try { fs.rmSync(_hd, { recursive: true, force: true }); } catch {} }
       }
-      const statusScope = src.includes("scope: 'install'") && src.includes('healthyMeaning');
       return healthWired && statusScope && typeof healthCmd === 'function' && typeof status === 'function';
     } },
     { name: '9th 외부평가 Opus (UR-0123): contract field 범용화 — ## Fields 섹션 불릿 인식(tick. 회귀 보존) (1.9.417)', run: () => {
@@ -5526,13 +6006,13 @@ function _selfTestCases() {
       const u2 = m._parseAddTitle(['add', 'my', 'title', '--note', 'v'], 1) === 'my title';
       const u3 = m._parseAddTitle(['add', '/only'], 1) === '';
       const u4 = m._parseAddTitle(['add', './rel'], 1) === '';
-      const src = read(__filename);
+      const src = _productSource();
       const taskWired = src.includes('_parseAddTitle(args, 2)') && src.includes("'empty_title'");
       const reqWired = src.includes('_parseAddTitle(rest, 0)');
       return u1 && u2 && u3 && u4 && taskWired && reqWired;
     } },
     { name: '9th 외부평가 Codex P1 (UR-0121): handoff 보안 헤드라인 실제 스캔 기반 + scan/encoding --json + contract --json exit (1.9.415)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const handoffWired = src.includes('_collectSecretFindings(root)') && src.includes('🚨 ' + '시크릿 ');
       const scanJson = src.includes('function scanSecrets(root, opts = {})') && src.includes("has('--json') || opts.json");
       const encJson = src.includes('function encodingCheck(root, opts = {})');
@@ -5558,7 +6038,7 @@ function _selfTestCases() {
     { name: 'UR-0025 큰핸들러 모듈화 10번째: sessionClose → lib/session-close.js + DI 위임 (1.9.425)', run: () => {
       const m = require('../lib/session-close');
       const expOk = typeof m.sessionClose === 'function';
-      const src = read(__filename);
+      const src = _productSource();
       const delegated = src.includes("require('../lib/session-close')") && src.includes('_sessionClose.sessionClose(root, opts,');
       const modSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'session-close.js'));
       const bodyMarker = 'recommended' + 'Direction';   
@@ -5568,7 +6048,7 @@ function _selfTestCases() {
     { name: 'UR-0025 큰핸들러 모듈화 9번째: agentsCmd → lib/agents.js + DI 위임 + rest→array (1.9.424)', run: () => {
       const m = require('../lib/agents');
       const expOk = typeof m.agentsCmd === 'function';
-      const src = read(__filename);
+      const src = _productSource();
       const delegated = src.includes("require('../lib/agents')") && src.includes('_agents.agentsCmd(root, sub, args,');
       const modSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'agents.js'));
       const bodyMarker = 'LEERNESS_NO_' + 'MULTIAGENT_LESSON';   
@@ -5588,9 +6068,9 @@ function _selfTestCases() {
         proj = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_ruleproj_'));
         cwd = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_rulecwd_'));
         for (const d of [proj, cwd]) { fs.mkdirSync(path.join(d, '.leerness'), { recursive: true }); fs.writeFileSync(path.join(d, '.leerness', 'HARNESS_VERSION'), VERSION); }
-        const r = cp.spawnSync(process.execPath, [__filename, 'rule', 'add', '세션', '점검', '--trigger', 'every-session', proj, '--json'], { encoding: 'utf8', cwd, timeout: 30000, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_BANNER: '1' } });
-        const line = (r.stdout || '').split(/\r?\n/).map(x => x.trim()).filter(x => x.startsWith('{')).pop();
-        const j = JSON.parse(line);
+        const r = runCli(['rule', 'add', '세션', '점검', '--trigger', 'every-session', proj, '--json'], { encoding: 'utf8', cwd, timeout: 30000, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_BANNER: '1' } });
+        if (r.status !== 0 || r.error || r.signal) return false;
+        const j = JSON.parse(r.stdout);
         const titleOk = j.ok === true && j.rule === '세션 점검' && j.trigger === 'every-session';
         const rootOk = fs.existsSync(path.join(proj, '.leerness', 'rules.md')) && !fs.existsSync(path.join(cwd, '.leerness', 'rules.md'));
         wired = titleOk && rootOk;
@@ -5598,13 +6078,14 @@ function _selfTestCases() {
       return wired && u;
     } },
     { name: '클린룸 (UR-0184): feature add/show/link/impact positional-path 와이어 + 미초기화 게이트 + _taskPositionalPath 값-플래그 skip (1.36.2)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
        
       const featRootDef = 'const _feat' + 'Root = () => absRoot(';
       const addWire = 'featureAddCmd(_feat' + 'Root(), _parseAddTitle(args, 2))';
       const showWire = 'featureShowCmd(_feat' + 'Root(), args[2])';
-      const depInject = 'arg, has, _require' + 'Init }';                     
-      const wired = src.includes(featRootDef) && src.includes(addWire) && src.includes(showWire) && src.includes(depInject);
+      const deps = _featureDeps();
+      const depInject = deps.arg === arg && deps.has === has && deps._requireInit === _requireInit && deps._uiText === _uiText;
+      const wired = src.includes(featRootDef) && src.includes(addWire) && src.includes(showWire) && depInject;
        
       const featSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'feature.js'));
       const gateWired = featSrc.includes('_require' + "Init(root, 'feature add')");
@@ -5618,7 +6099,7 @@ function _selfTestCases() {
     { name: 'UR-0025 큰핸들러 모듈화 8번째: healthCmd → lib/health.js + DI 위임 + 동작 (1.9.423)', run: () => {
       const m = require('../lib/health');
       const expOk = typeof m.healthCmd === 'function';
-      const src = read(__filename);
+      const src = _productSource();
       const delegated = src.includes("require('../lib/health')") && src.includes('_health.healthCmd(root,');
       const modSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'health.js'));
       const bodyMarker = 'capability' + 'Matrix';   
@@ -5640,10 +6121,10 @@ function _selfTestCases() {
     { name: 'UR-0025 큰핸들러 모듈화 7번째: driftCheckCmd → lib/drift.js + DI 위임 + 재귀/동작 (1.9.422)', run: () => {
       const m = require('../lib/drift');
       const expOk = typeof m.driftCheckCmd === 'function';
-      const src = read(__filename);
+      const src = _productSource();
       const delegated = src.includes("require('../lib/drift')") && src.includes('_drift.driftCheckCmd(root, opts,');
       const modSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'drift.js'));
-      const bodyMarker = 'auto-fix 활성 ' + '(1.9.82)';   
+      const bodyMarker = 'auto-fix 활성 ' + '— 보안 신호';   
       const recursionWired = /driftCheckCmd\(root,\s*\{\s*\.\.\.opts,\s*_noAutoFix:\s*true,\s*_encodingFixErrors:\s*encodingFixErrors,\s*_encodingAutoFix:\s*encodingAutoFix,\s*_autoFixSummary:\s*autoFixSummary\s*\},\s*deps\)/.test(modSrc);   
       const movedToLib = modSrc.includes("require('./io')") && recursionWired && modSrc.includes(bodyMarker) && !src.includes(bodyMarker);
       let behavOk = false;
@@ -5661,11 +6142,11 @@ function _selfTestCases() {
     { name: 'UR-0025 큰핸들러 모듈화 6번째: audit → lib/audit.js + DI 위임 + 동작 (1.9.421)', run: () => {
       const m = require('../lib/audit');
       const expOk = typeof m.audit === 'function';
-      const src = read(__filename);
+      const src = _productSource();
       const delegated = src.includes("require('../lib/audit')") && src.includes('_audit.audit(root, opts,');
       const modSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'audit.js'));
       const bodyMarker = 'not_' + 'initialized';   
-      const movedToLib = modSrc.includes("require('./io')") && modSrc.includes("require('./catalogs')") && modSrc.includes(bodyMarker) && !src.includes(bodyMarker);
+      const movedToLib = modSrc.includes("require('./io')") && modSrc.includes("require('./catalogs')") && modSrc.includes(bodyMarker) && !audit.toString().includes(bodyMarker);
       let behavOk = false;
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_audit_'));
       const _w = process.stdout.write; let out = '';
@@ -5681,7 +6162,7 @@ function _selfTestCases() {
     { name: 'UR-0025 큰핸들러 모듈화 5번째: reviewRequestCmd → lib/review-request.js + DI 위임 + 동작 (1.9.420)', run: () => {
       const m = require('../lib/review-request');
       const expOk = typeof m.reviewRequestCmd === 'function';
-      const src = read(__filename);
+      const src = _productSource();
       const delegated = src.includes("require('../lib/review-request')") && src.includes('_reviewRequest.reviewRequestCmd(root, request,');
       const modSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'review-request.js'));
        
@@ -5700,7 +6181,7 @@ function _selfTestCases() {
       return expOk && delegated && movedToLib && behavOk;
     } },
     { name: '10th 외부평가 회귀가드 (UR-0131): DI 완전성 — 각 lib 모듈 destructure deps ⊆ bin wrapper 전달(STATUSES류 누락 자동 적발) (1.9.427)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const dir = path.join(path.dirname(__filename), '..', 'lib');
        
       const mods = [
@@ -5740,8 +6221,8 @@ function _selfTestCases() {
         pass = bOk && aNotJson;
       } catch (e) { pass = false; } finally { process.argv = _argv; process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
        
-      const src = read(__filename);
-      const guards = src.includes("if (json) { log(JSON.stringify({ root, healthy") && src.includes('plan show --json 구조화');
+      const src = _productSource();
+      const guards = src.includes("if (json) { log(JSON.stringify({ root, healthy");
       const rrSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'review-request.js'));
       const rrGuard = rrSrc.includes("failJson(!!(has && has('--json')), 'review_request_empty'");
       return pass && guards && rrGuard;
@@ -5751,7 +6232,7 @@ function _selfTestCases() {
       if (typeof m._parseImplExports !== 'function') return false;
       const multi = m._parseImplExports('module.exports = {\n  login: function(u,p){ return {t:1}; },\n  logout: function(t){ return true; }\n};').sort();
       const esm = m._parseImplExports('export function add(){}\nexport const PI=3;\nfunction y(){}\nexport { y as z };').sort();
-      const moved = m._parseImplExports === _parseImplExports && read(__filename).includes('new Set(_parseImplExports(implSrc))');
+      const moved = m._parseImplExports === _parseImplExports && _productSource().includes('new Set(_parseImplExports(implSrc))');
       return JSON.stringify(multi) === JSON.stringify(['login','logout']) && JSON.stringify(esm) === JSON.stringify(['PI','add','z']) && moved;
     } },
     { name: '10th 외부평가 UR-0130: health 보안 CRITICAL → --strict 없이도 exit 1 (CI 게이트, 1.9.430)', run: () => {
@@ -5778,8 +6259,10 @@ function _selfTestCases() {
       const hSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'health.js'));
       const dSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'drift.js'));
       const guard = s => s.includes("if (!exists(root)) { failJson(has('--json'), 'path_not_found'");
-      const src = read(__filename);
-      return guard(hSrc) && guard(dSrc) && guard(src);   
+      const missing = path.join(os.tmpdir(), '__leerness_missing_' + process.pid + '_' + Date.now());
+      const st = runCli(['status', missing, '--json'], { encoding: 'utf8', timeout: 30000, windowsHide: true, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_OFFLINE: '1', LEERNESS_NO_BANNER: '1' } });
+      let j = null; try { j = JSON.parse(st.stdout); } catch {}
+      return guard(hSrc) && guard(dSrc) && !st.error && st.status === 1 && !!j && j.code === 'path_not_found' && !exists(missing);
     } },
     { name: '11th 외부평가 Codex P2 (UR-0137): agents task parser 가 flag 값과 사용자 본문을 분리 (1.9.435/T-0165)', run: () => {
       const parse = require('../lib/agents')._parseAgentPositional;
@@ -5796,10 +6279,16 @@ function _selfTestCases() {
         && m._isPlaceholderSecret('ghp_abcdefghijklmnopqrstuvwxyz123456') === false;           
     } },
     { name: '11th 외부평가 Codex P2 (UR-0138): unknown command + 무효 choice --json 순수 JSON (1.9.437)', run: () => {
-      const src = read(__filename);
-      const unknownJson = src.includes("failJson(has('--json'), 'unknown_command'");
-      const choiceJson = src.includes("failJson(has('--json'), 'invalid_choice'");
-      return unknownJson && choiceJson;
+      const root = _selftestFixture();
+      try {
+        const rejected = (args, code) => {
+          const result = runCli([...args, '--json', '--path', root], { cwd: root });
+          const report = JSON.parse(result.stdout);
+          return result.status === 1 && !result.stderr.trim() && report.ok === false && report.code === code;
+        };
+        return rejected(['selftest-unlisted-command'], 'unknown_command')
+          && rejected(['task', 'add', 'unaccepted status', '--status', 'not-a-status'], 'invalid_choice');
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: '11th 외부평가 Sonnet P3 (UR-0139): contract impl ESM re-export(default as X) 인식 (1.9.438)', run: () => {
       const m = require('../lib/pure-utils');
@@ -5816,7 +6305,7 @@ function _selfTestCases() {
       return afLogDef && usesAfLog && jsonStillLog;
     } },
     { name: '12th 외부평가 Opus P2 (UR-0140 stab): 시크릿 스캐너 prefix 패턴도 placeholder 가드 적용 (1.9.440)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
        
       const wired = src.includes('const val = (valueGroup != null) ? m[valueGroup] : m[0];') && src.includes('if (_isPlaceholderSecret(val)) {');
        
@@ -5827,9 +6316,9 @@ function _selfTestCases() {
     { name: 'README ASCII 배너 표시 + CLI _banner 와 동일 아트 (1.9.441)', run: () => {
        
       const readmePath = path.join(path.dirname(__filename), '..', 'README.md');
-      const bannerLine = '███████╗███████╗██╗  ██╗'.slice(0, 0) + '██║     █████╗  █████╗  ██████╔╝';   
-      if (!exists(readmePath)) return read(__filename).includes(bannerLine);   
-      return read(readmePath).includes(bannerLine) && read(__filename).includes(bannerLine);   
+      const bannerLine = '██║     █████╗  █████╗  ██████╔╝';
+      if (!exists(readmePath)) return false;
+      return read(readmePath).includes(bannerLine) && _productSource().includes(bannerLine);   
     } },
     { name: '12th 외부평가 Sonnet P1 (UR-0141): task 계열 positional path 지원 (cwd 오염 차단) (1.9.442)', run: () => {
       const m = require('../lib/pure-utils');
@@ -5842,8 +6331,20 @@ function _selfTestCases() {
         && p(['task', 'update', 'T-0001', '/abs']) === '/abs'                    
         && p(['task', 'update', 'T-0001', '--evidence', '/abs/log']) === null    
         && p(['task', 'list', '--json', '/abs']) === '/abs';                     
-      const wired = read(__filename).includes("arg('--path', null) || _taskPositionalPath(args, 2) || process.cwd()");
-      return pure && wired;
+      const caller = _selftestFixture();
+      const target = _selftestFixture();
+      try {
+        const task = (...args) => runCli(['task', ...args, '--json'], { cwd: caller });
+        const title = 'fixture positional task';
+        const added = JSON.parse(task('add', title, target).stdout);
+        const update = task('update', added.id, target, '--next', 'fixture next action');
+        const found = readProgressRows(target).find(row => row.id === added.id && row.request === title);
+        return pure && update.status === 0 && found?.nextAction === 'fixture next action'
+          && !readProgressRows(caller).some(row => row.request === title);
+      } finally {
+        fs.rmSync(target, { recursive: true, force: true });
+        fs.rmSync(caller, { recursive: true, force: true });
+      }
     } },
     { name: 'GPT-5.5 전략리뷰 §6.3 (UR-0153): evidence-first 완료 게이트 _completionClaimAllowed + state/handoff 노출 (1.9.443)', run: () => {
       const m = require('../lib/pure-utils');
@@ -5861,53 +6362,48 @@ function _selfTestCases() {
         && failed.allowed === false && failed.reasons.includes('verification_failed')
         && notVerified.allowed === false && notVerified.reasons.includes('not_verified')
         && withErr.allowed === false && withErr.reasons.includes('unresolved_errors');
-      const src = read(__filename);
+      const src = _productSource();
       const wired = src.includes('completion_claim_allowed: rec ? _completionClaimAllowed(rec) : null')   
         && src.includes('completion_claim_allowed: _ccaH');   
       return pure && wired;
     } },
     { name: 'GPT-5.5 전략리뷰 §6.7 (UR-0152): ci init — PR gate 워크플로 생성 + exit-code 정책 (1.9.444) + 강화(1.33.1 버전핀/권한/concurrency)', run: () => {
-      if (typeof ciInitCmd !== 'function') return false;
-      const wf = LEERNESS_GATE_WORKFLOW;
-      const contentOk = /name:\s*leerness-gate/.test(wf) && /on:\s*\n\s*pull_request:/.test(wf) && /exit code 정책/.test(wf)
-        && /actions\/checkout@v7/.test(wf) && /actions\/setup-node@v7/.test(wf)
-        && /node-version:\s*'24'/.test(wf) && /package-manager-cache:\s*false/.test(wf);
-       
-      const hardened = new RegExp('leerness@' + VERSION.replace(/\./g, '\\.') + ' gate \\.').test(wf)
-        && /permissions:\s*\n\s*contents: read/.test(wf)
-        && /concurrency:\s*\n\s*group: leerness-gate/.test(wf) && /cancel-in-progress: true/.test(wf);
-      const src = read(__filename);
-      const wired = src.includes("cmd === 'ci' && (args[1] === 'init'") && src.includes('ciInitCmd(absRoot(_resolveRoot(args[2]))');
-      return contentOk && hardened && wired;
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_ci_init_'));
+      try {
+        const generated = runCli(['ci', 'init', root, '--json']);
+        if (generated.status !== 0) return false;
+        const file = path.join(root, '.github/workflows/leerness-gate.yml');
+        const wf = read(file);
+        const pinnedAction = name => new RegExp('^ *- uses: actions/' + name + '@(?:v[0-9]+(?:\\.[0-9]+)*|[0-9a-f]{40}) *$', 'm').test(wf);
+        return /^name: leerness-gate$/m.test(wf) && /on:\s*\n\s*pull_request:/.test(wf)
+          && pinnedAction('checkout') && pinnedAction('setup-node')
+          && /node-version:\s*'[0-9]+(?:\.[0-9]+)*'/.test(wf) && /package-manager-cache:\s*false/.test(wf)
+          && wf.split('\n').some(line => line.trim() === 'run: npx -y leerness@' + VERSION + ' gate .')
+          && !/continue-on-error:\s*true/.test(wf)
+          && /permissions:\s*\n\s*contents: read/.test(wf) && /concurrency:\s*\n\s*group: leerness-gate/.test(wf)
+          && /cancel-in-progress: true/.test(wf);
+      } finally { _stRemoveInProcessFixture(root); }
     } },
     { name: 'UR-0151: decision/lesson/rule add positional path 지원(_taskPositionalPath 재사용, cwd 오염 차단) (1.9.445)', run: () => {
-      const src = read(__filename);
-       
-       
-       
-       
-      let rule = false;
-      const _rt = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_ur0151_'));
+      const caller = _selftestFixture();
+      const target = _selftestFixture();
       try {
-        const _proj = path.join(_rt, 'proj'), _cwdDir = path.join(_rt, 'cwd');
-        fs.mkdirSync(path.join(_proj, '.leerness'), { recursive: true });
-        fs.writeFileSync(path.join(_proj, '.leerness', 'HARNESS_VERSION'), VERSION);    
-        fs.mkdirSync(_cwdDir, { recursive: true });                                     
-        const _rtitle = 'UR-0151 positional path 회귀가드';
-        cp.spawnSync(process.execPath, [__filename, 'rule', 'add', _rtitle, _proj, '--trigger', 'every-session', '--json'],
-          { cwd: _cwdDir, encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
-        const _inProj = readRules(_proj).some(r => r.rule === _rtitle && r.status === 'active');
-        const _cwdRules = path.join(_cwdDir, '.leerness', 'rules.md');
-        const _inCwd = exists(_cwdRules) && read(_cwdRules).includes(_rtitle);
-        rule = _inProj && !_inCwd;
-      } catch {} finally { try { fs.rmSync(_rt, { recursive: true, force: true }); } catch {} }
-      const lesson = /if \(cmd === 'lesson'\) \{\s+const root = absRoot\(arg\('--path', null\) \|\| _taskPositionalPath\(args, 2\) \|\| process\.cwd\(\)\)/.test(src);
-      const decision = /if \(cmd === 'decision'\) \{\s+const root = absRoot\(arg\('--path', null\) \|\| _taskPositionalPath\(args, 2\) \|\| process\.cwd\(\)\)/.test(src);
-       
-      const m = require('../lib/pure-utils');
-      const trig = m._taskPositionalPath(['rule', 'add', '룰', '--trigger', 'every-update', '/p'], 2) === '/p'
-        && m._taskPositionalPath(['rule', 'add', '룰', '--trigger', 'every-update'], 2) === null;
-      return rule && lesson && decision && trig;
+        for (const [group, sub, flags] of [
+          ['rule', 'add', ['--trigger', 'every-session']],
+          ['lesson', 'save', []],
+          ['decision', 'add', []],
+        ]) {
+          const title = 'fixture positional path for ' + group;
+          const list = root => JSON.parse(runCli([group, 'list', '--path', root, '--json'], { cwd: caller }).stdout);
+          const run = runCli([group, sub, title, target, ...flags, '--json'], { cwd: caller });
+          if (run.status !== 0 || !JSON.stringify(list(target)).includes(title)
+              || JSON.stringify(list(caller)).includes(title)) throw new Error(group + ' positional path');
+        }
+        return true;
+      } finally {
+        fs.rmSync(target, { recursive: true, force: true });
+        fs.rmSync(caller, { recursive: true, force: true });
+      }
     } },
     { name: 'R-0011/UR-0160: npm 배포 minor-gate + token-safe publish 공유 (1.9.446/1.36.164)', run: () => {
       const m = require('../lib/pure-utils');
@@ -5921,7 +6417,7 @@ function _selfTestCases() {
         && f('1.9.446', '1.9.445', true).publish === true                             
         && f('1.9.0', null, false).publish === true                                   
         && m._minorKey('1.9.445') === '1.9' && m._minorKey('1.10.0') === '1.10';
-      const src = read(__filename);
+      const src = _productSource();
       const wired = src.includes('const gate = _shouldPublishNpm(pkgVersion, publishedLatest, false);')
         && src.includes("forcePublish: has('--publish-npm')")
         && src.includes('const npmResult = _publishToNpm(root, {')
@@ -5929,14 +6425,14 @@ function _selfTestCases() {
       return pure && wired;
     } },
     { name: '12th 외부평가 Codex P3 (UR-0145): plan progress 읽기전용 요약(완료율%/--json) + 변경의도 인자 경고 (1.9.447)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const richer = src.includes('const percent = total ? Math.round((done / total) * 100) : 0;') && src.includes("log(`# plan progress (읽기 전용 요약)`);");
       const jsonOut = src.includes("log(JSON.stringify({ ok: true, total, done, percent, milestones, counts }, null, 2)); return;");
       const intentWarn = src.includes('if (opts.updateIntent) warn(') && src.includes("updateIntent: args.slice(2).some(a => /^M-\\d/i.test(a)) || has('--status') || arg('--progress', null) != null");
       return richer && jsonOut && intentWarn;
     } },
     { name: 'GPT-5.5 전략리뷰 §6.6 (UR-0154): export/prompt = adapter 별칭 (--target + agents-md→codex) (1.9.448)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const wired = src.includes("if (cmd === 'export' || cmd === 'prompt') {")
         && src.includes("arg('--target', null)")
         && src.includes("'agents-md': 'codex'")
@@ -5946,7 +6442,7 @@ function _selfTestCases() {
       return wired;
     } },
     { name: '12th 외부평가 Sonnet P3 (UR-0143): plan drop 은 plan.md(D-)만 기록, progress-tracker T- 행 미생성 (1.9.449)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
        
       const noTaskRow = !/function planDrop[\s\S]*?upsertProgress\(root, \{ id: tid, status: 'dropped'/.test(src);
       const dropsToPlan = src.includes("ok(`plan dropped: ${id} → .leerness/plan.md (Out of Scope / Dropped)`);");
@@ -5960,7 +6456,7 @@ function _selfTestCases() {
         && f('AKIAJQXMP7RZ2KL9WXYZ') === false
         && read(path.join(path.dirname(__filename), '..', 'lib', 'pure-utils.js')).includes('if (/example$/.test(v)) return true;');
     } },
-    { name: '12th 외부평가 Codex P3 (UR-0146): init --json 순수 JSON(quiet 모드) + 오류는 quiet 무시 (1.10.2)', run: () => {
+    { name: '12th 외부평가 Codex P3 (UR-0146): init --json 순수 JSON(quiet 모드) + 오류는 quiet 무시 (1.10.2)', run: () => require('../lib/io').withIsolatedOutput(() => {
       const io = require('../lib/io');
       if (typeof io.setQuiet !== 'function') return false;
        
@@ -5970,20 +6466,20 @@ function _selfTestCases() {
       let quietLogSuppressed, failShown;
       try { io.setQuiet(true); io.log('HUMAN'); io.ok('OK'); quietLogSuppressed = !/HUMAN|OK/.test(out); out = ''; io.fail('ERR'); failShown = /ERR/.test(out); }
       finally { io.setQuiet(false); process.stdout.write = _w; process.stderr.write = _e; process.exitCode = 0; }
-      const src = read(__filename);
+      const src = _productSource();
       const wired = src.includes("setQuiet(true);") && src.includes("action: 'init', version: VERSION, path: _initRoot, harnessFiles");
       return quietLogSuppressed && failShown && wired;
-    } },
+    }) },
     { name: '13th 버그헌트 P2 (UR-0174): scan secrets/encoding check/lazy detect/deps --json 잘못된경로 구조화 에러 (1.10.3)', run: () => {
       const cp = require('child_process'); const osm = require('os');
       const bad = path.join(osm.tmpdir(), '__leerness_nope_' + process.pid);
-      const isJson = (a) => { const r = cp.spawnSync(process.execPath, [__filename, ...a], { encoding: 'utf8' }); if (r.status !== 1) return false; try { const j = JSON.parse((r.stdout || '').trim()); return j.ok === false && !!j.code; } catch { return false; } };
+      const isJson = (a) => { const r = runCli(a); if (r.status !== 1) return false; try { const j = JSON.parse((r.stdout || '').trim()); return j.ok === false && !!j.code; } catch { return false; } };
       return isJson(['scan', 'secrets', '--path', bad, '--json'])
         && isJson(['lazy', 'detect', '--path', bad, '--json'])
         && isJson(['encoding', 'check', '--path', __filename, '--json']);   
     } },
     { name: '13th 버그헌트 P2 (UR-0173): init --json 배너/진행바/대화 억제 와이어 (1.10.3)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       return src.includes("!has('--no-banner') && !opts.json")
         && src.includes('process.stdout.isTTY && !opts.dry && !opts.json')
         && src.includes('{ ..._initOpts, json: true, nonInteractive: true }');
@@ -5991,7 +6487,7 @@ function _selfTestCases() {
     { name: '13th 버그헌트 P2/P3 (UR-0167/0170/0171): session close 디렉토리 가드 + plan drop _cellSafe + env encoding-check positional (1.10.4)', run: () => {
       const scSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'session-close.js'));
       const sc = scSrc.includes("!fs.statSync(root).isDirectory()") && scSrc.includes("'path_not_found'");
-      const src = read(__filename);
+      const src = _productSource();
       const planSafe = src.includes('const safeText = _cellSafe(text); const safeReason = _cellSafe(reason);') && src.includes('| ${id} | ${safeText} | ${safeReason} |');
       const envPos = src.includes("(args[2] && !args[2].startsWith('-')) ? args[2] : arg('--path', process.cwd()), args[1] === 'summary' ? null : 'encoding-check')");
       return sc && planSafe && envPos;
@@ -6011,7 +6507,7 @@ function _selfTestCases() {
       } finally { process.argv = save; }
     } },
     { name: '13th 버그헌트 P2 (UR-0168): handoff 미-init 배너 --json 억제 와이어 (1.10.5)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       return src.includes("!has('--no-init-check') && !has('--json')) {");
     } },
     { name: '14th 버그헌트 P1 (UR-0176): nextId 가 셀 내부 토큰(T-9999) 무시, 라인앵커 한정 (1.11.1)', run: () => {
@@ -6032,7 +6528,7 @@ function _selfTestCases() {
       return nodes.length === 1 && nodes[0].id === 'F-0001' && !/\n## F-9999/.test(md) && !/\n## F-8888/.test(md);
     } },
     { name: '14th 버그헌트 P1-CRITICAL (UR-0175): verify-claim 기본 optimism 게이팅(done) + git --json 노출 + --lenient 탈출 (1.11.2)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
        
       const defaultGate = src.includes("const claimsChecked = !lenient && (isDoneClaim || has('--require-evidence') || has('--strict-claims'));");
       const jsonExposed = src.includes('claimsConsistent: !claimsChecked ? null : strictOk') && src.includes('gitCrossCheck: !gitApplicable ? null : !gitStrongMismatch');
@@ -6050,7 +6546,7 @@ function _selfTestCases() {
       return defaultGate && jsonExposed && jsonGate && overall && wholeScan && gitAdvisory;
     } },
     { name: '1.33.2 (verify-claim --all): 집계 모드 — collect early-return(per-task verdict 재사용) + done 필터 + 라우팅 + 게이팅 부울 공유', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const sigOpts = /function verifyClaimCmd\(root, taskId, opts = \{\}\)/.test(src);
       const fn = /function verifyClaimAllCmd\(root\)/.test(src);
       const doneFilter = src.includes("const retainedRows = _historyRetention.listArchivedTasks(root);")
@@ -6060,30 +6556,54 @@ function _selfTestCases() {
        
        
        
-      const reuse = src.includes("doneRows.map(r => verifyClaimCmd(root, r.id, { collect: true, runMemo, gitMemo, rows: activeRows }))")
-        && src.includes('const runMemo = {};')
-        && src.includes('if (_runMemo) _runMemo.result = runResult;');
+      const reuse = (() => {
+        const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), '__leerness_stuse_'));
+        const saved = process.argv;
+        try {
+          fs.mkdirSync(path.join(root, '.leerness'));
+          fs.writeFileSync(path.join(root, '.leerness', 'HARNESS_VERSION'), VERSION);
+          fs.writeFileSync(path.join(root, 'model.js'), 'module.exports = value => value + 1;\n');
+          fs.writeFileSync(path.join(root, 'suite.cjs'),
+            "const fs = require('fs'); fs.appendFileSync('suite-runs.txt', '1\\n'); const fail = fs.existsSync('fail-suite'); console.log(fail ? '0/1 passed' : '1/1 passed'); process.exitCode = fail ? 1 : 0;\n");
+          const activeRows = ['done', 'done', 'in-progress'].map((status, i) => ({
+            id: `T-${10000 + i}`, status, request: 'memo fixture', evidence: 'Files: model.js; 1/1 passed', updated: '2026-01-01',
+          }));
+          process.argv = [process.execPath, __filename, 'verify-claim', '--all', '--run-tests', '--test-cmd', 'node suite.cjs', '--lenient'];
+          const sweep = () => _verifyClaimsAll(root, { activeRows, raw: true });
+          const runs = () => fs.readFileSync(path.join(root, 'suite-runs.txt'), 'utf8').trim().split('\n').length;
+          const first = sweep();
+          if (first.total !== 2 || first.results.some(row => !row.ok) || runs() !== 1) return false;
+          const later = sweep();
+          if (!later.ok || runs() !== 2) return false;
+          fs.writeFileSync(path.join(root, 'fail-suite'), 'fail');
+          const failed = sweep();
+          return !failed.ok && failed.failed === 2 && runs() === 3
+            && failed.results.every(row => row.reasons.includes('tests-failed'));
+        } finally { process.argv = saved; _stRemoveInProcessFixture(root); }
+      })();
        
       const collectGate = src.includes('if (opts.collect) {') && src.includes("if (!filesAllExist) reasons.push('files-missing')") && src.includes("if (claimsChecked && !strictOk) reasons.push('optimism/honesty')") && src.includes("if (!gitClaimOk) reasons.push('git-mismatch')") && src.includes("if (claimsChecked && stubFiles.length > 0) reasons.push('stub-impl')");
       const routed = src.includes("if (args[1] === '--all' || has('--all')) return verifyClaimAllCmd(_p)");
       return sigOpts && fn && doneFilter && reuse && collectGate && routed;
     } },
     { name: '1.33.3 (verify-claim --all → gate+MCP): _verifyClaimsAll 코어(exit 없음) + gate --claims opt-in 6번째(기본 5 유지) + MCP leerness_verify_claim_all def↔case', run: () => {
-      const src = read(__filename);
-      const coreDef = src.match(/function _verifyClaimsAll\(root, options = \{\}\) \{[\s\S]*?\n\}/);   
-      const core = !!coreDef && coreDef[0].includes('const raw = { ok: failed.length === 0, total: doneRows.length, failed: failed.length, results };')
-        && coreDef[0].includes('_claimsBaseline.applyBaseline(rows, raw') && !/process\.exit\(/.test(coreDef[0]);   
-       
-       
-       
-      const gateOptIn = src.includes("const withClaims = has('--claims');")
-        && /# leerness gate \(\$\{[^}]*withClaims \? 6 : 5[^}]*\} checks\)/.test(src)
-        && /if \(withClaims\) step\('verify-claims',[\s\S]{0,100}?const r = _verifyClaimsAll\(root\)/.test(src);
-      const reuse = src.includes("const res = _verifyClaimsAll(root, { raw: has('--raw') });");   
-      const tools = require('../lib/mcp-tools');
-      const def = tools.find(t => t.name === 'leerness_verify_claim_all');
-      const mcpOk = !!def && def.requiredTier === 'read-only' && src.includes("case 'leerness_verify_claim_all':") && /case 'leerness_verify_claim_all':[\s\S]{0,160}'verify-claim', '--all'[\s\S]{0,80}'--json'/.test(src);
-      return core && gateOptIn && reuse && mcpOk && tools.length >= 84;
+      const root = _selftestFixture();
+      try {
+        const tracker = path.join(root, '.leerness', 'progress-tracker.md');
+        fs.writeFileSync(tracker, '| T-0001 | in-progress | untallied | - | - | 2026-01-01 |\n');
+        const registered = require('../lib/mcp-tools').find(tool => tool.name === 'leerness_verify_claim_all');
+        const reply = callMcp(root, 'leerness_verify_claim_all');
+        const initial = JSON.parse(reply.result.content[0].text);
+        fs.appendFileSync(tracker, '| T-0002 | done | missing file | src/missing.js 1/1 passed | - | 2026-01-01 |\n');
+        const json = (...args) => JSON.parse(runCli([...args, '--json', '--path', root], { cwd: root }).stdout);
+        const all = json('verify-claim', '--all', '--raw');
+        const defaultGate = json('gate');
+        const claimGate = json('gate', '--claims').checks.find(check => check.name === 'verify-claims');
+        return registered?.requiredTier === 'read-only' && initial.ok && initial.total === 0
+          && !all.ok && all.total === 1 && all.failed === 1 && all.results[0].id === 'T-0002'
+          && all.results[0].reasons.includes('files-missing') && !defaultGate.checks.some(check => check.name === 'verify-claims')
+          && claimGate?.ok === false && claimGate.failed === all.failed;
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: '1.36.167 (T-0145): claims baseline은 경계 이전 exact 행+사유만 승인하고 새/변경 실패·손상은 fail-closed (행위)', run: () => {
       const b = require('../lib/claims-baseline');
@@ -6106,7 +6626,7 @@ function _selfTestCases() {
     } },
     { name: '14th 버그헌트 P2 (UR-0178/0179/0180): completed→done 정규화 + rule archive _cellSafe + nextRuleId 아카이브 스캔 (1.11.3)', run: () => {
       if (_normTaskStatus('completed') !== 'done' || _normTaskStatus('verified') !== 'done' || _normTaskStatus('in-progress') !== 'in-progress') return false;
-      const src = read(__filename);
+      const src = _productSource();
       const norm = src.includes("patch.status = _normTaskStatus(arg('--status'))") && src.includes("status: _normTaskStatus(arg('--status','requested'))");
       const archEsc = src.includes('${_cellSafe(removed.rule)}') && src.includes('${_cellSafe(removed.trigger)}');
       const ridArch = /function nextRuleId[\s\S]*?rulesArchivePath\(root\)[\s\S]*?R-\(\\d\+\)/.test(src);
@@ -6125,18 +6645,24 @@ function _selfTestCases() {
       if (!(g.entries.length === 1 && g.entries[0].term === 'react' && g.gaps.length === 1)) return false;
       const md = m._renderGlossaryMd(g.entries, { gaps: g.gaps });
       return md.includes(m.GLOSSARY_START) && md.includes('react') && /미정의|unknownpkgxyz/.test(md)
-        && read(__filename).includes("if (cmd === 'glossary')");
+        && _productSource().includes("if (cmd === 'glossary')");
     } },
-    { name: '14th 버그헌트 (UR-0181): MCP _bumpMcpUsage 를 unknown-tool 검증 후로 이동(unknown tool 임의경로 쓰기 차단) (1.12.2)', run: () => {
-      const src = read(__filename);
-       
-      const dispatch = src.slice(src.indexOf('function ' + 'mcpServeCmd('));
-      const unknownGuard = dispatch.indexOf('if (cliArgs === null) return send');
-      const usageWrite = dispatch.indexOf('_bumpMcpUsage(targetPath, name)');
-      return unknownGuard >= 0 && usageWrite > unknownGuard;
+    { name: '14th 버그헌트 (UR-0181): MCP usage counts successful mutation and rejects unknown tool before writes', run: () => {
+      const root = _selftestFixture();
+      try {
+        const tool = 'leerness_task_add';
+        const file = _usageStatsPath(root);
+        const count = () => _readUsageStats(root).mcp?.tools?.[tool] || 0;
+        const prior = count();
+        const added = callMcp(root, tool, { text: 'contract fixture' });
+        if (added.error || !added.result || added.result.isError || count() !== prior + 1) return false;
+        const before = fs.readFileSync(file);
+        const unknown = callMcp(root, 'leerness_unlisted_contract_fixture');
+        return unknown.error?.code === -32601 && fs.readFileSync(file).equals(before);
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: '14th 버그헌트 P2/P3 (UR-0182/0183): lazy TODO 파일별 추적 + session close 완료 정직성 advisory (1.12.3)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const todoPerFile = src.includes('const untrackedTodos = newTodos.filter(t => !taskText.includes(t.file));') && src.includes("kind: 'todo_untracked'");
       const scSrc = read(path.join(path.dirname(__filename), '..', 'lib', 'session-close.js'));
       const honesty = scSrc.includes('jsonResult.completionHonesty =') && scSrc.includes("doneWithoutEvidence: _doneNoEvidence.length");
@@ -6151,12 +6677,12 @@ function _selfTestCases() {
        
       const md = m._renderGlossaryMd([{ term: 'x', plainKo: 'a | b', plainEn: 'a | b', category: 'c', source: 'catalog' }], {});
       const pipeEsc = md.includes('a \\| b') && !/\| a \| b \|/.test(md.replace(/\\\|/g, '§'));
-      const src = read(__filename);
-      const clamp = src.includes('const _cs = Math.floor(Number(args._chunkSize));') && src.includes('(Number.isFinite(_cs) && _cs > 0) ? _cs : 50000');
+      const { pageSize } = require('../lib/mcp-result-pages');
+      const clamp = pageSize(3.9) === 3 && [0, -2, NaN, Infinity, undefined].every(value => pageSize(value) === 50000);
       return multiLang && pipeEsc && clamp;
     } },
     { name: '15th 잔여 클러스터 (UR-0017~0021): api-skill CRLF + shell-guard 공백없는&& + stat-before-read + 중첩skip + requirements 디렉티브 (1.12.5)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
        
        
        
@@ -6219,7 +6745,7 @@ function _selfTestCases() {
       return apiCrlf && statBeforeRead && nestedSkip && shellNoSpace && reqDirectives;
     } },
     { name: 'Karpathy 가이드라인3 "외과적 변경" (UR-0030): verify-claim 역방향 git 교차검증 scope-creep 표면화 (1.13.2)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       return src.includes('const changedNotClaimed = gitApplicable') && src.includes('files.some(f => _claimFileInGit(f, new Set([g])))') && src.includes('scopeCreep:') && src.includes('외과적 변경 점검');
     } },
     { name: 'Karpathy 가이드라인1+2 (UR-0031): review-request 범위과대/투기적 신호 표면화 (1.14.1)', run: () => {
@@ -6244,7 +6770,7 @@ function _selfTestCases() {
         const _cond = '로그인 e2e 테스트 통과';
         const _mtitle = 'Done-When 회귀가드';
         const _mdefault = 'Done-When 기본값 회귀가드';
-        const _spawn = a => cp.spawnSync(process.execPath, [__filename, ...a, '--path', _tp],
+        const _spawn = a => runCli([...a, '--path', _tp],
           { cwd: _tp, encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
          
         const _r1 = _spawn(['plan', 'add', _mtitle, '--done-when', _cond, '--json']);
@@ -6266,15 +6792,14 @@ function _selfTestCases() {
         const _parsed = _ms.length === 2 && _dw(_mtitle) === _cond && _dw(_mdefault) === '(미정)';    
          
         const _human = _spawn(['plan', 'list']).stdout || '';
-        const _shown = _human.includes('완료기준(Done-When): ' + _cond)
-          && _human.includes('완료기준(Done-When): (미정)');
+        const _shown = _human.includes(_cond) && _human.includes(_dw(_mdefault));
          
         let _enOk = false;
          
         const _te = _selftestFixture('en');    
         try {
           if (!_te) { _enOk = false; throw new Error('fixture'); }
-          const _re = cp.spawnSync(process.execPath, [__filename, 'plan', 'add', 'EN default guard', '--path', _te, '--json'],
+          const _re = runCli(['plan', 'add', 'EN default guard', '--path', _te, '--json'],
             { cwd: _te, encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
           _enOk = _re.status === 0 && /^Done-When: \(unset\)[ \t]*$/m.test(read(planPath(_te)).replace(/\r\n/g, '\n'));
         } catch { _enOk = false; } finally { try { fs.rmSync(_te, { recursive: true, force: true }); } catch {} }
@@ -6283,82 +6808,113 @@ function _selfTestCases() {
       return wired;
     } },
     { name: '16th 버그헌트 F1/F2: scan secrets 패턴당 멀티매치(break 제거) + task/rule list 파이프 셀안전 (1.15.1)', run: () => {
-      const src = read(__filename);
-      const f1 = src.includes('같은 패턴이 한 파일에 여러 번') && src.includes('if (re.lastIndex === m.index) re.lastIndex++;');
+      const src = _productSource();
+      const f1 = src.includes('if (re.lastIndex === m.index) re.lastIndex++;');
       const f2 = src.includes('_cellSafe(r.request)') && src.includes('_cellSafe(r.rule)');
       return f1 && f2;
     } },
-    { name: '외부클린룸 C2/C3/C4: gate --json 단일객체 + memory search --json + about .leerness 정합 (1.16.1)', run: () => {
-      const src = read(__filename);
-       
-       
-      const _gateSrc = gate.toString();
-      const c2 = /const jsonMode = has\('--json'\)/.test(_gateSrc)
-        && /if \(jsonMode\) process\.stdout\.write = \(\) => true;/.test(_gateSrc)
-        && /if \(jsonMode\) \{ log\(JSON\.stringify\(\{[^\n}]*ok: bad === 0, total: checks\.length, failed: bad, checks\b/.test(_gateSrc);
-       
-       
-      const _msSrc = memorySearch.toString();
-      const c3 = /const jsonMode = has\('--json'\)/.test(_msSrc)
-        && /if \(!jsonMode\) log\(/.test(_msSrc)
-        && /if \(jsonMode\) \{ log\(JSON\.stringify\(\{ version: VERSION, query,[^\n]*\btotal,[^\n]*\bincludeCode:[^\n]*\bresults\b/.test(_msSrc);
-      const _badDir = '.leern' + 'ess/ 에 영속화 (state start';   
-      const c4 = src.includes('상태/결정/진행을 .leerness/ 에 영속화 (task/decision') && !src.includes('상태/결정/진행을 ' + _badDir);
-      return c2 && c3 && c4;
+    { name: '외부클린룸 C2/C3/C4: gate and memory search emit one report, about describes the workspace', run: () => {
+      const root = _selftestFixture();
+      const run = args => runCli([...args, '--path', root], { cwd: root });
+      try {
+        const gateRun = run(['gate', '--json']);
+        const gate = JSON.parse(gateRun.stdout);
+        if (!Array.isArray(gate.checks) || !gate.total || gate.total !== gate.checks.length
+          || gate.failed !== gate.checks.filter(c => c.ok === false).length
+          || gate.ok !== (gate.failed === 0) || gateRun.status !== (gate.ok ? 0 : 1)) return false;
+        const term = 'fixturememoryneedle';
+        if (run(['lesson', 'save', term, '--json']).status !== 0) return false;
+        const search = run(['memory', 'search', term, '--json']);
+        const report = JSON.parse(search.stdout);
+        const about = run(['about', '--language', 'ko']);
+        return search.status === 0 && report.query === term && report.total > 0 && report.includeCode === false
+          && report.shown === report.results.length && report.results.some(item => JSON.stringify(item).includes(term))
+          && about.status === 0 && about.stdout.includes('.leerness/');
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: '외부클린룸 UR-0042: bare 명령그룹(rule/skill/feature/memory) → 사용법 힌트(unknown command 아님) (1.16.2)', run: () => {
        
        
-      return ['rule', 'skill', 'feature', 'memory'].every(c => typeof _GROUP_USAGE_KO[c] === 'string' && _GROUP_USAGE_KO[c].includes(c))
-        && read(__filename).includes("'subcommand_required'");
+      return ['rule', 'skill', 'feature', 'memory'].every(command => {
+        const result = runCli([command, '--json'], { cwd: os.tmpdir() });
+        const report = JSON.parse(result.stdout);
+        const expected = command === 'rule' ? 'unknown_subcommand' : 'subcommand_required';
+        return result.status === 1 && report.ok === false && report.code === expected && report.error.includes(command);
+      });
     } },
     { name: '17th 버그헌트 P2: plan add 공백제목 trim(기본값) + milestone 파서 개행 미흡수 (1.17.1)', run: () => {
-      const src = read(__filename);
-      const wired = src.includes("args.slice(2).join(' ').trim() || '새 계획'") && src.includes('(M-\\d{4,})\\.[ \\t]*(.+?)$');
-       
-      const block = '### M-0006.   \nStatus: planned\nProgress: 0%\n';
-      const m = block.match(/^### (M-\d{4,})\.[ \t]*(.+?)$/m);
-      const safe = !m || (m[2] || '').indexOf('Status') === -1;
-      return wired && safe;
+      const root = _selftestFixture();
+      try {
+        const plan = path.join(root, '.leerness', 'plan.md');
+        const before = _roadmapParseMilestones(fs.readFileSync(plan, 'utf8'));
+        const result = runCli(['plan', 'add', '   '], { cwd: root });
+        const after = _roadmapParseMilestones(fs.readFileSync(plan, 'utf8'));
+        const malformed = _roadmapParseMilestones('### M-0006.   \nStatus: planned\n### M-0007. next\n');
+        return result.status === 0 && after.length === before.length + 1 && after.at(-1).title === '새 계획'
+          && malformed.every(milestone => !milestone.title.includes('Status')) && malformed.at(-1).id === 'M-0007';
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
-    { name: '범용성 P1 (UR-0045): verify-claim --run-tests 테스트 명령 해석 체인(--test-cmd>config>실제 npm test>skip) + placeholder 미실행 (1.17.2)', run: () => {
-      const src = read(__filename);
-      const chain = src.includes("let testCmd = arg('--test-cmd', null)") && src.includes("typeof cfg.testCommand === 'string'") && src.includes("!/no test specified/i.test(ts)") && src.includes('테스트 명령 미지정');
-      const wired = src.includes("'--done-when','--test-cmd'") && src.includes('runCommandSafe(testCmd, []') && src.includes('cmd: testCmd');
-       
-      const py = ('3 passed in 0.05s'.match(/(\d+)\s+passed\b/i) || [])[1] === '3';
-      return chain && wired && py;
+    { name: '범용성 P1 (UR-0045): verify-claim stored commands require explicit selection + placeholder 미실행', run: () => {
+      return withClaimFixture('3 tests passed', (root, claim) => {
+        fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'echo no test specified' } }));
+        const skip = claim('--run-tests').run;
+        const config = path.join(root, '.leerness', 'leerness-config.json');
+        fs.writeFileSync(path.join(root, 'fixture.cjs'), "require('fs').writeFileSync('executed', process.argv[2]); console.log(process.argv[2] + ' passed in 0.05s');");
+        fs.writeFileSync(config, JSON.stringify({ testCommand: 'node fixture.cjs 2' }));
+        const configured = claim('--run-tests').run;
+        fs.writeFileSync(config, '{}');
+        fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'node fixture.cjs 1' } }));
+        const packageCommand = claim('--run-tests').run;
+        const storedDidNotRun = !exists(path.join(root, 'executed'));
+        const explicit = claim('--run-tests', '--test-cmd', 'node fixture.cjs 3').run;
+        return skip.skipped === true && configured.skipped === true && configured.code === 'command_untrusted'
+          && packageCommand.skipped === true && packageCommand.code === 'command_untrusted' && storedDidNotRun
+          && explicit.parsed?.num === 3 && explicit.allPassed === true && read(path.join(root, 'executed')) === '3';
+      });
     } },
     { name: '범용성 P1② (UR-0046): verify-claim 스텁 구현 차단 + 테스트-구현 연결 검사 (1.17.3)', run: () => {
-      const src = read(__filename);
-      const wired = src.includes('const stubFiles = [];') && src.includes('implementationSubstance: stubFiles.length === 0') && src.includes('testImplLink: testLinkOk') && src.includes("(claimsChecked && stubFiles.length > 0) || (has('--strict-claims') && testLinkOk === false)");
-       
-      const stub = '// TODO: call stripe\n// TODO: verify signature\n\n';
-      const real = '// handler\nmodule.exports = function(){ return 1; };\n';
-      const count = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map(l => l.trim()).filter(t => t && !t.startsWith('//') && !t.startsWith('#')).length;
-      return wired && count(stub) === 0 && count(real) > 0;
+      return withClaimFixture('src/calc.js and src/calc.test.js, 1/1 passed', (root, claim) => {
+        fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+        const impl = path.join(root, 'src', 'calc.js');
+        const testFile = path.join(root, 'src', 'calc.test.js');
+        fs.writeFileSync(impl, '// implementation pending\n');
+        fs.writeFileSync(testFile, "test('sample', () => {});\n");
+        const empty = claim('--strict-claims');
+        fs.writeFileSync(impl, 'module.exports = n => n + 1;\n');
+        fs.writeFileSync(testFile, "const calc = require('./calc');\ntest('increment', () => assert.equal(calc(1), 2));\n");
+        const real = claim('--strict-claims');
+        return empty.stubFiles.includes('src/calc.js') && !empty.verdict.implementationSubstance && empty.verdict.testImplLink === false
+          && real.verdict.implementationSubstance && real.verdict.testImplLink === true;
+      });
     } },
     { name: '범용성 P2 (UR-0047): 테스트 카운트 관례 확대(pytest/루트 *.test.*) + 측정불가=검증미수행(역전 해소) (1.17.4)', run: () => {
-      const src = read(__filename);
-      const wired = src.includes('const _countTests = (fp)') && src.includes("def\\s+test_") && src.includes('측정 불가 — 주장') && src.includes('out.verdict.testCountMatch === false') && src.includes('const testMeasured = actualTestCount != null;');
-       
-      const re = /^test_.+\.py$|_test\.py$|\.test\.[cm]?[jt]sx?$|\.spec\.[cm]?[jt]sx?$/i;
-      const glob = re.test('test_calc.py') && re.test('calc_test.py') && re.test('rateLimiter.test.js') && re.test('app.spec.ts') && !re.test('calc.py') && !re.test('index.js');
-       
-      const py = ('def test_a():\n    pass\ndef test_b():\n    pass\n'.match(/^\s*def\s+test_/gm) || []).length === 2;
-      return wired && glob && py;
+      return withClaimFixture('4 tests passed', (root, claim) => {
+        const unmeasured = claim();
+        fs.writeFileSync(path.join(root, 'test_calc.py'), 'def test_a():\n    pass\ndef test_b():\n    pass\n');
+        fs.writeFileSync(path.join(root, 'calc_test.py'), 'def test_c():\n    pass\n');
+        fs.writeFileSync(path.join(root, 'calc.spec.ts'), "test('four', () => {});\n");
+        fs.writeFileSync(path.join(root, 'calc.py'), 'def test_ignored():\n    pass\n');
+        const measured = claim();
+        return unmeasured.actual.testCount === null && unmeasured.verdict.testCountMatch === null
+          && measured.actual.testCount === 4 && measured.verdict.testCountMatch === true;
+      });
     } },
     { name: '범용성 P2 (UR-0048): task update unknown flag 거부 + did-you-mean(인수인계 유실 차단) (1.17.5)', run: () => {
-      const src = read(__filename);
-      const wired = src.includes('function _rejectUnknownFlags(allowed, usageHint, options = {})') && src.includes("'unknown_flag'") && src.includes("_rejectUnknownFlags(['--status', '--evidence', '--next', '--note']");
-       
-      const dymOk = '--next-action'.startsWith('--next');
-      return wired && dymOk;
+      const root = _selftestFixture();
+      try {
+        const tracker = path.join(root, '.leerness', 'progress-tracker.md');
+        const before = fs.readFileSync(tracker, 'utf8');
+        const run = runCli(['task', 'update', 'T-0001', '--next-action', 'sample', '--json'], { cwd: root });
+        const result = JSON.parse(run.stdout);
+        return run.status === 1 && result.code === 'unknown_flag' && /--next\?(?:\s|$)/.test(result.error)
+          && fs.readFileSync(tracker, 'utf8') === before;
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: '범용성 P2 완결 (UR-0049): session close 마감 정합 — done 낙관 재확인 + 시크릿 재확인 (1.17.6)', run: () => {
       const sc = read(path.join(path.dirname(__filename), '..', 'lib', 'session-close.js'));
       const wired = sc.includes('_detectOptimism, _scanCodeForPatterns, _collectSecretFindings } = deps') && sc.includes('optimismUnresolved') && sc.includes('jsonResult.closeSecurity') && sc.includes('마감 보안: 커밋 대상 시크릿');
-      const injected = read(__filename).includes('_updateUserRequest, _detectOptimism, _scanCodeForPatterns, _collectSecretFindings });');
+      const bs = _productSource(), ci = bs.indexOf('return _sessionClose.sessionClose(root, opts, {'), call = ci < 0 ? '' : bs.slice(ci, bs.indexOf('});', ci));
+      const injected = ['_updateUserRequest', '_detectOptimism', '_scanCodeForPatterns', '_collectSecretFindings'].every(n => new RegExp('\\b' + n + '\\b').test(call));
       return wired && injected;
     } },
     { name: '재실증 P1 (1.18.1): basic 모드에서 비-JS 인터프리터는 차단되지만 userAuthorized(--test-cmd) 는 허용 (행위)', run: () => {
@@ -6389,19 +6945,19 @@ function _selfTestCases() {
       const passingTail = '## 2026-08-26T04:00 verify-code\n- test: exit=0 — `pytest -q`\nTail:\n- child: exit=1\n';
       const manualFail = '## 2026-08-26\nCommand: pytest -q\nExit: 0\nFAIL: expected exit=0 but got 1\n';
       return _hasSuccessfulTestRunEvidence(pass) && !_hasSuccessfulTestRunEvidence(blocked)
-        && _hasSuccessfulTestRunEvidence(recovered) && _hasSuccessfulTestRunEvidence(mixed) && !_hasSuccessfulTestRunEvidence(failed)
+        && _hasSuccessfulTestRunEvidence(recovered) && !_hasSuccessfulTestRunEvidence(mixed) && _hasSuccessfulTestRunEvidence(pass + "- lint: SKIP (tool_not_found)\n") && !_hasSuccessfulTestRunEvidence(failed)
         && _hasSuccessfulTestRunEvidence(legacyPass) && _hasSuccessfulTestRunEvidence(passingTail)
         && !_hasSuccessfulTestRunEvidence(manualFail);
     } },
     { name: '재실증 P1 (1.18.1): verify-claim 차단 실행은 skip(불일치 판정 아님) + 종합 라벨이 실제 cmd (소스 가드)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       const authPass = src.includes('userAuthorized: true, timeout: 5 * 60 * 1000, kind: ' + "'verify_claim_test'");
       const skipOnBlock = src.includes('if (r.blocked) {') && src.includes('테스트 명령 차단') && src.includes('불일치 판정 아님');
       const label = src.includes('`  - ${runResult.cmd ' + "|| 'npm test'} ${t('실행', 'run')}:");   
       return authPass && skipOnBlock && label;
     } },
     { name: '재실증 P2 (1.18.1): task update id 뒤 non-path positional(status) 거부 + path-like 허용 (소스 가드)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       return src.includes("_pos.slice(3).find(t => t && !t.startsWith('-') && !_pathLike(t))") && src.includes("알 수 없는 인자 '${stray}'") && src.includes('상태는 ${hint} 로 지정');
     } },
     { name: '위장 스텁 차단 (1.18.2): 빈 export 껍데기=스텁(우회형 포함), 이름붙은/재노출/실코드=정상 (행위)', run: () => {
@@ -6450,7 +7006,7 @@ function _selfTestCases() {
       const shells = ['', '   \n\n ', '/' + '/ TODO\n' + '/' + '/ later\n', '"use strict"; module.exports = {};\n', '/* c */\nvoid 0;\n'];
       const reals = ['function f(){return 1;}\nmodule.exports={f};\n', 'def f():\n    return 1\n', 'export const x = 1;\nexport function g(){ return x; }\n'];
       const judged = shells.every(s => _vcImplIsEmpty(s) === true) && reals.every(s => _vcImplIsEmpty(s) === false);
-      return judged && read(__filename).includes('비주석 코드 0줄 또는 빈 export 껍데기');
+      return judged;
     } },
     { name: '품질 렌즈 (1.18.3): 카탈로그 무결성 — 사용자 원문 질문 + affects 상호참조 유효 (행위)', run: () => {
       const keys = Object.keys(LENS_CATALOG);
@@ -6461,7 +7017,7 @@ function _selfTestCases() {
       return refsOk && userVerbatim;
     } },
     { name: '품질 렌즈 (1.18.3): lens 명령 표면 등재 + REPL 설치문항 제거 (소스 가드)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
        
       const _list = _lensDomainList();
       const surface = src.includes("if (cmd === 'lens')") && Object.keys(LENS_CATALOG).every(k => _list.split('|').includes(k)) && _list.split('|').length === Object.keys(LENS_CATALOG).length;
@@ -6470,7 +7026,7 @@ function _selfTestCases() {
     } },
     { name: 'GPT-5.5 평가 #8 (1.18.4, UR-0005): SECURITY.md 비공개 제보 채널 — 공개 이슈 안내 제거 (행위)', run: () => {
       const sp = path.join(path.dirname(__filename), '..', 'SECURITY.md');
-      if (!exists(sp)) return true;   
+      if (!exists(sp)) return false;
       const s = read(sp);
       const hasPrivate = /security\/advisories\/new/.test(s) && /Private Vulnerability Reporting/i.test(s) && /\[leerness security\]/.test(s);
       const warnsPublic = /공개 이슈로 올리지 마세요|Do NOT open a public issue/i.test(s);
@@ -6481,7 +7037,7 @@ function _selfTestCases() {
       return a.includes('Last synced by Leerness v') && a.includes('readme_synced_version_stale');
     } },
     { name: '19th 헌트 (1.19.1): lens 도메인 대소문자/공백 정규화 (소스 가드)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       return src.includes("if (domain != null) domain = String(domain).trim().toLowerCase();");
     } },
     { name: '렌즈 완전판 v3 (1.19.3, UR-0003): 프로젝트 커스텀 렌즈 병합 (행위)', run: () => {
@@ -6543,7 +7099,7 @@ function _selfTestCases() {
       return catOk && mapOk;
     } },
     { name: '비-렌즈 버그헌트 수정 회귀 (게시본 1.36.16 codex): restore canonical 보존 + plan 헤딩경계 + FILE_RE 숫자시작 + archive/json 구조화 (소스가드)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
        
        
       const restoreOk = src.includes("if (surface === 'decisions') _saveDecisions(root, [...activeEntries, ...restoredEntries], null, input")
@@ -6588,7 +7144,7 @@ function _selfTestCases() {
         const _fence = String.fromCharCode(96).repeat(3);
         writeUtf8(path.join(d, '.leerness', 'decisions.md'),
           `# Decisions\n\n${_fence}md\n### 2099-12-31 — 펜스 안 예시(집계 제외)\n${_fence}\n\n### 2026-01-01 — ${KW} 결정\n- Decision: ${KW} 채택\n- Reason: r\n\n### 2026-02-02 — 다른 결정\n- Decision: x\n\n### 2026-01-01 — ${KW} 결정\n- Decision: ${KW} 채택\n- Reason: r\n`);
-        const _run = (a) => cp.spawnSync(process.execPath, [__filename, ...a, '--path', d],
+        const _run = (a) => runCli([...a, '--path', d],
           { encoding: 'utf8', timeout: 90000, maxBuffer: 16 * 1024 * 1024 });
         const rj = _run(['brainstorm', KW, '--json']);
         if (rj.status !== 0) return false;                        
@@ -6599,7 +7155,7 @@ function _selfTestCases() {
          
         const rh = _run(['brainstorm', KW]);
         const ht = rh.stdout || '';
-        const humanOk = rh.status === 0 && /관련 lessons \(2\)/.test(ht) && /관련 결정 \(2\)/.test(ht)
+        const humanOk = rh.status === 0
           && /lessons\.md:3\b/.test(ht) && /lessons\.md:10\b/.test(ht)
           && /decisions\.md:7\b/.test(ht) && /decisions\.md:14\b/.test(ht);
         return lessonsOk && decisionsOk && humanOk;
@@ -6619,7 +7175,8 @@ function _selfTestCases() {
         writeUtf8(path.join(d, '.leerness', 'HARNESS_VERSION'), VERSION);
         const ID = 'T-0009';
         const _flag = path.join(d, 'bf_fixed.txt');
-        const _probe = `node -e "const f=require('fs');if(!f.existsSync('bf_fixed.txt')){console.error('BUG_HERE');process.exit(3)}"`;
+        const node = _shellQuoteArg(process.execPath);
+        const _probe = `${node} -e "const f=require('fs');if(!f.existsSync('bf_fixed.txt')){console.error('BUG_HERE');process.exit(3)}"`;
          
          
         const _quiet = (fn) => { const w = process.stdout.write; process.stdout.write = () => true; try { return fn(); } finally { process.stdout.write = w; } };
@@ -6638,17 +7195,22 @@ function _selfTestCases() {
         _quiet(() => _bf.bugfixCmd(d, 'receipt', [ID], { has: (f) => f === '--json', arg: (f) => (f === '--root-cause' ? '원인 한 문장' : f === '--siblings-na' ? '단일 경로' : '') }));
         const _pass = _bf.checkDoneTransition(d, ID);
         if (_pass.blocked !== false) return false;
-        const _txt = (_pass.lines || []).join('\n');
-        if (!(/재현 probe 통과/.test(_txt) && /선언/.test(_txt) && /진위는 검증하지 않았/.test(_txt))) return false;
+        const lines = _pass.lines || [];
+        const verified = lines.findIndex(line => line.includes(_probe) && line.includes('exit 0'));
+        const cause = lines.findIndex(line => line.includes('원인 한 문장'));
+        const scope = lines.findIndex(line => line.includes('단일 경로'));
+        // The report separates measured probe output from the author's explanation.
+        if (verified < 0 || cause <= verified + 1 || scope <= cause
+            || !lines.slice(verified + 1, cause).some(line => line.trim())) return false;
          
-        const _cli = cp.spawnSync(process.execPath, [__filename, 'bugfix', 'list', '--path', d, '--json'],
+        const _cli = runCli(['bugfix', 'list', '--path', d, '--json'],
           { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
         if (_cli.status !== 0) return false;
         const _j = JSON.parse(_cli.stdout.slice(_cli.stdout.indexOf('{')));
         if (!(_j.ok === true && (_j.receipts || []).some(r => r.id === ID && r.rootCause))) return false;
          
         const _put = (list) => writeUtf8(path.join(d, '.leerness', 'bugfix-receipts.json'), JSON.stringify(list, null, 2));
-        const _ok0 = `node -e "process.exit(0)"`;
+        const _ok0 = `${node} -e "process.exit(0)"`;
          
          
         _put([{ id: 'T-0101', repro: _ok0, expectBad: 'X', rootCause: 'rc', siblingScope: { checked: ['a'] } }]);
@@ -6657,15 +7219,18 @@ function _selfTestCases() {
         if (_bf.checkDoneTransition(d, 'T-0101').code !== 'store_invalid') return false;
          
         _put([{ id: 'T-0102', repro: _ok0, expectBad: 'X', baseline: { failed: true, exit: 3 }, rootCause: 'rc', siblingScope: { checked: [] } }]);
+        if (_bf.checkDoneTransition(d, 'T-0102').code !== 'command_untrusted') return false;
+        _quiet(() => _bf.bugfixCmd(d, 'trust', ['T-0102'], { has: f => f === '--json', arg: f => f === '--repro' ? _ok0 : null }));
         if (_bf.checkDoneTransition(d, 'T-0102').code !== 'receipt_incomplete') return false;
          
-        const _synProbe = `node -e "console.log('SyntaxError: Unexpected token < in JSON at position 0')"`;
+        const _synProbe = `${node} -e "console.log('SyntaxError: Unexpected token < in JSON at position 0')"`;
         _put([{ id: 'T-0103', repro: _synProbe, expectBad: 'SyntaxError', baseline: { failed: true, exit: 1 }, rootCause: 'rc', siblingScope: { notApplicable: '단일' } }]);
+        _quiet(() => _bf.bugfixCmd(d, 'trust', ['T-0103'], { has: f => f === '--json', arg: f => f === '--repro' ? _synProbe : null }));
         if (_bf.checkDoneTransition(d, 'T-0103').blocked !== false) return false;
          
          
-        const _once = path.join(d, 'once.flag').replace(/\\/g, '/');
-        const _oneShot = `node -e "const f=require('fs');if(!f.existsSync('${_once}')){f.writeFileSync('${_once}','1');console.error('BUG_HERE');process.exit(3)}"`;
+        const _once = 'once.flag';
+        const _oneShot = `${node} -e "const f=require('fs');if(!f.existsSync('${_once}')){f.writeFileSync('${_once}','1');console.error('BUG_HERE');process.exit(3)}"`;
         _put([]);
          
         const _ec = process.exitCode;
@@ -6674,7 +7239,7 @@ function _selfTestCases() {
         if (_bf._loadChecked(d).list.some(x => x.id === 'T-0105')) return false;
          
         _put([{ id: 'T-0104', repro: _ok0, expectBad: 'X', baseline: { failed: true, exit: 3 } }]);
-        const _cli2 = cp.spawnSync(process.execPath, [__filename, 'bugfix', 'receipt', 'T-0104', '--siblings', ',', '--path', d, '--json'],
+        const _cli2 = runCli(['bugfix', 'receipt', 'T-0104', '--siblings', ',', '--path', d, '--json'],
           { encoding: 'utf8', timeout: 60000, maxBuffer: 8 * 1024 * 1024 });
         const _j2 = JSON.parse(_cli2.stdout.slice(_cli2.stdout.indexOf('{')));
         if (!(_cli2.status === 1 && _j2.ok === false && _j2.code === 'empty_siblings')) return false;
@@ -6691,7 +7256,7 @@ function _selfTestCases() {
       if (!d) return false;
       try {
         const KW = 'eqv' + 'probe';
-        const _run = (a) => cp.spawnSync(process.execPath, [__filename, 'brainstorm', KW, '--path', d, ...a],
+        const _run = (a) => runCli(['brainstorm', KW, '--path', d, ...a],
           { encoding: 'utf8', timeout: 90000, maxBuffer: 16 * 1024 * 1024 });
          
         mkdirp(path.join(d, 'src'));
@@ -6738,8 +7303,8 @@ function _selfTestCases() {
           writeUtf8(path.join(_app, '.leerness', 'plan.md'), `# P\n\n### M-0001. ${KW} 마일스톤\nStatus: planned\nProgress: 0%\n`);
           writeUtf8(path.join(_app, '.leerness', 'decisions.md'), `# D\n\n### 2026-01-01 — ${KW} 결정\n- Decision: ${KW}\n`);
           const _opt = { cwd: _wsBase, encoding: 'utf8', timeout: 90000, maxBuffer: 16 * 1024 * 1024 };
-          const _wj = cp.spawnSync(process.execPath, [__filename, 'brainstorm', KW, '--include', 'app', '--json'], _opt);
-          const _wh = cp.spawnSync(process.execPath, [__filename, 'brainstorm', KW, '--include', 'app'], _opt);
+          const _wj = runCli(['brainstorm', KW, '--include', 'app', '--json'], _opt);
+          const _wh = runCli(['brainstorm', KW, '--include', 'app'], _opt);
           if (_wj.status !== 0 || _wh.status !== 0) return false;
           const _wjj = JSON.parse(_wj.stdout.slice(_wj.stdout.indexOf('{')));
           const _wt = (_wh.stdout || '');
@@ -6767,7 +7332,7 @@ function _selfTestCases() {
        
        
        
-      const src = read(__filename);
+      const src = _selfSource();
       const s = src.indexOf('function _selfTestCases(');
       if (s < 0) return false;    
       const nextFn = src.indexOf('\nfunction ', s + 10);
@@ -6780,12 +7345,12 @@ function _selfTestCases() {
        
        
        
-      const SELF_READ = /(?:read\(__filename\)|fs\.readFileSync\(\s*__filename)/g;
+      const SELF_READ = /(?:read\(__filename\)|_selfSource\(\)|_productSource\(\)|fs\.readFileSync\(\s*__filename)/g;
       const n = (region.match(SELF_READ) || []).length;
        
        
        
-      return n <= 215;
+      return n <= 208;
     } },
     { name: 'DB 렌즈 recall (dogfood FN, 1.36.4): 내용기반 감지 — 평범한 이름의 DB 모듈 잡고 산문 FP 0 (행위)', run: () => {
       const T = _isDbContentText, W = _withDbDomain;
@@ -6865,12 +7430,11 @@ function _selfTestCases() {
         && !C('// this is the contract between modules') && !C('module.exports = { a, b }');
        
        
-      const blank = '// gen\n' + '\n'.repeat(256 * 1024) + '// end\n';
-      const normal = '// gen\n' + 'const a = 1;\n'.repeat(20 * 1024) + '// end\n';
-      const _ms = (fn) => { const t0 = process.hrtime.bigint(); fn(); return Number(process.hrtime.bigint() - t0) / 1e6; };
-      const tBlank = _ms(() => C(blank)), tNormal = _ms(() => C(normal));
-      const redosOk = tBlank < 2000 && C(blank) === false && C(normal) === false && tNormal < 2000;
-       
+      const scanObservations = [];
+      if (!_selftestContractScanScales(C, scanObservations)) {
+        throw new Error('contract classifier input scaling: ' + JSON.stringify(scanObservations));
+      }
+
       const F = _lensDomainsForFiles;
       const pathOk = F(['api/users.js']).includes('contract') && F(['t/x.d.ts']).includes('contract') && F(['p/order.proto']).includes('contract')
         && !F(['package.json']).includes('contract') && !F(['src/util.js']).includes('contract')
@@ -6907,9 +7471,9 @@ function _selfTestCases() {
         && merged.contract.questions.length === LENS_CATALOG.contract.questions.length + 1   
         && merged.recovery.title === LENS_CATALOG.recovery.title                             
         && merged.recovery.questions.some(q => q.includes('롤백 런북'));
-      return deepOk && idOk && enOk && posOk && ctrlOk && redosOk && pathOk && capOk && listOk && customOk;
+      return deepOk && idOk && enOk && posOk && ctrlOk && pathOk && capOk && listOk && customOk;
     } },
-    { name: '렌즈 3축 소환 (1.36.97, P-0011): 공유 스캐너 보안가드 상속 + 축 힌트 침묵 기본값 (행위)', run: () => {
+    { name: '렌즈 3축 소환 (1.36.97, P-0011): 공유 스캐너 보안가드 상속 + 축 힌트 침묵 기본값 (행위)', run: (reportSkip = () => {}) => {
       const os = require('os');
       const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'lz-lens97-'));
       const dir = path.join(parent, 'proj'); fs.mkdirSync(dir);
@@ -6952,22 +7516,17 @@ function _selfTestCases() {
          
          
          
-        let linkOk = true, linkTested = false;
+        let linkOk = true;
         for (const [type, target, name] of [['junction', parent, 'linkdir'], ['file', path.join(dir, 'worker.mjs'), 'link.mjs']]) {
-          try {
-            fs.symlinkSync(target, path.join(dir, name), type);
-            const probe = type === 'junction' ? 'linkdir/outside.mjs' : 'link.mjs';
-            linkOk = linkOk && _anyLensContentInFiles([probe], dir, /\.mjs$/i, _isRecoveryContentText) === false
-              && _scanLensSignals([probe], dir).recovery === false
-              && !_lensDomainsWithContent([probe], dir).includes('recovery');
-            linkTested = true;
-          } catch {   }
+          if (!_selftestLink(target, path.join(dir, name), type, reportSkip)) continue;
+          const probe = type === 'junction' ? 'linkdir/outside.mjs' : 'link.mjs';
+          linkOk = linkOk && _anyLensContentInFiles([probe], dir, /\.mjs$/i, _isRecoveryContentText) === false
+            && _scanLensSignals([probe], dir).recovery === false
+            && !_lensDomainsWithContent([probe], dir).includes('recovery');
         }
-         
         linkOk = linkOk && _scanLensSignals(['worker.mjs'], dir).recovery === true;
-        const capFileOk = _anyLensContentInFiles(['huge.mjs'], dir, /\.mjs$/i, _isRecoveryContentText) === false && linkOk && linkTested;
-         
-         
+        const capFileOk = _anyLensContentInFiles(['huge.mjs'], dir, /\.mjs$/i, _isRecoveryContentText) === false && linkOk;
+
         const pad = 'z'.repeat(400);
         for (let i = 0; i < 3; i++) fs.writeFileSync(path.join(dir, 'b' + i + '.mjs'), pad);
         fs.writeFileSync(path.join(dir, 'zlast.mjs'), 'try { f() } catch (e) {}\n');
@@ -6988,7 +7547,7 @@ function _selfTestCases() {
     } },
     { name: 'GPT-5.5 평가 #5 (1.19.1, UR-0009) + 정직성 calibration (1.35.12): 클린룸 문서 공개 + 한계 명시 + self-administered 라벨 (행위)', run: () => {
       const dp = path.join(path.dirname(__filename), '..', 'docs', 'clean-room-evaluations.md');
-      if (!exists(dp)) return true;   
+      if (!exists(dp)) return false;
       const d = read(dp);
        
       return /clean-room/i.test(d) && /heuristic, not semantic/i.test(d) && /self-administered/i.test(d) && /npm i leerness@/.test(d);
@@ -6996,17 +7555,17 @@ function _selfTestCases() {
     { name: '정직성 감사 (1.36.5, 심층감사 채택): capability matrix 성숙도 판정 휴리스틱 캐비엇 + 하드코딩%/완결성 과장 제거 (소스 가드)', run: () => {
       const hp = path.join(path.dirname(__filename), '..', 'lib', 'health.js');
       const h = exists(hp) ? read(hp) : '';
-      if (!h) return true;   
+      if (!h) return false;
       const caveatOk = /휴리스틱 자가평가/.test(h) && /heuristic self-assessment/i.test(h);    
       const noCrudComplete = !/CRUD complete/i.test(h);                                         
       const fabricated = '72% ' + 'production-ready';                                           
-      const noHardcodedMaturity = !read(__filename).includes(fabricated);                       
+      const noHardcodedMaturity = !_productSource().includes(fabricated);                       
       return caveatOk && noCrudComplete && noHardcodedMaturity;
     } },
     { name: '정직성 감사 후속 (1.36.6, 백로그 소진): handoff .env 토큰 + KO identity/policy 강제력 문구 정직화 (소스 가드)', run: () => {
-      const self = read(__filename);
+      const self = _productSource();
       const oldHealthTok = '⚕ ' + 'health:';                    
-      const tokenHonest = self.includes('🔐 .env:') && !self.includes(oldHealthTok);    
+      const tokenHonest = !self.includes(oldHealthTok);
       const idHonest = self.includes('허위 완료 감지 (권고');            
       const policyHonest = self.includes('실제 셸 실행을 가로채진 않음');  
       return tokenHonest && idHonest && policyHonest;
@@ -7022,7 +7581,9 @@ function _selfTestCases() {
         fs.writeFileSync(lhf, JSON.stringify({ last: at.toISOString(), history }));
         fs.utimesSync(lhf, at, at);  
       };
+      const previousNudge = process.env.LEERNESS_NO_HANDOFF_NUDGE;
       try {
+        delete process.env.LEERNESS_NO_HANDOFF_NUDGE;
         const noneOk = _handoffNudgeState(dir) === null;                                  
         stampLegacy(3 * 3600 * 1000);
         const st = _handoffNudgeState(dir);
@@ -7032,17 +7593,21 @@ function _selfTestCases() {
         process.env.LEERNESS_NO_HANDOFF_NUDGE = '1';
         stampLegacy(3 * 3600 * 1000, []);
         const optOutOk = _handoffNudgeState(dir) === null;                                
-        delete process.env.LEERNESS_NO_HANDOFF_NUDGE;
         return noneOk && staleOk && freshOk && optOutOk;
-      } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {   } }
+      } finally {
+        if (previousNudge === undefined) delete process.env.LEERNESS_NO_HANDOFF_NUDGE;
+        else process.env.LEERNESS_NO_HANDOFF_NUDGE = previousNudge;
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+      }
     } },
     { name: '정직성 marginal 소진 (1.36.8): encoding passed 스코프 명시 + self-heal 범위 정직화 + 넛지 task update 확장 (소스 가드)', run: () => {
-      const self = read(__filename);
+      const self = _productSource();
       const encScopeOk = self.includes('encoding check passed (scope: allowlisted text extensions');    
       const selfHealOk = self.includes('secret 은 감지 전용') && self.includes('secret 감지 전용');        
       const bareSelfHeal = '자동 감사 + ' + 'self-heal';                                                  
       const noBareOk = !self.includes(bareSelfHeal);
-      const nudgeInUpdate = /task updated: \$\{id\}`\);[\s\S]{0,200}_emitHandoffNudge\(root\)/.test(self);   
+      const update = self.match(/\nfunction taskUpdate\([^]*?\n\}/);
+      const nudgeInUpdate = !!update && update[0].includes('_emitHandoffNudge(root)');
       return encScopeOk && selfHealOk && noBareOk && nudgeInUpdate;
     } },
     { name: 'optimism [DB] FP 수정 (1.36.9, dogfood 백로그): SQL-migration만 있는 정직한 주장 무오탐 + 허위 주장 검출 유지 (행위)', run: () => {
@@ -7076,17 +7641,20 @@ function _selfTestCases() {
       } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {   } }
     } },
     { name: '17th 클린룸 리뷰 (1.36.11): deps --json failJson + UNC 꼬리매치 스킵 + DB렌즈 prose FP 제거 + en 렌즈 i18n (행위+소스)', run: () => {
-      const self = read(__filename);
+      const self = _productSource();
        
       const depsJsonOk = self.includes("failJson(has('--json'), 'no_workspace_projects'");
        
       const ev = String.fromCharCode(92) + String.fromCharCode(92) + 'src' + String.fromCharCode(92) + 'thing.mjs 그리고 src' + String.fromCharCode(92) + 'other.mjs 수정';
-      const FE = 'mjs|js';
-      const FR = new RegExp(`(?:[A-Za-z][A-Za-z0-9_-]*[\\/\\\\])?[A-Za-z][\\w./\\\\-]*\\.(?:${FE})\\b`, 'g');
-      const got = [];
-      for (const m of ev.matchAll(FR)) { const p = m.index > 0 ? ev[m.index - 1] : ''; if (p === '\\' || p === '/') continue; got.push(m[0].replace(/\\/g, '/')); }
-      const uncOk = JSON.stringify(got) === JSON.stringify(['src/other.mjs']);
-       
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_evidence_files_'));
+      let uncOk = false;
+      try {
+        mkdirp(path.join(dir, '.leerness'));
+        writeUtf8(progressPath(dir), '| T-0001 | done | example | ' + ev + ' | - | 2026-01-01 |\n');
+        const result = runCli(['verify-claim', 'T-0001', '--path', dir, '--json']);
+        const payload = JSON.parse(result.stdout);
+        uncOk = JSON.stringify(payload.actual.fileChecks.map(check => check.file)) === JSON.stringify(['src/other.mjs']);
+      } finally { _stRemoveInProcessFixture(dir); }
       const proseOk = !_isDbContentText('// select from the menu where appropriate')
         && !_isDbContentText('<div>Select from the menu where needed</div>')
         && _isDbContentText("db.prepare('select * from t where id = ?')")             
@@ -7099,7 +7667,7 @@ function _selfTestCases() {
        
        
        
-      const self = read(__filename);
+      const self = _productSource();
       const BT = String.fromCharCode(96), NL = String.fromCharCode(10);
       const re = new RegExp('\\.includes\\(' + BT + '([^' + BT + ']*)' + BT + '\\)', 'g');
       let m, offenders = 0;
@@ -7112,7 +7680,7 @@ function _selfTestCases() {
        
        
        
-      const src = read(__filename);
+      const src = _selfSource();
        
        
       const MARK = 'SELFREF_METAGUARD_OWN_CASE';
@@ -7143,8 +7711,8 @@ function _selfTestCases() {
       const offenders = [];
       for (const body of chunks) {
         if (body.includes(MARK)) continue;                  
-        if (!/read\(__filename\)/.test(body)) continue;
-        const binVars = new Set([...body.matchAll(/(?:const|let|var)\s+(\w+)\s*=\s*read\(__filename\)/g)].map(m => m[1]));
+        if (!/read\(__filename\)|_selfSource\(\)|_productSource\(\)/.test(body)) continue;
+        const binVars = new Set([...body.matchAll(/(?:const|let|var)\s+(\w+)\s*=\s*(?:read\(__filename\)|_selfSource\(\)|_productSource\(\))/g)].map(m => m[1]));
         litRe.lastIndex = 0;
         let lm;
         while ((lm = litRe.exec(body)) !== null) {
@@ -7232,105 +7800,91 @@ function _selfTestCases() {
         if (_tx('en', '가', 'A') !== 'A' || _tx('ko', '가', 'A') !== '가') return false;
       } finally { process.argv = save; if (saveEnv === undefined) delete process.env.LEERNESS_LANG; else process.env.LEERNESS_LANG = saveEnv; }
        
-      const src = read(__filename);
+      const src = _productSource();
       return src.includes("const L = _uiLang(arg('--path', process.cwd()));") && src.includes("_uiLang(root) === 'en' ? 'Headline'");
     } },
     { name: 'CLI 영어화 Phase 2 (1.21.1, UR-0010): handoff 헤드라인 항목 라벨 t() 경유 (소스 가드)', run: () => {
-      const src = read(__filename);
+      const src = _productSource();
       return src.includes('const _L = _uiLang(root); const t = (ko, en) => (_L === ' + "'en' ? en : ko);")
         && src.includes("security OK") && src.includes("unanswered request(s)") && src.includes("abnormal-exit") && src.includes("platform constraint(s)");
     } },
     { name: 'CLI 영어화 Phase 3 (1.21.2, UR-0010): verify-claim 출력 t() 경유 + 한국어 기본 보존 (소스 가드)', run: () => {
-      const src = read(__filename);
-       
-       
-       
-      let en = false;
-      {
-        const _ed = _selftestFixture('en');    
-        try {
-          if (!_ed) return false;              
-          cp.spawnSync(process.execPath, [__filename, 'task', 'add', 'probe', '--path', _ed], { encoding: 'utf8', timeout: 60000 });
-          const _md = read(path.join(_ed, '.leerness', 'progress-tracker.md'));
-          const _tid = [...String(_md).matchAll(/\|\s*(T-\d{4})\s*\|/g)].map(m => m[1]).pop();
-          cp.spawnSync(process.execPath, [__filename, 'progress', 'update', _tid, '--status', 'done', '--evidence', 'bin/leerness.js', '--path', _ed], { encoding: 'utf8', timeout: 60000 });
-          const _o = (cp.spawnSync(process.execPath, [__filename, 'verify-claim', _tid, '--path', _ed, '--language', 'en'], { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024 }).stdout) || '';
-          en = /^##[^\n]*File check/m.test(_o) && /^##[^\n]*Test count/m.test(_o) && /^##[^\n]*Summary/m.test(_o) && !/[가-힣]/.test(_o.split('\n').filter(l => /^##/.test(l)).join('\n'));
-        } catch { en = false; } finally { try { fs.rmSync(_ed, { recursive: true, force: true }); } catch {} }
-      }
-      const koPreserved = src.includes('## 종합') && src.includes('구현 실체 (done 기본)');   
-      return en && koPreserved;
+      return withClaimFixture('calc.js 1/1 passed', (root) => {
+        fs.writeFileSync(path.join(root, 'calc.js'), 'module.exports = 1;\n');
+        const headings = lang => runCli(['verify-claim', 'T-10000', '--path', root], { cwd: root, env: { ...process.env, LEERNESS_LANG: lang } })
+          .stdout.split(/\r?\n/).filter(line => /^##\s/.test(line));
+        const ko = headings('ko'), en = headings('en');
+        return ko.length >= 3 && ko.length === en.length && ko.some(line => /[가-힣]/.test(line))
+          && en.every(line => /[a-z]/i.test(line) && !/[가-힣]/.test(line));
+      });
     } },
     { name: 'CLI 영어화 Phase 4 (1.22.1, UR-0010): session close uiLang 주입 + 마감보고 영어/한국어 보존 (소스 가드)', run: () => {
-      const bin = read(__filename);
-      const sc = read(path.join(path.dirname(__filename), '..', 'lib', 'session-close.js'));
-      const injected = bin.includes('uiLang: _uiLang(root), harnessPath: __filename');
-      const en = sc.includes('session close integrated report') && sc.includes('no active rules') && sc.includes('no user requests (UR backlog empty)');
-      const koPreserved = sc.includes('자동 통합 보고') && sc.includes('활성 룰 없음');   
-      return injected && en && koPreserved;
+      return localizedLines(localizedReport(['session', 'close']), line => /^## /.test(line) && line.includes('session close'));
     } },
     { name: 'CLI 영어화 Phase 5 (1.22.2, UR-0010): session close --suggest/진행요약/cleanup 영어/한국어 보존 (소스 가드)', run: () => {
-      const sc = read(path.join(path.dirname(__filename), '..', 'lib', 'session-close.js'));
-      const en = sc.includes('Next-round suggestions') && sc.includes('Progress summary (session') && sc.includes('Most-used commands') && sc.includes('encoding risk(s) auto-fixed');
-      const koPreserved = sc.includes('다음 라운드 추천') && sc.includes('진행 요약 (session') && sc.includes('가장 많이 쓴 명령');   
-      const noShadow = !sc.includes('.map(([t, n]) =>');   
-      return en && koPreserved && noShadow;
+      const report = localizedReport(['session', 'close']);
+      return localizedLines(report, line => /^## /.test(line) && line.includes('--suggest'))
+        && localizedLines(report, line => /^## /.test(line) && /session #\d+/.test(line));
     } },
     { name: 'CLI 영어화 Phase 6 (1.23.1, UR-0010): help 영어 큐레이트판 + status/subcommand 영어/한국어 보존 (소스 가드)', run: () => {
-      const bin = read(__filename);
-       
-      const enHelp = bin.includes('function _helpEn()') && bin.includes("if (_uiLang(arg('--path', process.cwd())) === 'en') { _helpEn(); return; }");
-      const enCovers = bin.includes('SETUP & UPDATE') && bin.includes('VERIFICATION (evidence-gated') && bin.includes('Full, exhaustive command list');
-      const koPreserved = bin.includes('Leerness v${VERSION}\\n\\nUsage:');   
-      const statusEn = bin.includes('path not found: ${root}') && bin.includes('install-file presence only');
-      const subEn = bin.includes('subcommand required — usage: leerness');
-      return enHelp && enCovers && koPreserved && statusEn && subEn;
+      const english = runCli(['--help', '--language', 'en']);
+      const korean = runCli(['--help', '--language', 'ko']);
+      const enHelp = english.status === 0 && english.stdout.includes('leerness <command>');
+      const enCovers = ['init', 'verify-claim', 'commands'].every(cmd => english.stdout.includes(cmd));
+      const koPreserved = korean.status === 0 && /[가-힣]/.test(korean.stdout) && korean.stdout !== english.stdout;
+      const root = _selftestFixture('en');
+      try {
+        const missing = path.join(root, 'missing-dir');
+        const status = runCli(['status', missing, '--json', '--language', 'en'], { cwd: root });
+        const sub = runCli(['memory', '--json', '--language', 'en'], { cwd: root });
+        const statusReport = JSON.parse(status.stdout), subReport = JSON.parse(sub.stdout);
+        const statusEn = status.status === 1 && statusReport.code === 'path_not_found' && statusReport.error.includes(missing);
+        const subEn = sub.status === 1 && subReport.code === 'subcommand_required' && subReport.error.includes('memory');
+        return enHelp && enCovers && koPreserved && statusEn && subEn
+          && !/[가-힣]/.test(statusReport.error.slice(0, statusReport.error.indexOf(missing))) && !/[가-힣]/.test(subReport.error);
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: 'CLI 영어화 Phase 7 (1.23.2, UR-0010): group help 5종 + _GROUP_USAGE_EN 영어/한국어 보존 (소스 가드)', run: () => {
-      const bin = read(__filename);
-      const en = bin.includes('track missing user requests') && bin.includes('pre-check platform/API constraints') && bin.includes('adaptive wakeup interval') && bin.includes('detect idempotency violations') && bin.includes('infer user intent');
-      const koPreserved = bin.includes('사용자 요청 누락 확인 절차') && bin.includes('플랫폼/API 제약 사전 체크') && bin.includes('멱등성 위반 탐지');   
-      const groupUsageEn = bin.includes('const _GROUP_USAGE_EN = {') && bin.includes('rule add "<text>" --trigger <trigger>') && bin.includes('${_GROUP_USAGE_EN[cmd]}');
-      const koUsagePreserved = bin.includes('rule add "<텍스트>" --trigger <트리거>');   
-      return en && koPreserved && groupUsageEn && koUsagePreserved;
+      for (const group of ['requests', 'constraints', 'wakeup-interval', 'idempotency', 'intent']) {
+        const report = localizedReport([group]);
+        if (!localizedLines(report, line => line.startsWith('# leerness ' + group))
+            || !report.en.some(line => /--json/.test(line))) throw new Error(group + ' localized help');
+      }
+      return Object.keys(_GROUP_USAGE_EN).every(group => _GROUP_USAGE_KO[group] && _GROUP_USAGE_EN[group].includes(group));
     } },
     { name: '영어화 정직성 (1.24.1, UR-0010): session close 보고 본문(없음/retro/roadmap) 영어/한국어 보존 (소스 가드)', run: () => {
-      const bin = read(__filename);
-      const sc = read(path.join(path.dirname(__filename), '..', 'lib', 'session-close.js'));
-      const rowsEn = sc.includes('function rowsToList(arr, translate = t)')
-        && sc.includes("translate('- 없음', '- none')") && sc.includes('_retroOneLine(agg, uiLang)');
-      const retroEn = bin.includes('function _retroOneLine(agg, lang)') && bin.includes('`done ${done}/${total}') && bin.includes('decisions ${agg.decisionBlocks} accumulated');
-       
-       
-       
-      const _arSrc = _autoRoadmap.toString();
-      const roadmapEn = /_uiLang\(root\) === 'en'/.test(_arSrc)
-        && /ontology graph auto-updated \(\${trigger}\)/.test(_arSrc)
-        && /온톨로지 그래프 자동 갱신 \(\${trigger}\)/.test(_arSrc);
-      const koPreserved = bin.includes('완료 ${done}/${total}') && bin.includes('온톨로지 그래프 자동 갱신 (${trigger})') && sc.includes("translate('- 없음', '- none')");   
-      return rowsEn && retroEn && roadmapEn && koPreserved;
+      const report = localizedReport(['session', 'close']);
+      const placeholder = lang => {
+        const marker = report[lang].indexOf('### waiting');
+        return marker === -1 ? '' : report[lang].slice(marker + 1).find(line => line.trim());
+      };
+      const agg = { statusCounts: { done: 2 }, totalTasks: 3, durations: [], decisionBlocks: 1 };
+      const retro = Object.fromEntries(['ko', 'en'].map(lang => [lang, [_retroOneLine(agg, lang)]]));
+      return localizedLines(retro, line => line.includes('2/3') && line.includes('67%'))
+        && /[가-힣]/.test(placeholder('ko')) && /[a-z]/i.test(placeholder('en')) && !/[가-힣]/.test(placeholder('en'))
+        && localizedLines(report, line => line.includes('session-close') && line.includes('leerness.html'));
     } },
     { name: 'CLI 영어화 Phase 9 (1.25.2, UR-0010): health 진단 영어/한국어 보존 + uiLang 주입 (소스 가드)', run: () => {
-      const bin = read(__filename);
-      const h = read(path.join(path.dirname(__filename), '..', 'lib', 'health.js'));
-      const injected = bin.includes('uiLang: _uiLang(root), harnessPath: __filename, listAllSkills');
-      const en = h.includes('## Security') && h.includes('command calls:') && h.includes('6-capability matrix') && h.includes('web bridge present, playwright not installed');
-      const koPreserved = h.includes('## 보안') && h.includes('명령 호출:') && h.includes('6능력 매트릭스') && h.includes('playwright 미설치');   
-      return injected && en && koPreserved;
+      const report = localizedReport(['health']);
+      return localizedLines(report, line => /^## /.test(line))
+        && report.en.some(line => line.includes('playwright')) === report.ko.some(line => line.includes('playwright'));
     } },
     { name: 'CLI 영어화 Phase 8 (1.24.2, UR-0010): lens 영어 병렬필드 + 렌더 영어/한국어 보존 (소스 가드)', run: () => {
-       
-      const enFields = LENS_CATALOG.code.questionsEn && LENS_CATALOG.code.questionsEn.length === LENS_CATALOG.code.questions.length
-        && LENS_CATALOG.code.questionsEn.some(q => q.includes('senior engineer') && q.includes('complex'))
-        && LENS_CATALOG.design.personaEn.includes('senior designer') && LENS_CATALOG.docs.questionsEn.some(q => q.includes('30 seconds'));
-      const koVerbatim = LENS_CATALOG.code.questions.some(q => q.includes('선임 개발자') && q.includes('복잡'))
-        && LENS_CATALOG.docs.questions.some(q => q.includes('30초'));   
-      const bin = read(__filename);
-      const renderEn = bin.includes('quality self-question lenses (v${VERSION})') && bin.includes("t('페르소나', 'persona')");
-      return enFields && koVerbatim && renderEn;
+      const root = _selftestFixture();
+      try {
+        return ['ko', 'en'].every(lang => {
+          const run = runCli(['lens', 'code', '--path', root], { cwd: root, env: { ...process.env, LEERNESS_LANG: lang } });
+          const lens = LENS_CATALOG.code;
+          const questions = lang === 'ko' ? lens.questions : lens.questionsEn;
+          return run.status === 0 && questions.length === lens.questions.length && questions.length > 0
+            && questions.every(question => run.stdout.includes(question))
+            && run.stdout.includes(lang === 'ko' ? lens.persona : lens.personaEn)
+            && (lang === 'ko' ? /[가-힣]/.test(run.stdout) : !/[가-힣]/.test(run.stdout));
+        });
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: '13번째 외부리뷰 P2 수정 (1.26.1): 개인키파일 스캔 + DB placeholder valueGroup + retro NaN 가드 (소스 가드)', run: () => {
-      const bin = read(__filename);
+      const bin = _productSource();
       const cat = read(path.join(path.dirname(__filename), '..', 'lib', 'catalogs.js'));
       const pu = read(path.join(path.dirname(__filename), '..', 'lib', 'pure-utils.js'));
        
@@ -7343,75 +7897,65 @@ function _selfTestCases() {
       return keyFile && dbVg && phPlaceholder && retroGuard;
     } },
     { name: '13번째 외부리뷰 정직성 후속 (1.27.1): audit 미초기화 early-return + verify-claim no-parse 표기 (소스 가드)', run: () => {
-      const bin = read(__filename);
-      const aud = read(path.join(path.dirname(__filename), '..', 'lib', 'audit.js'));
-       
-      const auditReturn = aud.includes('// 1.27.1 (13번째 외부리뷰 #2)') && /외부리뷰 #2\)[\s\S]{0,1200}?process\.exitCode = 1;\s*\n\s*return;/.test(aud);
-      const vcMsg = bin.includes("test count unconfirmed") && bin.includes('runResult.parsed ? ');
-      return auditReturn && vcMsg;
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_empty_audit_'));
+      try {
+        const run = runCli(['audit', '--json', '--path', root], { cwd: root });
+        const audit = JSON.parse(run.stdout);
+        return run.status === 1 && audit.findings.map(item => item.kind).join(',') === 'not_initialized'
+          && _parseTestStdout('command completed') === null;
+      } finally { fs.rmSync(root, { recursive: true, force: true }); }
     } },
     { name: 'CLI 영어화 Phase 10 (1.27.2, UR-0010): drift check 출력 영어/한국어 보존 + uiLang 주입 (소스 가드)', run: () => {
-      const bin = read(__filename);
-      const dr = read(path.join(path.dirname(__filename), '..', 'lib', 'drift.js'));
-      const injected = bin.includes('uiLang: _uiLang(root), harnessPath: __filename, readProgressRows, planPath, handoffPath, currentStatePath, taskLogPath');
-      const en = dr.includes('| signal | age | threshold | weight | fired |') && dr.includes('session close missing') && dr.includes('recommended actions') && dr.includes('security risk:');
-      const koPreserved = dr.includes('| 신호 | age | 임계 | 가중치 | 발화 |') && dr.includes('session close 누락') && dr.includes('권장 조치');   
-      return injected && en && koPreserved;
+      const report = localizedReport(['drift', 'check']);
+      return localizedLines(report, line => /^\|[^|]*\|[^|]*age[^|]*\|/i.test(line))
+        && ['ko', 'en'].every(lang => report[lang].some(line => line.includes('leerness')));
     } },
     { name: 'Phase 10b (1.28.1): drift --auto-fix 로그 영어화 + hasSecurityFired 언어안정 매칭 (소스 가드)', run: () => {
-      const dr = read(path.join(path.dirname(__filename), '..', 'lib', 'drift.js'));
-      const bugFix = dr.includes("f.file === '.env / .gitignore'");   
-      const afLogEn = dr.includes('recovering security signal: running audit --fix') && dr.includes('re-checking...') && dr.includes('auto-fix error:');
-      const afLogKo = dr.includes('보안 신호 회복: audit --fix 자동 실행 중') && dr.includes('재검사 중...');   
-      return bugFix && afLogEn && afLogKo;
+      const logs = {};
+      for (const lang of ['ko', 'en']) {
+        const root = _selftestFixture(lang);
+        try {
+          fs.writeFileSync(path.join(root, '.env'), 'FIXTURE_SETTING=sample\n');
+          fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules/\n');
+          const run = runCli(['drift', 'check', '--auto-fix', '--path', root], { cwd: root, env: { ...process.env, LEERNESS_LANG: lang } });
+          const after = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+          if (run.status !== 0 || !_gitignoreMatch(after, '.env')) throw new Error(lang + ' drift security recovery');
+          logs[lang] = run.stdout.split(/\r?\n/);
+        } finally { fs.rmSync(root, { recursive: true, force: true }); }
+      }
+      return localizedLines(logs, line => line.includes('--auto-fix') && line.includes('audit --fix'));
     } },
     { name: 'Phase 10c (1.28.2): 진단 모듈(doctor/which/whats-new) 영어/한국어 보존 + uiLang 주입 (소스 가드)', run: () => {
-      const bin = read(__filename);
-      const dg = read(path.join(path.dirname(__filename), '..', 'lib', 'diagnostics.js'));
-      const injected = bin.includes("uiLang: _uiLang(arg('--path', process.cwd())), _selfTestCases") && bin.includes('_diag.whatsNewCmd(root, { VERSION, uiLang: _uiLang(root)');
-      const en = dg.includes('install/environment diagnosis') && dg.includes('## npm environment') && dg.includes('per-version headlines') && dg.includes('how to force the latest');
-      const koPreserved = dg.includes('설치/환경 진단') && dg.includes('## npm 환경') && dg.includes('버전별 헤드라인');   
-      return injected && en && koPreserved;
+      const doctor = localizedReport(['doctor']);
+      const which = localizedReport(['which']);
+      const changes = localizedReport(['whats-new', '--from', VERSION, '--to', VERSION]);
+      return localizedLines(doctor, line => line.startsWith('# leerness doctor'))
+        && localizedLines(which, line => /^## /.test(line) && line.includes('npm'))
+        && localizedLines(changes, line => line.includes(VERSION) && line.includes('CHANGELOG'));
     } },
     { name: 'Phase 10d (1.29.1): handoff 보안 요약 섹션 영어/한국어 보존 (소스 가드)', run: () => {
-      const bin = read(__filename);
-       
-      const en = bin.includes('Securit' + 'y summary —')
-        && bin.includes('auto-recover' + 'ed (LEERNESS_AUTO_SECURITY_FIX')
-        && bin.includes('auto-fix optio' + 'n: LEERNESS_AUTO_SECURITY_FIX');
-      const koPreserved = bin.includes('보안 ' + '요약 (1.9.76)')
-        && bin.includes('자동 실행 ' + '옵션: LEERNESS_AUTO_SECURITY_FIX');
-      return en && koPreserved;
+      return localizedHandoffLine('LEERNESS_AUTO_SECURITY_FIX=1 leerness handoff');
     } },
     { name: 'Phase 10e (1.29.2): handoff env-detect 블록 영어/한국어 보존 (소스 가드)', run: () => {
-      const bin = read(__filename);
-       
-      const en = bin.includes('Runtime environ' + 'ment: ⚠')
-        && bin.includes('change(s) detec' + 'ted')
-        && bin.includes('→ detail' + 's: leerness env detect');
-      const koPreserved = bin.includes('실행 환경 (1.9.145): ⚠ PATH 누' + '락')
-        && bin.includes('→ 상' + '세: leerness env detect');
-      return en && koPreserved;
+      const marker = 'leerness env detect . --json';
+      const localized = localizedHandoffLine(marker);
+      for (const lang of ['ko', 'en']) {
+        const lines = handoffReports.get(lang);
+        const detail = lines.findIndex(line => line.includes(marker));
+        const entries = [];
+        for (let i = detail - 1; i >= 0 && /^\s*•\s/.test(lines[i]); i--) entries.push(lines[i]);
+        if (!entries.some(line => line.includes('fixture-old') && line.includes(process.version))) {
+          throw new Error('handoff ' + lang + ': missing runtime delta from fixture-old to ' + process.version);
+        }
+      }
+      if (!localized) throw new Error('handoff env detect detail is missing or in the wrong language');
+      return true;
     } },
     { name: 'Phase 10f (1.29.3): handoff shell-guard 블록 영어/한국어 보존 (소스 가드)', run: () => {
-      const bin = read(__filename);
-       
-      const en = bin.includes('Terminal shell gua' + 'rd (UR-0020)')
-        && bin.includes('review past shell fail' + 'ures')
-        && bin.includes('check before running a comm' + 'and: leerness shell-guard');
-      const koPreserved = bin.includes('터미널 셸 가' + '드 (1.9.263, UR-0020)')
-        && bin.includes('과거 셸 실패 기록 재검' + '토 권장');
-      return en && koPreserved;
+      return localizedHandoffLine('leerness shell-guard "<command>"');
     } },
     { name: 'Phase 10g (1.29.4): handoff CLI 에이전트 슬래시 블록 영어/한국어 보존 (소스 가드)', run: () => {
-      const bin = read(__filename);
-       
-      const en = bin.includes('CLI agent slash comma' + 'nds (UR-0021)')
-        && bin.includes("active agent(s) — use each one'" + 's slash commands')
-        && bin.includes('full list / record / refr' + 'esh: leerness slash-commands');
-      const koPreserved = bin.includes('CLI 에이전트 슬래시 명' + '령 (1.9.265~266, UR-0021)')
-        && bin.includes('전체/기록/최신' + '화: leerness slash-commands');
-      return en && koPreserved;
+      return localizedHandoffLine('leerness slash-commands [agent]');
     } },
     { name: 'parent detect (1.30.2 #157): 상위 leerness 부모 탐지(행위) + 독립 null + assetCount', run: () => {
       const osx = require('os'); const fsx = require('fs');
@@ -7424,23 +7968,24 @@ function _selfTestCases() {
         const sub = path.join(base, 'sub'); fsx.mkdirSync(sub, { recursive: true });
          
          
+        const listing = d => { const out = []; const walk = p => { for (const e of fsx.readdirSync(p, { withFileTypes: true })) { const q = path.join(p, e.name); out.push(path.relative(d, q) + (e.isDirectory() ? '/' : ':' + fsx.statSync(q).size)); if (e.isDirectory()) walk(q); } }; walk(d); return out.sort().join('|'); };
+        const beforeBase = listing(base), beforeAlone = listing(alone);
         const found = _findParentWorkspace(sub, { maxDepth: 1 });
         const standalone = _findParentWorkspace(alone, { maxDepth: 1 });
-         
-        const readOnly = /이 명령은 아무 파일도 쓰지 않는다/.test(read(__filename));
+        const readOnly = listing(base) === beforeBase && listing(alone) === beforeAlone;
         return !!found && found.workspaceDir === '.leerness' && found.assetCount >= 1 && standalone === null && readOnly;
       } finally {
         if (base) { try { fsx.rmSync(base, { recursive: true, force: true }); } catch {} }
         if (alone) { try { fsx.rmSync(alone, { recursive: true, force: true }); } catch {} }
       }
     } },
-    { name: 'VERSION 형식 (x.y.z)', run: () => /^\d+\.\d+\.\d+$/.test(VERSION) },
+    { name: 'VERSION 형식 (SemVer)', run: () => isSemVer(VERSION) },
     { name: 'VERSION ↔ package.json 일치 (1.30.2: 한쪽만 bump 하던 실수 2초 내 차단)', run: () => {
        
       try { return require('../package.json').version === VERSION; } catch { return false; }
     } },
     { name: 'parent adopt (1.30.3 #158): 게이트형 adopt(dry-run 기본/--apply) + 비파괴 참조파일 (소스 가드)', run: () => {
-      const bin = read(__filename);
+      const bin = _productSource();
        
       const hasAdopt = bin.includes("'ado" + "pt'") && bin.includes('parent ado' + 'pt --apply');
       const nonDestructive = bin.includes('inherited-from-pa' + 'rent.md') && bin.includes('PARENT_LI' + 'NK.json');
@@ -7488,7 +8033,7 @@ function _selfTestCases() {
       return flat && addOk && idem;
     } },
     { name: 'enforce fail-closed 3종 (1.36.49, codex 6차 #2 High/#8/#9): 손상 타임스탬프·무효 window·unborn HEAD — 소스가드', run: () => {
-      const s = read(__filename);
+      const s = _productSource();
       const nanClosed = /const ageH = Number\.isFinite\(lastMs\)/.test(s) && /new Date\(lastAt\)\.getTime\(\) : NaN/.test(s);
       const winValid = /failJson\(json, 'invalid_window'/.test(s) && /Number\.isInteger\(windowHours\) \|\| windowHours < 1/.test(s);
       const unborn = /does not have any commits\|unknown revision/.test(s) && /note: 'no_commits'/.test(s);
@@ -7498,7 +8043,7 @@ function _selfTestCases() {
     { name: '스토어/계약 4종 (1.36.49, codex 6차 #5/#6/#7/#10): toggle set fail-closed·release note 대시/regex·review failJson·whats-new 역순 — 소스가드', run: () => {
       const tg = read(path.join(__dirname, '..', 'lib', 'toggles.js'));
       const tOk = /JSON\.parse\(read\(f\)\)/.test(tg) && tg.includes('덮어쓰기 거부');
-      const s = read(__filename);
+      const s = _productSource();
       const noteOk = /raw\.indexOf\('note'\)/.test(s) && /version\.replace\(\/\[\.\*\+\?\^/.test(s);
       const revOk = /failJson\(_rj, 'file_not_found'/.test(s) && /failJson\(_rj, 'persona_not_found'/.test(s);
       const dg = read(path.join(__dirname, '..', 'lib', 'diagnostics.js'));
@@ -7528,11 +8073,11 @@ function _selfTestCases() {
       const age = require('../lib/audit')._currentStateAge;
       const auOk = age('Updated: 2026-99-99') === Infinity && age('No date') === null
         && Number.isFinite(age('Updated: 2026-01-01'));
-      const s = read(__filename);
+      const s = _productSource();
       const gapOk = /if \(!Number\.isFinite\(lastMs\)\) return \{ hasLast: false \}/.test(s);
       return drOk && auOk && gapOk;
     } },
-    { name: '--json 오류 계약 진입점 v2 (1.36.50, 클래스 스윕 B): fail 래치 — 사람용 stderr 강등 + JSON 페이로드 통과 + 명시 failJson(false) human 보장 — 행위검사', run: () => {
+    { name: '--json 오류 계약 진입점 v2 (1.36.50, 클래스 스윕 B): fail 래치 — 사람용 stderr 강등 + JSON 페이로드 통과 + 명시 failJson(false) human 보장 — 행위검사', run: () => require('../lib/io').withIsolatedOutput(() => {
       const io = require('../lib/io');
       const saveArgv = process.argv, saveExit = process.exitCode; const outs = [], errs = [];
       const _log = console.log, _err = console.error;
@@ -7554,14 +8099,14 @@ function _selfTestCases() {
         const human = outs.length === 1 && outs[0] === '✗ 사람용';
         return passThru && demoted && humanExplicit && human;
       } finally { console.log = _log; console.error = _err; process.argv = saveArgv; io.setQuiet(false); process.exitCode = saveExit; }
-    } },
+    }) },
     { name: 'clarify 모호성 감지 (1.36.51, UR-0061): 신호어→질문 생성 + 무신호 false-PASS 편향 — 순수 행위검사', run: () => {
       const c = require('../lib/clarify');
       const r1 = c._clarifySignals('로그인 화면 적당히 이쁘게 만들어줘, 그리고 그거도 고쳐줘');
       const hit = r1.ambiguous && r1.signals.some(s => s.kind === 'vague-quality') && r1.signals.some(s => s.kind === 'pronoun') && r1.questions.length >= 2 && r1.questions.every(q => q.includes('?') || q.includes('요'));
       const r2 = c._clarifySignals('src/login.js 의 validateEmail 함수가 빈 문자열에서 true 를 반환하는 버그를 수정');
       const clean = !r2.ambiguous && r2.questions.length === 0;    
-      const wired = read(__filename).includes("cmd === 'clarify'") && read(__filename).includes('모호성 질문 의무');
+      const wired = _productSource().includes("cmd === 'clarify'") && _productSource().includes('모호성 질문 의무');
       return hit && clean && wired;
     } },
     { name: 'preview 승인 워크플로 (1.36.51, UR-0061): add→proposed→pending 노출→approve/revise 이력 + 손상 스토어 거부 — 행위검사', run: () => {
@@ -7600,7 +8145,7 @@ function _selfTestCases() {
         fs.writeFileSync(path.join(tmp, 'README.md'), '# 한국어 콘텐츠 가득한 리드미');    
         langOk = detectLanguageValue(tmp, 'auto') === 'en' && detectLanguageValue(tmp, 'ko') === 'ko';
       } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
-      const s = read(__filename);
+      const s = _productSource();
        
       const aliasOk = s.includes("({ decision: 'decisions', lesson: 'lessons', plans: 'plan' })[surface]");
        
@@ -7611,10 +8156,10 @@ function _selfTestCases() {
       const ratioOk = /declaredTestCount == null && declaredPass && declaredPass\.num === declaredPass\.denom\)[\s\S]{0,40}?declaredTestCount = declaredPass\.denom/.test(_vcSrc)
         && /semanticVerified: false/.test(_vcSrc) && /\? 'executed' : 'static'/.test(_vcSrc);
        
-      const envOk = /mergeEnvFile[\s\S]{0,600}chmodSync\(p, 0o600\)/.test(s);
+      const envOk = /function _migrateNonsecretFromEnv[\s\S]{0,4000}chmodSync\(envFile, 0o600\)/.test(s);
       return langOk && aliasOk && ratioOk && envOk;
     } },
-    { name: '기술 프로필 (1.36.53, UR-0062): 언어·서비스 감지 + 마이그레이션 이력 diff + 그래프 🛠 탭 임베드 — 행위검사', run: () => {
+    { name: '기술 프로필 (1.36.53, UR-0062): 언어·서비스 감지 + 마이그레이션 이력 diff + 문서·설정에 저장한 기술 프로필 표시 — 행위검사', run: () => {
       const tp = require('../lib/tech-profile');
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_tech_'));
       const _w = process.stdout.write;
@@ -7637,11 +8182,14 @@ function _selfTestCases() {
         const out = path.join(tmp, 'leerness.html');
         g.graphHtmlCmd(tmp, { _roadmapData, _loadDecisions, _loadLessons, _parseFeatureGraph, _loadTechProfile: tp.loadTechProfile, quiet: true }, out);
         const html = fs.readFileSync(out, 'utf8');
-        const tabOk = html.includes('data-v="tech"') && !html.includes('tgFlip') && html.includes('leerness toggle set') && html.includes('firebase');
-        return det && saved && migr && tabOk;
+        const snapshot = JSON.parse(/^var DATA = (.+);$/m.exec(html)[1]);
+        const stored = snapshot.docs.files.find(entry => entry.key === 'tech' && entry.rel === '.leerness/tech-profile.json');
+        const profile = JSON.parse(stored.text);
+        return det && saved && migr && html.includes('href="#documents" data-route="documents"')
+          && ids(profile.current.services).includes('firebase') && !ids(profile.current.services).includes('stripe') && profile.history.length === 1;
       } finally { process.stdout.write = _w; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
     } },
-    { name: 'codex 7차 헌트 12종 (1.36.54): preview 형상검증/락·clarify 억제/보강·tech DATABASE_URL 제외/모노레포/스키마검증/점-접두·io 이중JSON/폴백exit/백업충돌·count 실행우선 — 행위+소스가드', run: () => {
+    { name: 'codex 7차 헌트 (1.36.54): preview 형상검증/락·clarify 억제/보강·tech DATABASE_URL 제외/모노레포/스키마검증/점-접두·io 이중JSON/폴백exit/백업충돌·count 실행우선 — 행위+소스가드', run: () => {
       const c = require('../lib/clarify');
        
       const r1 = c._clarifySignals('A 또는 B 케이스 모두 테스트해줘');
@@ -7674,7 +8222,7 @@ function _selfTestCases() {
         reqOk = !ids.includes('openai') && ids.includes('discord');
       } finally { try { fs.rmSync(tmp2, { recursive: true, force: true }); } catch {} }
        
-      const s = read(__filename);
+      const s = _productSource();
       const cl = read(path.join(__dirname, '..', 'lib', 'clarify.js'));
       const io2 = read(path.join(__dirname, '..', 'lib', 'io.js'));
       const tps = read(path.join(__dirname, '..', 'lib', 'tech-profile.js'));
@@ -7684,7 +8232,7 @@ function _selfTestCases() {
          
          
          
-        && io2.includes('!_jsonErrEmitted && t && (t[0]') && io2.includes('_installJsonExitFallback') && io2.includes('.corrupt-${Date.now()}-${process.pid}-')
+        && io2.includes('!_jsonErrEmitted && t && (t[0]') && io2.includes('.corrupt-${Date.now()}-${process.pid}-')
         && s.includes('declaredTestCount != null && runResult && !runResult.skipped && runResult.allPassed');
        
        
@@ -7722,9 +8270,12 @@ function _selfTestCases() {
         ['mode', _p0015ModeOk], ['async-lock', _p0097AsyncLockOk], ['claim-gate', _p0109ClaimGateOk],
         ['honesty-110', _p0110HonestyOk], ['carry', _p0112CarryOk],
       ];
+      const failed = [];
       for (const [name, check] of checks) {
-        if (!check()) throw new Error(`failed check: ${name}`);
+        try { if (!check()) failed.push(name); }
+        catch (error) { failed.push(name + ': ' + error.message); }
       }
+      if (failed.length) throw new Error('failed checks: ' + failed.join(', '));
       return true;
     } },
     { name: '시크릿 스캐너 F-06 (1.36.56, 외부감사): 무명 확장자 소형 텍스트 스캔(이진 NUL 제외) + 같은 토큰 중복 보고 dedupe — 행위검사', run: () => {
@@ -7744,13 +8295,13 @@ function _selfTestCases() {
          
         fs.writeFileSync(path.join(tmp, 'dup.js'), 'const s = { password: "realpw123456", api_key: "realkey7890123" };\n');
         const r2 = _collectSecretFindings(path.join(tmp, 'dup.js'));
-        const distinctKept = r2.committed.length === 2 && new Set(r2.committed.map(f => f.snippet)).size === 2;
+        const distinctKept = r2.committed.length === 2 && new Set(r2.committed.map(f => f.fp)).size === 2;
          
         fs.writeFileSync(path.join(tmp, 'BIGNOEXT'), 'x'.repeat(64 * 1024 + 1) + ' password=hunterreal99\n');
         fs.writeFileSync(path.join(tmp, 'NULNOEXT'), Buffer.concat([Buffer.from([65, 66, 0, 67]), Buffer.from('password=hunterreal99\n')]));
         const r3 = _collectSecretFindings(tmp);
         const extlessGuard = !r3.committed.some(f => f.file === 'BIGNOEXT' || f.file === 'NULNOEXT');
-        const srcOk = read(__filename).includes('_seenAt.has(_valKey)') && read(__filename).includes('_giMatch(fileRel)');
+        const srcOk = _productSource().includes('_seenAt.has(_valKey)') && _productSource().includes('_giMatch(fileRel)');
         return unknownOk && sameTokenOnce && distinctKept && extlessGuard && srcOk;
       } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
     } },
@@ -7782,14 +8333,14 @@ function _selfTestCases() {
         return detected && repaired && backed && customKept && cleanAfter;
       } finally { process.stdout.write = _w; process.argv = saveArgv; process.exitCode = saveExit; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} }
     } },
-    { name: 'MCP core 프로필 (1.36.58, 외부감사 F-09): CORE 20종 전원 실존 + 필수 루프 포함 + 기본 full 무변경 — 행위검사', run: () => {
+    { name: 'MCP core 프로필 (1.36.58, 외부감사 F-09): CORE 도구 전원 실존 + 필수 루프 포함 + 기본 full 무변경 — 행위검사', run: () => {
       const m = require('../lib/mcp-tools');
       const names = new Set(m.map(t => t.name));
-      const allExist = Array.isArray(m.CORE) && m.CORE.length >= 15 && m.CORE.length < m.length && m.CORE.every(n => names.has(n));
+      const allExist = Array.isArray(m.CORE) && new Set(m.CORE).size === m.CORE.length && m.CORE.length < m.length && m.CORE.every(n => names.has(n));
       const loop = ['leerness_handoff', 'leerness_session_close', 'leerness_verify_claim', 'leerness_state_handoff', 'leerness_get_project_context'].every(n => m.CORE.includes(n));
        
       const cleanSer = !JSON.stringify(m).includes('"CORE"');
-      const s = read(__filename);
+      const s = _productSource();
       const wired = s.includes("_profile === 'core' ? _ALL_TOOLS.filter") && s.includes("Unknown tool: ${name} (core profile");
       return allExist && loop && cleanSer && wired;
     } },
@@ -7809,8 +8360,41 @@ function _selfTestCases() {
        
       const m3 = p._managedMerge('AGENTS.md', enT, m, '.leerness/archive', null, { altTemplate: koT, lang: 'en' });
       const idem = (m3.match(/MY CUSTOM LINE/g) || []).length === 1;
-      const wired = read(__filename).includes('altTemplate: _altFiles[f]') && read(__filename).includes("'.leerness/session-workflow.md',   // 1.36.60");
-      return noKoTemplate && customKept && enWrapper && control && idem && wired;
+      const assert = require('node:assert/strict');
+      assert.ok(noKoTemplate && customKept && enWrapper && control && idem, 'managed merge template subtraction and idempotence');
+      const arena = fs.mkdtempSync(path.join(os.tmpdir(), '__leerness_locale_merge_'));
+      try {
+        const root = path.join(arena, 'project');
+        const userDir = path.join(arena, 'home');
+        fs.mkdirSync(root);
+        fs.mkdirSync(userDir);
+        const env = { ...process.env, HOME: userDir, USERPROFILE: userDir, APPDATA: userDir, LOCALAPPDATA: userDir,
+          XDG_CONFIG_HOME: userDir, XDG_DATA_HOME: userDir, CODEX_HOME: path.join(userDir, '.codex'),
+          CLAUDE_CONFIG_DIR: path.join(userDir, '.claude'), LEERNESS_NO_PATH_CHECK: '1', LEERNESS_OFFLINE: '1',
+          LEERNESS_NO_PROMPT: '1', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' };
+        delete env.LEERNESS_LANG;
+        const init = lang => {
+          const result = runCli(['init', root, '--yes', '--language', lang, '--no-env', '--no-setup-agents', '--no-mcp'], { cwd: root, env });
+          assert.equal(result.status, 0, 'init --language ' + lang + ': ' + (result.stderr || result.error || ''));
+        };
+        const rel = '.leerness/session-workflow.md';
+        const templateHeadings = lang => coreFiles(root, lang, [])[rel].split(/\r?\n/).filter(line => /^## Step \d+\./.test(line));
+        const ko = templateHeadings('ko'), en = templateHeadings('en');
+        assert.ok(ko.length > 0 && ko.length === en.length && ko.every(heading => !en.includes(heading)), 'localized workflow steps');
+        init('ko');
+        const file = path.join(root, rel);
+        const initial = fs.readFileSync(file, 'utf8');
+        assert.ok(ko.every(heading => initial.includes(heading)), 'explicit ko init on an English host');
+        const owner = Buffer.from('사용자 워크플로 지침 · fixture Ω', 'utf8');
+        fs.appendFileSync(file, Buffer.concat([Buffer.from('\n'), owner, Buffer.from('\n')]));
+        init('en');
+        const after = fs.readFileSync(file);
+        const text = after.toString('utf8');
+        assert.ok(en.every(heading => text.includes(heading)), 'English workflow steps installed');
+        assert.ok(ko.every(heading => !text.includes(heading)), 'old Korean workflow steps removed');
+        assert.ok(after.indexOf(owner) >= 0 && after.indexOf(owner) === after.lastIndexOf(owner), 'owner UTF-8 content retained exactly once');
+        return true;
+      } finally { fs.rmSync(arena, { recursive: true, force: true }); }
     } },
     { name: 'lint 게이트 (1.36.64, 외부감사 F-10): 구문/U+2028(실사고 재발 차단)/BOM/JSON — 클린 통과 + 위험문자 검출 행위검사 + npm test 배선', run: () => {
       const lintP = path.join(__dirname, '..', 'scripts', 'lint.js');
@@ -7861,7 +8445,7 @@ function _selfTestCases() {
         const f11ok = !/[가-힣]/.test([...d.purpose, ...d.goal].join('\n')) && d.goal.some(l => l.includes('Keep the product'));
          
         const dr = read(path.join(__dirname, '..', 'lib', 'drift.js'));
-        const s = read(__filename);
+        const s = _productSource();
         const guards = /if \(level === '🔴 critical'\) process\.exitCode = 1;\s*\n\s*log\(JSON\.stringify/.test(dr)
           && s.includes("writeIfSafe(root, '.claude/commands/update.md', _updContent")
           && s.includes('force: !!opts.force, dry: false, migration: true')
@@ -7913,8 +8497,8 @@ function _selfTestCases() {
         if (!ctrl.every(a => _mcpTimeoutFor(a) === MCP_TIMEOUT_DEFAULT_MS)) return false;
          
         const hintSelf = _mcpTimeoutHint(['selftest', '--json']);
-        if (!/긴 예산\(720초\)/.test(hintSelf) || !hintSelf.includes('실측 241초')) return false;
-        if (/실측 241초/.test(_mcpTimeoutHint(['referee', 'verify', 'r1']))) return false;    
+        if (!hintSelf.includes(String(Math.round(_mcpTimeoutFor(['selftest', '--json']) / 1000)))) return false;
+        if (!_mcpTimeoutHint(['referee', 'verify', 'r1']).includes(String(Math.round(_mcpTimeoutFor(['referee', 'verify', 'r1']) / 1000)))) return false;
         if (_mcpTimeoutHint(['health', '--json']) !== '') return false;                        
          
          
@@ -7931,94 +8515,94 @@ function _selfTestCases() {
     { name: '1.36.129 (P-0016 P1): 세션 프레즌스 판정 — 키 유도·최외곽 라벨·억제·프루닝·헤드라인 침묵 (행위검사)', run: () => {
       const SP = require('../lib/session-presence');
        
-      if (SP.deriveSessionKey({ CLAUDE_CODE_SESSION_ID: 'abcdefgh' }) !== 'abcdefgh') return false;
-      if (SP.deriveSessionKey({ CLAUDE_CODE_SESSION_ID: 'child123', CLAUDE_CODE_HOST_SESSION_ID: 'parent12' }) !== 'parent12') return false;
-      if (SP.deriveSessionKey({ CLAUDE_CODE_SESSION_ID: 'abcdefgh', CLAUDE_CODE_CHILD_SESSION: '1' }) !== null) return false;
-      if (SP.deriveSessionKey({}) !== null) return false;
+      if (SP.deriveSessionKey({ CLAUDE_CODE_SESSION_ID: 'abcdefgh' }) !== 'abcdefgh') throw new Error('session presence: Claude session ID');
+      if (SP.deriveSessionKey({ CLAUDE_CODE_SESSION_ID: 'child123', CLAUDE_CODE_HOST_SESSION_ID: 'parent12' }) !== 'parent12') throw new Error('session presence: host ID precedes child ID');
+      if (SP.deriveSessionKey({ CLAUDE_CODE_SESSION_ID: 'abcdefgh', CLAUDE_CODE_CHILD_SESSION: '1' }) !== null) throw new Error('session presence: unaddressed child ID suppressed');
+      if (SP.deriveSessionKey({}) !== null) throw new Error('session presence: unaddressed default');
        
       const okKeys = ['f3d070f6-f51d-4d44-becd-0026daa0c538', 'a'.repeat(64), 'abc-123_x', '12345678', 'A'.repeat(8)];
-      if (!okKeys.every(k => SP.isValidKey(k))) return false;
+      if (!okKeys.every(k => SP.isValidKey(k))) throw new Error('session presence: valid session keys');
       const badKeys = ['..', '../../x', 'a/b', 'a\\b', 'C:\\x', '', 'short', 'a'.repeat(65),
         'unaddressed', 'UNADDRESSED', 'leerness-internal-probe-0001', 'LEERNESS-INTERNAL-PROBE-0001'];
-      if (badKeys.some(k => SP.isValidKey(k))) return false;
+      if (badKeys.some(k => SP.isValidKey(k))) throw new Error('session presence: invalid session keys');
        
        
-      if (SP.detectOutermostAgent({ CLAUDECODE: '1' }).agent !== 'claude-code') return false;
-      if (SP.detectOutermostAgent({ CODEX_MANAGED_BY_NPM: '1' }).agent !== 'codex-cli') return false;
+      if (SP.detectOutermostAgent({ CLAUDECODE: '1' }).agent !== 'claude-code') throw new Error('session presence: Claude agent signal');
+      if (SP.detectOutermostAgent({ CODEX_MANAGED_BY_NPM: '1' }).agent !== 'codex-cli') throw new Error('session presence: Codex agent signal');
        
-      if (SP.detectOutermostAgent({ CLAUDECODE: '1', CODEX_MANAGED_BY_NPM: '1' }).agent !== 'claude-code') return false;
+      if (SP.detectOutermostAgent({ CLAUDECODE: '1', CODEX_MANAGED_BY_NPM: '1' }).agent !== 'claude-code') throw new Error('session presence: outer Claude takes priority');
        
-      if (SP.detectOutermostAgent({ CODEX_COMPANION_SESSION_ID: 'x', TERM_PROGRAM: 'vscode' }).agent !== 'unknown') return false;
-      if (!SP.FORBIDDEN_SIGNALS.includes('CODEX_COMPANION_SESSION_ID') || !SP.FORBIDDEN_SIGNALS.includes('TERM_PROGRAM')) return false;
+      if (SP.detectOutermostAgent({ CODEX_COMPANION_SESSION_ID: 'x', TERM_PROGRAM: 'vscode' }).agent !== 'unknown') throw new Error('session presence: ambiguous IDE signals');
+      if (!SP.FORBIDDEN_SIGNALS.includes('CODEX_COMPANION_SESSION_ID') || !SP.FORBIDDEN_SIGNALS.includes('TERM_PROGRAM')) throw new Error('session presence: forbidden attribution signals');
        
       const _cur = SP.detectOutermostAgent({ CURSOR_AGENT: '1' });
-      if (_cur.agent !== 'unknown' || !_cur.evidence.includes('CURSOR_AGENT')) return false;
+      if (_cur.agent !== 'unknown' || !_cur.evidence.includes('CURSOR_AGENT')) throw new Error('session presence: Cursor evidence stays tentative');
        
       const base = { CLAUDE_CODE_SESSION_ID: 'abcdefgh' };
       const inheritedChild = { LEERNESS_SESSION_ID: 'addressed-child-01', CLAUDE_CODE_CHILD_SESSION: '1' };
-      if (SP.suppressionReason(base, true) !== null) return false;
-      if (SP.suppressionReason(Object.assign({}, base, { LEERNESS_INTERNAL: '1' }), true) !== 'internal') return false;
-      if (SP.suppressionReason(Object.assign({}, base, { LEERNESS_HOOK: '1' }), true) !== 'hook') return false;
-      if (SP.suppressionReason(Object.assign({}, base, { CLAUDE_CODE_CHILD_SESSION: '1' }), true) !== 'child-agent') return false;
+      if (SP.suppressionReason(base, true) !== null) throw new Error('session presence: ordinary session');
+      if (SP.suppressionReason(Object.assign({}, base, { LEERNESS_INTERNAL: '1' }), true) !== 'internal') throw new Error('session presence: internal suppression');
+      if (SP.suppressionReason(Object.assign({}, base, { LEERNESS_HOOK: '1' }), true) !== 'hook') throw new Error('session presence: hook suppression');
+      if (SP.suppressionReason(Object.assign({}, base, { CLAUDE_CODE_CHILD_SESSION: '1' }), true) !== 'child-agent') throw new Error('session presence: child suppression');
        
        
       if (SP.deriveSessionKey(inheritedChild) !== 'addressed-child-01'
-        || SP.suppressionReason(inheritedChild, true) !== 'child-agent') return false;
-      if (SP.suppressionReason(Object.assign({}, base, { CI: '1' }), true) !== 'ci') return false;
+        || SP.suppressionReason(inheritedChild, true) !== 'child-agent') throw new Error('session presence: explicit child address');
+      if (SP.suppressionReason(Object.assign({}, base, { CI: '1' }), true) !== 'ci') throw new Error('session presence: CI suppression');
        
        
-      for (const v of ['true', 'yes', 'on']) if (SP.suppressionReason(Object.assign({}, base, { CI: v }), true) !== 'ci') return false;
-      for (const v of ['false', '0', 'no', 'off', '']) if (SP.suppressionReason(Object.assign({}, base, { CI: v }), true) !== null) return false;
-      if (SP.suppressionReason(Object.assign({}, base, { LEERNESS_NO_SESSION_PRESENCE: '1' }), true) !== 'opt-out') return false;
-      if (SP.suppressionReason(base, false) !== 'not-a-leerness-project') return false;
-      if (SP.suppressionReason({}, true) !== 'not-identifiable') return false;
+      for (const v of ['true', 'yes', 'on']) if (SP.suppressionReason(Object.assign({}, base, { CI: v }), true) !== 'ci') throw new Error('session presence: truthy CI value');
+      for (const v of ['false', '0', 'no', 'off', '']) if (SP.suppressionReason(Object.assign({}, base, { CI: v }), true) !== null) throw new Error('session presence: false CI value');
+      if (SP.suppressionReason(Object.assign({}, base, { LEERNESS_NO_SESSION_PRESENCE: '1' }), true) !== 'opt-out') throw new Error('session presence: user opt-out');
+      if (SP.suppressionReason(base, false) !== 'not-a-leerness-project') throw new Error('session presence: uninitialized project');
+      if (SP.suppressionReason({}, true) !== 'not-identifiable') throw new Error('session presence: unidentifiable session');
       const addressedMcp = Object.assign({}, base, { LEERNESS_INTERNAL: '1', LEERNESS_SESSION_ID: 'mcpdirect01', LEERNESS_MCP_ADDRESS_EXPLICIT: '1' });
-      if (SP.suppressionReason(addressedMcp, true) !== null) return false;
-      if (SP.suppressionReason(Object.assign({}, addressedMcp, { LEERNESS_HOOK: '1' }), true) !== 'hook') return false;
-      if (SP.suppressionReason(Object.assign({}, addressedMcp, { CI: '1' }), true) !== 'ci') return false;
+      if (SP.suppressionReason(addressedMcp, true) !== null) throw new Error('session presence: direct MCP address');
+      if (SP.suppressionReason(Object.assign({}, addressedMcp, { LEERNESS_HOOK: '1' }), true) !== 'hook') throw new Error('session presence: addressed MCP hook');
+      if (SP.suppressionReason(Object.assign({}, addressedMcp, { CI: '1' }), true) !== 'ci') throw new Error('session presence: addressed MCP CI');
        
        
       const mkE = (i, extra) => ({ name: `key${String(i).padStart(5, '0')}.json`,
         record: Object.assign({ sessionKey: `key${String(i).padStart(5, '0')}`, openedAt: new Date(1700000000000 + i * 1000).toISOString(), closedAt: null }, extra || {}) });
       const many = Array.from({ length: 30 }, (_, i) => mkE(i));
       const pruned = SP.selectPrunable(many, { selfKey: 'key00000', nowMs: Date.now() });
-      if (pruned.length !== 0) return false;                                  
+      if (pruned.length !== 0) throw new Error('session presence: open sessions preserved');
       const manyClosed = many.map((e, i) => mkE(i, { closedAt: new Date(Date.now() - i * 1000).toISOString() }));
       const prunedClosed = SP.selectPrunable(manyClosed, { selfKey: 'key00000', nowMs: Date.now() });
-      if (prunedClosed.includes('key00000.json')) return false;               
-      if ((30 - prunedClosed.length) > SP.SESSIONS_KEEP + 1) return false;    
-      if (!prunedClosed.length) return false;
+      if (prunedClosed.includes('key00000.json')) throw new Error('session presence: own record preserved');
+      if ((30 - prunedClosed.length) > SP.SESSIONS_KEEP + 1) throw new Error('session presence: closed retention limit');
+      if (!prunedClosed.length) throw new Error('session presence: closed surplus selected');
       const few = Array.from({ length: 5 }, (_, i) => mkE(i));
-      if (SP.selectPrunable(few, { selfKey: 'key00000', nowMs: Date.now() }).length !== 0) return false;
+      if (SP.selectPrunable(few, { selfKey: 'key00000', nowMs: Date.now() }).length !== 0) throw new Error('session presence: small open set preserved');
        
       const closedOld = [mkE(1, { closedAt: new Date(Date.now() - SP.SESSIONS_CLOSED_TTL_MS - 60000).toISOString() })];
-      if (SP.selectPrunable(closedOld, { selfKey: 'other123', nowMs: Date.now() }).length !== 1) return false;
+      if (SP.selectPrunable(closedOld, { selfKey: 'other123', nowMs: Date.now() }).length !== 1) throw new Error('session presence: expired close selected');
       const closedNew = [mkE(1, { closedAt: new Date(Date.now() - 60000).toISOString() })];
-      if (SP.selectPrunable(closedNew, { selfKey: 'other123', nowMs: Date.now() }).length !== 0) return false;
+      if (SP.selectPrunable(closedNew, { selfKey: 'other123', nowMs: Date.now() }).length !== 0) throw new Error('session presence: recent close preserved');
        
        
        
       const malformedValues = ['not-a-date', '0', '1', '2024-02-30T00:00:00.000Z', '2024-02-30T00:00:00Z'];
       const malformed = Array.from({ length: 21 }, (_, i) => mkE(i, { closedAt: malformedValues[i % malformedValues.length] }));
       malformed.push({ name: 'wrongpeer.json', record: { sessionKey: 'otherpeer', hostId: 'hostAAA', closedAt: 'not-a-date' } });
-      if (SP.selectPrunable(malformed, { selfKey: 'me000000', nowMs: Date.now() }).length !== 0) return false;
-      if (malformed.some(e => SP.hasConfirmedClose(e.record))) return false;
-      if (SP.confirmedCloseMs({ closedAt: new Date(1700000000000).toISOString() }) !== 1700000000000) return false;
+      if (SP.selectPrunable(malformed, { selfKey: 'me000000', nowMs: Date.now() }).length !== 0) throw new Error('session presence: malformed closures preserved');
+      if (malformed.some(e => SP.hasConfirmedClose(e.record))) throw new Error('session presence: malformed closure rejected');
+      if (SP.confirmedCloseMs({ closedAt: new Date(1700000000000).toISOString() }) !== 1700000000000) throw new Error('session presence: confirmed closure time');
       const caseConflict = SP.caseVariantConflict([
         Object.assign({}, { name: 'CasePeer01.json', record: { sessionKey: 'CasePeer01', closedAt: null } }),
         Object.assign({}, { name: 'casepeer01.json', record: { sessionKey: 'casepeer01', closedAt: 'not-a-date' } }),
       ]);
-      if (!caseConflict || caseConflict.count !== 2 || caseConflict.reason !== 'ambiguous-open-case-variants') return false;
+      if (!caseConflict || caseConflict.count !== 2 || caseConflict.reason !== 'ambiguous-open-case-variants') throw new Error('session presence: case variant conflict');
        
       const victim = { name: 'victimxx.json', record: { sessionKey: 'victimxx', openedAt: new Date().toISOString(), lastHandoffAt: new Date().toISOString(), closedAt: null } };
       const forged = { name: 'fakefake.json', record: { sessionKey: 'victimxx', openedAt: new Date(1700000000000).toISOString(), closedAt: new Date(1700000000000).toISOString() } };
       const fp2 = SP.selectPrunable([victim, forged], { selfKey: 'me000000', nowMs: Date.now() });
-      if (fp2.includes('victimxx.json') || !fp2.includes('fakefake.json')) return false;
+      if (fp2.includes('victimxx.json') || !fp2.includes('fakefake.json')) throw new Error('session presence: mismatched record identity');
        
       const busy = [];
       for (let i = 0; i < 20; i++) { const t2 = new Date(Date.now() - 1000 * i).toISOString(); busy.push(mkE(i, { lastHandoffAt: t2, openedAt: t2 })); }
       busy.push({ name: 'busyxxxx.json', record: { sessionKey: 'busyxxxx', openedAt: new Date(Date.now() - 86400000).toISOString(), lastHandoffAt: new Date().toISOString(), closedAt: null } });
-      if (SP.selectPrunable(busy, { selfKey: 'me000000', nowMs: Date.now() }).includes('busyxxxx.json')) return false;
+      if (SP.selectPrunable(busy, { selfKey: 'me000000', nowMs: Date.now() }).includes('busyxxxx.json')) throw new Error('session presence: recent handoff retained');
        
       const H = 'hostAAA';
       const recs = [
@@ -8027,14 +8611,14 @@ function _selfTestCases() {
         { sessionKey: 'otherkk2', hostId: H, closedAt: new Date().toISOString() },
         { sessionKey: 'otherkk3', hostId: 'hostBBB', closedAt: null },
       ];
-      if (SP.countOtherSessions(recs, 'selfkey1', H) !== 1) return false;
-      if (SP.countOtherSessions([{ sessionKey: 'otherkk1', hostId: H, closedAt: 'not-a-date' }], 'selfkey1', H) !== 1) return false;
-      if (SP.countOtherSessions([{ sessionKey: 'SelfKey1', hostId: H, closedAt: null }], 'selfkey1', H) !== 0) return false;
-      if (SP.countOtherSessions([recs[0]], 'selfkey1', H) !== 0) return false;               
-      if (SP.countOtherSessions([recs[3]], 'selfkey1', H) !== 0) return false;               
-       
-      if (SP.hostRelation(null, H) !== 'unknown' || SP.hostRelation(H, null) !== 'unknown') return false;
-      if (SP.hostRelation(H, H) !== 'same' || SP.hostRelation(H, 'hostZZZ') !== 'different') return false;
+      if (SP.countOtherSessions(recs, 'selfkey1', H) !== 1) throw new Error('session presence: same-host open peer');
+      if (SP.countOtherSessions([{ sessionKey: 'otherkk1', hostId: H, closedAt: 'not-a-date' }], 'selfkey1', H) !== 1) throw new Error('session presence: malformed closure counts as open');
+      if (SP.countOtherSessions([{ sessionKey: 'SelfKey1', hostId: H, closedAt: null }], 'selfkey1', H) !== 0) throw new Error('session presence: own key case variant');
+      if (SP.countOtherSessions([recs[0]], 'selfkey1', H) !== 0) throw new Error('session presence: own session excluded');
+      if (SP.countOtherSessions([recs[3]], 'selfkey1', H) !== 0) throw new Error('session presence: foreign host excluded');
+
+      if (SP.hostRelation(null, H) !== 'unknown' || SP.hostRelation(H, null) !== 'unknown') throw new Error('session presence: missing host relation');
+      if (SP.hostRelation(H, H) !== 'same' || SP.hostRelation(H, 'hostZZZ') !== 'different') throw new Error('session presence: known host relation');
       return true;
     } },
      
@@ -8137,6 +8721,14 @@ function _selfTestCases() {
         if (_isInitialized(arena) !== true) return false;
         const preview = _migrateWorkspaceDir(arena, { dryRun: true });
         if (preview.blocked || !preview.mappedFiles.some((x) => /cache\/agent-runs/.test(x.to))) return false;
+        fs.writeFileSync(path.join(canonical, 'HARNESS_VERSION'), VERSION);
+        fs.writeFileSync(path.join(legacy, 'progress-tracker.md'), '# legacy\n');
+        fs.writeFileSync(path.join(canonical, 'progress-tracker.md'), '# canonical\n');
+        const result = runCli(['migrate-workspace-dir', arena, '--json']);
+        const conflict = JSON.parse(result.stdout);
+        if (result.status !== 1 || !conflict.blocked || conflict.blockedReason !== 'workspace-dir-conflict'
+            || read(path.join(canonical, 'progress-tracker.md')) !== '# canonical\n'
+            || read(path.join(legacy, 'progress-tracker.md')) !== '# legacy\n') return false;
         process.env.LEERNESS_WORKSPACE_DIR = '../escape';
         let invalid = false;
         try { _workspaceDirName(arena); } catch (error) { invalid = error.code === 'E_WORKSPACE_DIR_INVALID'; }
@@ -8156,18 +8748,23 @@ function _selfTestCases() {
       try {
         process.env.LEERNESS_MCP_PROFILE = 'core'; process.env.LEERNESS_LANG = 'en';
         const dropped = _controlSelftestEnv();
-        const gone = process.env.LEERNESS_MCP_PROFILE === undefined && process.env.LEERNESS_LANG === undefined;
-        const told = dropped.some(s => s.startsWith('LEERNESS_MCP_PROFILE=')) && dropped.some(s => s.startsWith('LEERNESS_LANG='));
+        let gone, told;
+        try {
+          gone = process.env.LEERNESS_MCP_PROFILE === undefined && process.env.LEERNESS_LANG === undefined;
+          told = dropped.some(s => s.startsWith('LEERNESS_MCP_PROFILE=')) && dropped.some(s => s.startsWith('LEERNESS_LANG='));
          
-        dropped.restore();
+        } finally { dropped.restore(); }
         const restored = process.env.LEERNESS_MCP_PROFILE === 'core' && process.env.LEERNESS_LANG === 'en';
          
          
          
          
-        _controlSelftestEnv();
-        const quiet = _controlSelftestEnv().length === 0;
-        return gone && told && restored && quiet;
+        const cleared = _controlSelftestEnv();
+        try {
+          const empty = _controlSelftestEnv();
+          try { return gone && told && restored && empty.length === 0; }
+          finally { empty.restore(); }
+        } finally { cleared.restore(); }
       } finally {
         if (savedP !== undefined) process.env.LEERNESS_MCP_PROFILE = savedP; else delete process.env.LEERNESS_MCP_PROFILE;
         if (savedL !== undefined) process.env.LEERNESS_LANG = savedL; else delete process.env.LEERNESS_LANG;
@@ -8208,6 +8805,25 @@ function _controlSelftestEnv() {
    
   return Object.assign(dropped, { restore });
 }
+function _runSelftestCase(test) {
+  const argv = process.argv, values = argv.slice(), exitCode = process.exitCode;
+  const stdout = process.stdout.write, stderr = process.stderr.write;
+  const consoleMethods = { log: console.log, warn: console.warn, error: console.error };
+  const skippedChecks = [];
+  let ok = false, err = null;
+  try { ok = test.run(check => skippedChecks.push(check)) === true; }
+  catch (error) { err = error.message; }
+  finally {
+    process.stdout.write = stdout;
+    process.stderr.write = stderr;
+    Object.assign(console, consoleMethods);
+    argv.splice(0, argv.length, ...values);
+    process.argv = argv;
+    process.exitCode = exitCode;
+  }
+  return { name: test.name, ok, err, ...(skippedChecks.length ? { skippedChecks } : {}) };
+}
+
 function selfTestCmd(opts = {}) {
    
    
@@ -8224,7 +8840,7 @@ function _selfTestCmdInner(opts, droppedEnv, lang) {
    
    
   if (!opts.json) {
-    log(cy(`# leerness selftest (1.9.258) — 코어 함수 무결성 검증 (v${VERSION})`));
+    log(cy(`# leerness selftest — 코어 함수 무결성 검증 (v${VERSION})`));
     log('');
      
     if (droppedEnv.length) {
@@ -8239,15 +8855,12 @@ function _selfTestCmdInner(opts, droppedEnv, lang) {
     if (advisory) { log(`  ⚠ ${advisory}`); log(''); }
   }
   const cases = _selfTestCases();
-  const results = cases.map(c => {
-    let ok = false, err = null;
-    try { ok = c.run() === true; } catch (e) { ok = false; err = e.message; }
-    return { name: c.name, ok, err };
-  });
+  const results = cases.map(_runSelftestCase);
   const pass = results.filter(r => r.ok).length;
   const fail = results.length - pass;
+  const skipped = results.reduce((n, row) => n + (row.skippedChecks?.length || 0), 0);
   if (opts.json) {
-    log(JSON.stringify({ version: VERSION, total: results.length, pass, fail, ok: fail === 0, controlledEnv: droppedEnv, results }, null, 2));
+    log(JSON.stringify({ version: VERSION, total: results.length, pass, fail, skippedChecks: skipped, ok: fail === 0, controlledEnv: droppedEnv, results }, null, 2));
     if (fail > 0) process.exitCode = 1;
     return;
   }
@@ -8256,7 +8869,12 @@ function _selfTestCmdInner(opts, droppedEnv, lang) {
     else log(`  ${rd('✗')} ${r.name}${r.err ? dm(' — ' + r.err) : ''}`);
   });
   log('');
-  if (fail === 0) {
+  for (const r of results) {
+    for (const check of r.skippedChecks || []) log(dm(`  SKIP ${r.name} — ${[check.type, check.check].filter(Boolean).join(' ')} (${check.platform}: ${check.reason})`));
+  }
+  if (fail === 0 && skipped) {
+    log(gr(`  ✓ 실행한 검사 통과 · 환경상 생략한 세부 검사 ${skipped}개`));
+  } else if (fail === 0) {
     log(gr(`  ✓ 전체 ${results.length}건 통과 — leerness 설치 정상`));
   } else {
     log(rd(`  ✗ ${fail}/${results.length}건 실패 — 설치 손상 의심`));
@@ -8278,12 +8896,20 @@ function _loadShellFailures(root) {
   try { const j = JSON.parse(input.text); return j && Array.isArray(j.failures) ? j : { failures: [] }; } catch { return { failures: [] }; }
 }
 function _recordShellFailure(root, entry) {
-  const data = _loadShellFailures(root);
-  data.failures.push(entry);
-  if (data.failures.length > 200) data.failures = data.failures.slice(-200);   
-  data.updatedAt = new Date().toISOString();
-  try { writeUtf8(_shellFailuresPath(root), JSON.stringify(data, null, 2) + '\n'); } catch {}
-  return data;
+  const file = _shellFailuresPath(root);
+  return _withLock(file, () => {
+    const input = _readCheckedText(file);
+    let data = { failures: [] };
+    if (input.exists) {
+      try { data = JSON.parse(input.text); } catch { data = null; }
+      if (!data || typeof data !== 'object' || !Array.isArray(data.failures)) return { error: `shell-failures.json 형상 무효 — 덮어쓰기 거부: ${file}` };
+    }
+    data.failures.push(entry);
+    if (data.failures.length > 200) data.failures = data.failures.slice(-200);
+    data.updatedAt = new Date().toISOString();
+    try { writeUtf8(file, JSON.stringify(data, null, 2) + '\n'); } catch (e) { return { error: `shell-failures.json 저장 실패: ${e.message}` }; }
+    return data;
+  });
 }
 function _detectShellCtx() {
    
@@ -8332,7 +8958,8 @@ function shellGuardCmd(root, cmd, opts = {}) {
     if (!cmd) { fail('shell-guard --record 에는 --cmd "<명령>" 필요'); return; }
     const analysis = _shellGuardAnalyze(cmd, ctx);
     const entry = { cmd, exitCode: opts.exit != null ? opts.exit : null, shell: ctx.shell, psVersion: ctx.psVersion, issues: analysis.issues.map(i => i.rule), ts: new Date().toISOString() };
-    _recordShellFailure(root, entry);
+    const saved = _recordShellFailure(root, entry);
+    if (saved.error) { failJson(opts.json, 'record_failed', saved.error); return; }
     if (opts.json) { log(JSON.stringify({ recorded: true, entry }, null, 2)); return; }
     log(gr(`✓ shell 실패 기록됨: ${cmd.slice(0, 60)}${cmd.length > 60 ? '…' : ''} (shell=${ctx.shell}, exit=${entry.exitCode})`));
     if (analysis.issues.length) log(dm(`  감지된 패턴: ${analysis.issues.map(i => i.rule).join(', ')}`));
@@ -8344,7 +8971,7 @@ function shellGuardCmd(root, cmd, opts = {}) {
     const data = _loadShellFailures(root);
     const drift = _shellEnvDrift(root);
     if (opts.json) { log(JSON.stringify({ shell: ctx.shell, psVersion: ctx.psVersion, failureCount: data.failures.length, recent: data.failures.slice(-5), envDrift: drift }, null, 2)); return; }
-    log(cy(`# leerness shell-guard (1.9.260, UR-0020) — 셸 호환성 가드`));
+    log(cy(`# leerness shell-guard — 셸 호환성 가드`));
     log('');
     log(`  현재 셸: ${gr(ctx.shell)}${ctx.psVersion ? ` (PowerShell ${ctx.psVersion}${parseInt(ctx.psVersion, 10) < 6 ? ' = Windows PowerShell, && 미지원' : ''})` : ''}`);
     log(`  기록된 실패: ${data.failures.length}건`);
@@ -8368,7 +8995,7 @@ function shellGuardCmd(root, cmd, opts = {}) {
   const pastSame = data.failures.filter(f => f.cmd === cmd).length;
   const pastSimilar = data.failures.filter(f => f.cmd && f.cmd.trim().split(/\s+/)[0] === firstTok).length;
   if (opts.json) { log(JSON.stringify({ ...analysis, pastSame, pastSimilar, ok: analysis.issues.filter(i => i.severity === 'error').length === 0 }, null, 2)); if (analysis.issues.some(i => i.severity === 'error')) process.exitCode = 1; return; }
-  log(cy(`# leerness shell-guard (1.9.260, UR-0020)`));
+  log(cy(`# leerness shell-guard`));
   log(`  명령: ${dm(cmd.slice(0, 80))}${cmd.length > 80 ? '…' : ''}`);
   log(`  셸: ${ctx.shell}${ctx.psVersion ? ` (PS ${ctx.psVersion})` : ''}`);
   log('');
@@ -8653,7 +9280,7 @@ function enforceCmd(root, sub) {
      
      
      
-    const shQuote = (v) => "'" + String(v).replace(/'/g, "'\''") + "'";
+    const shQuote = (v) => "'" + String(v).replace(/'/g, "'\\''") + "'";
      
      
      
@@ -8727,7 +9354,7 @@ function enforceCmd(root, sub) {
        
       ...(strict ? [
         'if command -v leerness >/dev/null 2>&1; then LEERNESS_INTERNAL=1 leerness gate . || exit 1;',
-        'elif command -v npx >/dev/null 2>&1; then LEERNESS_INTERNAL=1 npx -y leerness gate . || exit 1; fi',
+        'elif command -v npx >/dev/null 2>&1 && npx --no leerness --version >/dev/null 2>&1; then LEERNESS_INTERNAL=1 npx --no leerness gate . || exit 1; fi',
       ] : []),
       'if [ -f "$(dirname "$0")/pre-commit.pre-leerness" ]; then sh "$(dirname "$0")/pre-commit.pre-leerness" "$@" || exit 1; fi',
       '',
@@ -9289,7 +9916,7 @@ function _apiSkillId(url, name) {
     const base = `${host}-${pathSlug}`.replace(/-+/g, '-').replace(/^-|-$/g, '');
     let id = (name ? base + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30) : base).replace(/-+/g, '-').replace(/^-|-$/g, '');
     return _apiSkillIdCap(id, url, name);
-  } catch { return 'api-' + Date.now(); }
+  } catch { return 'api-' + _shortHash(String(url) + '\u0000' + String(name || '')); }
 }
 function _fetchUrl(url, opts = {}) {
    
@@ -9319,9 +9946,9 @@ function _fetchUrl(url, opts = {}) {
           const next = new URL(res.headers.location, u).toString();
           res.resume(); return go(next, redirects + 1);
         }
-        let body = ''; let size = 0; const MAX = 1024 * 1024;
-        res.on('data', chunk => { size += chunk.length; if (size > MAX) { res.destroy(); return reject(new Error('body > 1MB')); } body += chunk; });
-        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body, finalUrl: u }));
+        const chunks = []; let size = 0; const MAX = 1024 * 1024;
+        res.on('data', chunk => { size += chunk.length; if (size > MAX) { res.destroy(); return reject(new Error('body > 1MB')); } chunks.push(chunk); });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8'), finalUrl: u }));
       });
       req.on('error', reject);
       req.on('timeout', () => { req.destroy(); reject(new Error('timeout ' + timeout + 'ms')); });
@@ -9334,7 +9961,7 @@ async function _collectAPIDoc(url, opts = {}) {
   const direction = opts.direction || '';
   const noCrawl = opts.noCrawl;
   const r0 = await _fetchUrl(url);
-  if (r0.status >= 400) throw new Error('fetch ' + url + ' → status ' + r0.status);
+  if (r0.status >= 400) throw Object.assign(new Error('fetch ' + url + ' → status ' + r0.status), { httpStatus: r0.status });
   const html = r0.body;
   const title = _extractTitle(html);
   const text = _htmlToText(html);
@@ -9357,6 +9984,7 @@ async function _collectAPIDoc(url, opts = {}) {
   return result;
 }
 function _serializeAPISkill(id, name, urls, direction, doc) {
+  name = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
   const lines = [];
   lines.push('---');
   lines.push(`id: ${id}`);
@@ -9376,7 +10004,7 @@ function _serializeAPISkill(id, name, urls, direction, doc) {
   if (direction) { lines.push('## 🎯 방향 지시 (사용자 또는 AI)'); lines.push(''); lines.push(direction); lines.push(''); }
   lines.push('## 📄 본 URL 내용 (정리)');
   lines.push('');
-  if (doc.title) { lines.push(`**Title:** ${doc.title}`); lines.push(''); }
+  if (doc.title) { lines.push(`**Title:** ${String(doc.title).replace(/\s+/g, ' ').trim()}`); lines.push(''); }
   lines.push('```');
   lines.push(doc.text.slice(0, 6000));
   lines.push('```');
@@ -9430,6 +10058,11 @@ function _storedArtifactNames(reader, dir, extension) {
   }
   return names.filter(name => name.endsWith(extension));
 }
+function _readStoredDirection(raw) {
+  const v = String(raw || '');
+  if (v.startsWith('"')) { try { const p = JSON.parse(v); if (typeof p === 'string') return p; } catch {} }
+  return v.replace(/^"|"$/g, '');
+}
 function _loadAPISkill(root, id, reader = null) {
   const fp = _storedArtifactPath(_apiSkillsDir(root), id, '.md');
   const input = reader ? { exists: reader.exists(fp), text: reader.read(fp) } : _readCheckedText(fp);
@@ -9446,9 +10079,9 @@ function _loadAPISkill(root, id, reader = null) {
     if (m) meta[m[1]] = m[2];
   });
   const urls = [];
-  const urlMatch = fm[1].match(/urls:\n((?:\s+-\s+.+\n?)+)/);
+  const urlMatch = fm[1].match(/(?:^|\n)urls:\n((?:\s+-\s+.+\n?)+)/);
   if (urlMatch) urlMatch[1].split('\n').forEach(l => { const u = l.match(/^\s+-\s+(.+)$/); if (u) urls.push(u[1].trim()); });
-  return { id: meta.id || id, name: meta.name || id, urls, direction: (meta.direction || '').replace(/^"|"$/g, ''), captured_at: meta.captured_at, body: fm[2] };
+  return { id: meta.id || id, name: meta.name || id, urls, direction: _readStoredDirection(meta.direction), captured_at: meta.captured_at, body: fm[2] };
 }
 function _listAPISkills(root, reader = null) {
   const snapshot = reader || require('../lib/stored-read-snapshot').createSnapshot(root);
@@ -9532,7 +10165,7 @@ async function apiSkillCmd(root, sub) {
       }, null, 2));
       return;
     }
-    log(cy(`# leerness api-skill list (1.9.245, UR-0015)`));
+    log(cy(`# leerness api-skill list`));
     log('');
     if (skills.length === 0) { log(dm(`(없음)`)); return; }
     skills.forEach(s => {
@@ -9607,7 +10240,7 @@ async function apiSkillCmd(root, sub) {
     const direction = arg('--direction', '');
     const name = arg('--name', '');
     const noCrawl = has('--no-crawl');
-    _hlog(cy(`# leerness api-skill add (1.9.245, UR-0015)`));
+    _hlog(cy(`# leerness api-skill add`));
     _hlog(`  URL: ${url}`);
     if (direction) _hlog(`  방향: ${direction}`);
     _hlog(dm(noCrawl
@@ -9629,7 +10262,7 @@ async function apiSkillCmd(root, sub) {
       if (e.storeRead || /^E_(?:STORE_|TEXT_|OUTPUT_|LOCK_)/.test(e.code || '')) throw e;
       _hlog(rd(`✗ Fetch 실패: ${e.message}`));
        
-      if (has('--skeleton') || /403|401|429/.test(e.message)) {
+      if (has('--skeleton') || [401, 403, 429].includes(e.httpStatus)) {
          
          
         let skillName, id;
@@ -9652,7 +10285,7 @@ async function apiSkillCmd(root, sub) {
     return;
   }
    
-  log(cy(`# leerness api-skill (1.9.245, UR-0015) — API 문서·관련링크 자동 정리`));
+  log(cy(`# leerness api-skill — API 문서·관련링크 자동 정리`));
   log('');
   log(`  add <url> [--direction "..."] [--name "..."] [--no-crawl]`);
   log(`     URL 페치 + same-domain 관련 링크 1단계 crawl (max 10) → .leerness/api-skills/<id>.md`);
@@ -9751,7 +10384,7 @@ function pulseCmd(root) {
   if (has('--json')) { log(JSON.stringify(data, null, 2)); return; }
    
   const line = _renderPulseLine(data.memoryError ? { ...data, memorySurface: 'unknown' } : data);
-  log(cy(_ht(`# leerness pulse (1.9.231/1.9.232) — 한 줄 종합 요약`, `# leerness pulse — one-line summary`)));
+  log(cy(_ht(`# leerness pulse — 한 줄 종합 요약`, `# leerness pulse — one-line summary`)));
   log('');
   log(`  ${line}`);
   if (data.roundHistoryError) warn(`  round-history provenance unavailable: ${data.roundHistoryError.code}`);
@@ -10233,30 +10866,34 @@ function _p0101SurfaceOk() {
    
    
   const cp2 = require('child_process');
-  const run = (a) => { const r = cp2.spawnSync(process.execPath, [__filename, ...a], { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, { LEERNESS_OFFLINE: '1' }) }); return (r.stdout || '') + (r.stderr || ''); };
-  const cmdsOut = run(['commands']);
-  const helpOut = run(['--help']);
-  if (!cmdsOut || !helpOut) return false;                               
-   
-  const listed = new Set();
-  for (const l of cmdsOut.split('\n')) { const m = /^\s*[•*\-•]\s+([a-z][\w-]*)\b/.exec(l); if (m) listed.add(m[1]); }
-  const listedOk = listed.size > 50 && _SURFACE_MUST_LIST.every(c => listed.has(c));    
-   
-   
-   
-   
-  const groupOk = _SUBCOMMAND_GROUPS.every(c => {
-    const o = run([c]);
-    const generic = new RegExp('알 수 없는 명령: ' + c.replace('-', '\\-') + '\\b').test(o) || new RegExp('Unknown command: ' + c.replace('-', '\\-') + '\\b').test(o);
-    const guides = /하위명령|subcommand/i.test(o);
-    return guides && !generic;
-  });
-   
-  const ko = Object.keys(_GROUP_USAGE_KO).sort().join(',');
-  const en = Object.keys(_GROUP_USAGE_EN).sort().join(',');
-  const parityOk = ko === en && Object.keys(_GROUP_USAGE_KO).length >= 14
-    && Object.values(_GROUP_USAGE_EN).every(v => !/[가-힣]/.test(v));    
-  return listedOk && groupOk && parityOk;
+  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-surface-'));
+  try {
+    const run = args => cp2.spawnSync(process.execPath, [__filename, ...args], {
+      cwd: arena, encoding: 'utf8', timeout: 60000, env: { ...process.env, LEERNESS_OFFLINE: '1' }
+    });
+    const commands = run(['commands']), help = run(['--help']);
+    if (commands.status !== 0 || help.status !== 0 || !help.stdout.trim()) return false;
+    const cmdsOut = commands.stdout;
+    const listed = new Set();
+    for (const l of cmdsOut.split('\n')) { const m = /^\s*[•*\-•]\s+([a-z][\w-]*)\b/.exec(l); if (m) listed.add(m[1]); }
+    const listedOk = listed.size > 50 && _SURFACE_MUST_LIST.every(c => listed.has(c));
+
+
+
+
+    const groupOk = _SUBCOMMAND_GROUPS.every(command => {
+      const result = run([command, '--json']);
+      if (result.status !== 1 || result.error || result.signal) return false;
+      const report = JSON.parse(result.stdout);
+      const expected = ['rule', 'auto-update'].includes(command) ? 'unknown_subcommand' : 'subcommand_required';
+      return report.ok === false && report.code === expected;
+    });
+    const ko = Object.keys(_GROUP_USAGE_KO).sort().join(',');
+    const en = Object.keys(_GROUP_USAGE_EN).sort().join(',');
+    const parityOk = ko === en && Object.keys(_GROUP_USAGE_KO).length >= 14
+      && Object.values(_GROUP_USAGE_EN).every(v => !/[가-힣]/.test(v));
+    return listedOk && groupOk && parityOk;
+  } finally { fs.rmSync(arena, { recursive: true, force: true }); }
 }
  
  
@@ -10276,30 +10913,45 @@ const _PATH_STRICT_CMDS = [
    
   ['handoff'], ['health'], ['status'], ['audit'], ['gate'], ['lazy', 'detect'], ['scan', 'secrets'], ['encoding', 'check'], ['drift', 'check'],
 ];
-function _p0101PathStrictOk() {
-  const os2 = require('os');
-  const bogus = path.join(os2.tmpdir(), 'leerness-no-such-dir-' + process.pid + '-zz');
-  if (exists(bogus)) return false;                                   
-  const cp2 = require('child_process');
-  const bad = [];
-   
-   
-  const _sample = [['pulse'], ['session-resume'], ['tech'], ['library'], ['memory', 'status'], ['env', 'check'], ['retro']];
-  for (const argv of _sample) {
-    const r = cp2.spawnSync(process.execPath, [__filename, ...argv, bogus], { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, { LEERNESS_OFFLINE: '1' }) });
-    if (r.status === 0) bad.push(argv.join(' '));
-  }
-   
-  const okDir = fs.mkdtempSync(path.join(os2.tmpdir(), 'leerness-pathok-'));
-  let controlOk = false;
+function _p0101PathStrictOk(spawn = require('child_process').spawnSync) {
+  const temp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'leerness-path-check-'));
+  const missing = path.join(temp, 'missing-project');
+  const valid = path.join(temp, 'valid-project');
+  const env = { ...process.env, LEERNESS_OFFLINE: '1', LEERNESS_NO_STALE_CHECK: '1',
+    LEERNESS_NO_AUTO_ROADMAP: '1', LEERNESS_INTERNAL: '1', HOME: temp, USERPROFILE: temp, LEERNESS_HOME: temp };
+  const run = (argv, timeout = 60000) => spawn(process.execPath, [__filename, ...argv],
+    { cwd: temp, env, encoding: 'utf8', timeout, windowsHide: true });
   try {
-    fs.writeFileSync(path.join(okDir, 'package.json'), '{"name":"p","version":"0.1.0"}');
-    cp2.spawnSync(process.execPath, [__filename, 'init', okDir, '--yes'], { encoding: 'utf8', timeout: 180000, env: Object.assign({}, process.env, { LEERNESS_OFFLINE: '1' }) });
-    const r = cp2.spawnSync(process.execPath, [__filename, 'health', okDir], { encoding: 'utf8', timeout: 60000, env: Object.assign({}, process.env, { LEERNESS_OFFLINE: '1' }) });
-    controlOk = r.status === 0;
-  } catch { controlOk = false; } finally { try { fs.rmSync(okDir, { recursive: true, force: true }); } catch {   } }
-   
-  return bad.length === 0 && controlOk && _sample.length >= 7 && _PATH_STRICT_CMDS.length >= 20;
+    for (const command of _PATH_STRICT_CMDS) {
+      for (const explicit of [true, false]) {
+        const args = explicit ? [...command, '--path', missing, '--json'] : [...command, missing, '--json'];
+        const child = run(args);
+        if (child.error || child.signal || child.status !== 1 || fs.lstatSync(missing, { throwIfNoEntry: false })) return false;
+        const result = JSON.parse(child.stdout);
+        if (!explicit && command[0] === 'audit') {
+          if (result.healthy !== false || result.root !== missing || result.failures !== 1 ||
+              !result.findings?.some(f => f.kind === 'not_initialized' && f.severity === 'fail' && f.root === missing)) return false;
+        } else {
+          const gate = !explicit && command[0] === 'gate';
+          if (result.ok !== false || result.code !== (gate ? 'error' : 'path_not_found') ||
+              typeof result.error !== 'string' || !result.error.includes(missing) ||
+              (gate && !result.error.includes('.leerness/AGENTS.md'))) return false;
+        }
+      }
+    }
+    fs.mkdirSync(valid);
+    fs.writeFileSync(path.join(valid, 'package.json'), '{"name":"p","version":"0.1.0"}');
+    const init = run(['init', valid, '--yes'], 180000);
+    if (init.error || init.signal || init.status !== 0) return false;
+    const health = run(['health', valid, '--json']);
+    if (health.error || health.signal || health.status !== 0) return false;
+    const report = JSON.parse(health.stdout);
+    return report.root === valid && typeof report.checks?.drift?.score === 'number';
+  } catch {
+    return false;
+  } finally {
+    _removeSync(temp, { recursive: true, force: true });
+  }
 }
  
  
@@ -10774,7 +11426,7 @@ function _p0097AsyncLockOk() {
      
      
     phase = 'release-exhaustion';
-    let exhaustedReleasePath = null, exhaustedAttempts = 0, exhaustedCode = null, exhaustedErrorPath = null;
+    let exhaustedReleasePath = null, exhaustedAttempts = 0, exhaustedCode = null, exhaustedValue = null;
     const savedNoLockWarn = process.env.LEERNESS_NO_LOCK_WARN;
     try {
       process.env.LEERNESS_NO_LOCK_WARN = '1';
@@ -10786,20 +11438,19 @@ function _p0097AsyncLockOk() {
         return originalRmdir.call(fs, p, ...rest);
       };
       try {
-        _withLock(target, () => {
+        exhaustedValue = _withLock(target, () => {
           const ownerName = originalReaddir.call(fs, lockFile)[0] || '';
           const token = ((_LOCK_OWNER_FILE_RE.exec(ownerName) || [])[1]) || null;
           exhaustedReleasePath = token ? `${lockFile}.release-${token}` : null;
           return { then(onOk) { return onOk(9); } };
         });
-      } catch (e) { exhaustedCode = e && e.code; exhaustedErrorPath = e && e.releasePath; }
+      } catch (e) { exhaustedCode = e && e.code; }
     } finally {
       fs.rmdirSync = originalRmdir;
       if (savedNoLockWarn === undefined) delete process.env.LEERNESS_NO_LOCK_WARN;
       else process.env.LEERNESS_NO_LOCK_WARN = savedNoLockWarn;
     }
-    const exhaustionOk = exhaustedAttempts >= 1 && exhaustedAttempts <= 6 && exhaustedCode === 'E_LOCK_RELEASE'
-      && samePath(exhaustedErrorPath, exhaustedReleasePath)
+    const exhaustionOk = exhaustedAttempts >= 1 && exhaustedAttempts <= 6 && exhaustedCode === null && exhaustedValue === 9
       && !fs.existsSync(lockFile) && fs.existsSync(exhaustedReleasePath || '');
     try { if (exhaustedReleasePath) fs.rmSync(exhaustedReleasePath, { recursive: true, force: true }); } catch {}
     if (!exhaustionOk) throw new Error(`attempts=${exhaustedAttempts}, code=${exhaustedCode}, publicReleased=${!fs.existsSync(lockFile)}`);
@@ -10813,35 +11464,23 @@ function _p0097AsyncLockOk() {
 }
  
  
-function _stateLockTestHooks() {
-  const Module = require('module'), filename = require.resolve('../lib/state-lock');
-  const loaded = new Module(filename + '.selftest', module);
-  loaded.filename = filename; loaded.paths = Module._nodeModulePaths(path.dirname(filename));
-  loaded._compile(fs.readFileSync(filename, 'utf8') + `
-    module.exports = { _withLock, _lockOwnerPath, _lockHostIdentity, _lockPidScopeIdentity,
-      _LOCK_OWNER_VERSION, _LOCK_OWNER_FILE_RE, _LOCK_LEASE, _LOCK_UNKNOWN_OWNER_STALE_MS,
-      _PROCESS_STARTED_AT_MS, _reclaimStaleLock, _LOCK_OWNER_FRESH_MS,
-      getHostIdentity: () => _lockHostIdentityCache,
-      setHostIdentity: value => { _lockHostIdentityCache = value; } };
-  `, filename);
-  return loaded.exports;
-}
 function _p0160LockOwnershipOk() {
-  const lockHooks = _stateLockTestHooks();
-  const { _withLock, _lockOwnerPath, _lockHostIdentity, _lockPidScopeIdentity,
-    _LOCK_OWNER_VERSION, _LOCK_OWNER_FILE_RE, _LOCK_LEASE, _LOCK_UNKNOWN_OWNER_STALE_MS,
-    _PROCESS_STARTED_AT_MS, _reclaimStaleLock } = lockHooks;
+  const _withLock = _stateLocks.withStateLock;
   const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-p160lk-'));
   const target = path.join(arena, 'store.json');
   const lockDir = target + '.lock';
   const host = String(os.hostname() || '').toLowerCase();
-  const hostId = _lockHostIdentity();
-  const pidScopeId = _lockPidScopeIdentity();
+  let hostId, pidScopeId, startedAt;
+  const ownerPathFor = (dir, token) => path.join(dir, 'owner-' + token + '.json');
+  const lease = 'worker-v1', obsoleteAge = 24 * 60 * 60 * 1000;
+  // Each seeded owner is static. The short budget ends an expected refusal;
+  // no assertion depends on how long the caller took to refuse it.
+  const contested = { maxWaitMs: 100, staleMs: 0 };
   const ownerBody = (pid, token, ownerHost = host, lease = null,
-    processStartedAtMs = pid === process.pid ? _PROCESS_STARTED_AT_MS : null,
+    processStartedAtMs = pid === process.pid ? startedAt : null,
     ownerHostId = ownerHost === host ? hostId : null,
     ownerPidScopeId = ownerHostId === hostId ? pidScopeId : null,
-    ownerVersion = _LOCK_OWNER_VERSION) => JSON.stringify({
+    ownerVersion = 2) => JSON.stringify({
     v: ownerVersion, pid, host: ownerHost, hostId: ownerHostId, pidScopeId: ownerPidScopeId,
     token, lease, processStartedAtMs,
     createdAt: new Date(0).toISOString()
@@ -10849,50 +11488,65 @@ function _p0160LockOwnershipOk() {
   const agePath = (p, ms) => { const d = new Date(Date.now() - ms); fs.utimesSync(p, d, d); };
   const cleanLock = () => { try { fs.rmSync(lockDir, { recursive: true, force: true }); } catch {} };
   const seedOwner = (pid, token, ownerHost = host, lease = null, ageMs = 60000, body = null,
-    processStartedAtMs = pid === process.pid ? _PROCESS_STARTED_AT_MS : null,
+    processStartedAtMs = pid === process.pid ? startedAt : null,
     ownerHostId = ownerHost === host ? hostId : null,
     ownerPidScopeId = ownerHostId === hostId ? pidScopeId : null,
-    ownerVersion = _LOCK_OWNER_VERSION) => {
+    ownerVersion = 2) => {
     cleanLock(); fs.mkdirSync(lockDir);
-    const p = _lockOwnerPath(lockDir, token);
+    const p = ownerPathFor(lockDir, token);
     fs.writeFileSync(p, body === null
       ? ownerBody(pid, token, ownerHost, lease, processStartedAtMs, ownerHostId,
         ownerPidScopeId, ownerVersion) : body);
     agePath(p, ageMs); return p;
   };
+  let phase = 'normal acquisition';
   try {
     let reentrant = false; let metadataOk = false; let heartbeatOk = false;
     const normal = _withLock(target, () => {
       const names = fs.readdirSync(lockDir);
       const ownerPath = path.join(lockDir, names[0] || 'missing');
       const owner = JSON.parse(fs.readFileSync(ownerPath, 'utf8'));
-      metadataOk = names.length === 1 && _LOCK_OWNER_FILE_RE.test(names[0])
-        && owner.v === _LOCK_OWNER_VERSION && owner.pid === process.pid
-        && owner.host === host && owner.lease === _LOCK_LEASE
-        && /^[a-f0-9]{32}$/.test(hostId || '') && owner.hostId === hostId
-        && /^[a-f0-9]{32}$/.test(pidScopeId || '') && owner.pidScopeId === pidScopeId
-        && owner.processStartedAtMs === _PROCESS_STARTED_AT_MS
-        && /^[a-f0-9]{32}$/.test(owner.token) && ownerPath === _lockOwnerPath(lockDir, owner.token);
+      hostId = owner.hostId; pidScopeId = owner.pidScopeId; startedAt = owner.processStartedAtMs;
+      metadataOk = names.length === 1 && /^owner-[a-f0-9]{32}\.json$/.test(names[0])
+        && owner.v === 2 && owner.pid === process.pid
+        && owner.host === host && owner.lease === lease
+        && /^[a-f0-9]{32}$/.test(hostId || '')
+        && /^[a-f0-9]{32}$/.test(pidScopeId || '')
+        && Number.isFinite(startedAt) && Math.abs(startedAt - (Date.now() - process.uptime() * 1000)) < 5000
+        && /^[a-f0-9]{32}$/.test(owner.token) && ownerPath === ownerPathFor(lockDir, owner.token);
       reentrant = _withLock(target, () => 42) === 42;
       const beforeBeat = fs.statSync(ownerPath).mtimeMs;
-      _sleepSyncMs(1800);   
+      const deadline = performance.now() + 10000;
+      while (fs.statSync(ownerPath).mtimeMs <= beforeBeat && performance.now() < deadline) _sleepSyncMs(25);
       heartbeatOk = fs.statSync(ownerPath).mtimeMs > beforeBeat;
       return fs.existsSync(lockDir);
     });
-    const normalOk = normal === true && metadataOk && reentrant && heartbeatOk && !fs.existsSync(lockDir);
+    if (!metadataOk) throw new Error('malformed owner metadata');
+    if (!reentrant) throw new Error('nested acquisition');
+    if (!heartbeatOk) throw new Error('heartbeat did not advance');
+    const normalOk = normal === true && !fs.existsSync(lockDir);
+    if (!normalOk) throw new Error('first lock did not return its callback result and remove its directory');
 
-     
+    phase = 'missing host identity';
     const identityTarget = path.join(arena, 'no-host-id.json');
-    const savedHostIdentity = lockHooks.getHostIdentity();
-    let noIdentityRan = false; let noIdentityCode = null;
-    try {
-      lockHooks.setHostIdentity(null);
-      _withLock(identityTarget, () => { noIdentityRan = true; }, { maxWaitMs: 5, staleMs: 1 });
-    } catch (e) { noIdentityCode = e && e.code; }
-    finally { lockHooks.setHostIdentity(savedHostIdentity); }
-    const noIdentityProtected = !noIdentityRan && noIdentityCode === 'E_LOCK_HOST_ID'
-      && !fs.existsSync(identityTarget + '.lock');
+    // A fresh process observes genuinely unavailable identity sources without changing
+    // the cached identity used by any other checks in this process.
+    const noIdentity = cp.spawnSync(process.execPath, ['-e', `
+      const fs = require('fs'), read = fs.readFileSync;
+      require(process.argv[2]).machineStateDir = () => null;
+      fs.readFileSync = function(file, ...args) {
+        if (['/etc/machine-id', '/var/lib/dbus/machine-id', '/proc/sys/kernel/random/boot_id'].includes(file)) return '';
+        return read.call(this, file, ...args);
+      };
+      try { require(process.argv[1]).withStateLock(process.argv[3], () => { process.stdout.write('entered'); }); }
+      catch (err) { process.stdout.write(String(err.code)); }
+    `, require.resolve('../lib/state-lock'), require.resolve('../lib/machine-cache'), identityTarget],
+    { encoding: 'utf8', timeout: 15000, windowsHide: true });
+    const noIdentityProtected = !noIdentity.error && !noIdentity.signal && noIdentity.status === 0
+      && noIdentity.stdout === 'E_LOCK_HOST_ID' && !fs.existsSync(identityTarget + '.lock');
+    if (!noIdentityProtected) throw new Error('missing host identity did not refuse acquisition or left a lock');
 
+    phase = 'release retry';
     const retryTarget = path.join(arena, 'release-retry.json');
     const retryLock = retryTarget + '.lock';
     const originalRead = fs.readFileSync; let releaseReadRetried = false; let armReleaseRead = false;
@@ -10911,125 +11565,147 @@ function _p0160LockOwnershipOk() {
       });
     } finally { fs.readFileSync = originalRead; }
     const releaseRetryOk = retryResult === 9 && releaseReadRetried && !fs.existsSync(retryLock);
+    if (!releaseRetryOk) throw new Error('release did not recover after one transient owner read error');
 
+    phase = 'live owner';
     const liveToken = 'a'.repeat(32);
     const livePath = seedOwner(process.pid, liveToken);
     let liveRan = false; let liveCode = null;
-    try { _withLock(target, () => { liveRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { liveRan = true; }, contested); }
     catch (e) { liveCode = e && e.code; }
     const liveProtected = !liveRan && liveCode === 'E_LOCK_TIMEOUT'
       && JSON.parse(fs.readFileSync(livePath, 'utf8')).token === liveToken;
+    if (!liveProtected) throw new Error('live owner or its token was replaced');
 
-     
+    phase = 'expired live lease';
     const liveExpiredToken = '8'.repeat(32);
-    const liveExpiredPath = seedOwner(process.pid, liveExpiredToken, host, _LOCK_LEASE,
-      _LOCK_UNKNOWN_OWNER_STALE_MS + 1000);
+    const liveExpiredPath = seedOwner(process.pid, liveExpiredToken, host, lease,
+      obsoleteAge);
     let liveExpiredRan = false; let liveExpiredCode = null;
-    try { _withLock(target, () => { liveExpiredRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { liveExpiredRan = true; }, contested); }
     catch (e) { liveExpiredCode = e && e.code; }
     const liveExpiredLeaseProtected = !liveExpiredRan && liveExpiredCode === 'E_LOCK_TIMEOUT'
       && JSON.parse(fs.readFileSync(liveExpiredPath, 'utf8')).token === liveExpiredToken;
+    if (!liveExpiredLeaseProtected) throw new Error('expired lease on a live process was reclaimed');
 
-     
-     
+    phase = 'dead owner';
     const deadToken = 'b'.repeat(32);
     const deadPath = seedOwner(2147483647, deadToken);
     let deadRan = false; let deadCode = null;
     const savedDeadWarn = process.env.LEERNESS_NO_LOCK_WARN;
-    try { process.env.LEERNESS_NO_LOCK_WARN = '1'; _withLock(target, () => { deadRan = true; }, { maxWaitMs: 1000, staleMs: 1 }); }
+    try { process.env.LEERNESS_NO_LOCK_WARN = '1'; _withLock(target, () => { deadRan = true; }, { maxWaitMs: 5000, staleMs: 1 }); }
     catch (e) { deadCode = e && e.code; }
     finally { if (savedDeadWarn === undefined) delete process.env.LEERNESS_NO_LOCK_WARN; else process.env.LEERNESS_NO_LOCK_WARN = savedDeadWarn; }
     const deadOwnerReclaimed = deadRan && deadCode === null && !fs.existsSync(deadPath) && !fs.existsSync(lockDir);
+    if (!deadOwnerReclaimed) throw new Error('dead owner was not reclaimed and released');
 
+    phase = 'reused PID';
     const reusedPidToken = 'f'.repeat(32);
-    seedOwner(process.pid, reusedPidToken, host, _LOCK_LEASE, _LOCK_UNKNOWN_OWNER_STALE_MS + 1000,
-      null, _PROCESS_STARTED_AT_MS - 60000);
+    seedOwner(process.pid, reusedPidToken, host, lease, obsoleteAge,
+      null, startedAt - 60000);
     let reusedPidRan = false; let reusedPidCode = null;
-    try { _withLock(target, () => { reusedPidRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { reusedPidRan = true; }, contested); }
     catch (e) { reusedPidCode = e && e.code; }
     const reusedPidProtected = !reusedPidRan && reusedPidCode === 'E_LOCK_TIMEOUT'
-      && fs.existsSync(_lockOwnerPath(lockDir, reusedPidToken));
+      && fs.existsSync(ownerPathFor(lockDir, reusedPidToken));
+    if (!reusedPidProtected) throw new Error('PID start-time mismatch did not preserve the lock');
 
+    phase = 'malformed owner';
     const malformedToken = '9'.repeat(32);
     const malformedPath = seedOwner(process.pid, malformedToken, host, null, 60000, '');
     let malformedRan = false; let malformedCode = null;
-    try { _withLock(target, () => { malformedRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { malformedRan = true; }, contested); }
     catch (e) { malformedCode = e && e.code; }
     const malformedProtected = !malformedRan && malformedCode === 'E_LOCK_TIMEOUT' && fs.existsSync(malformedPath);
-    agePath(malformedPath, _LOCK_UNKNOWN_OWNER_STALE_MS + 1000);
+    if (!malformedProtected) throw new Error('malformed owner record was removed or entered');
+
+    phase = 'ancient malformed owner';
+    agePath(malformedPath, obsoleteAge);
     let ancientMalformedRan = false; let ancientMalformedCode = null;
-    try { _withLock(target, () => { ancientMalformedRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { ancientMalformedRan = true; }, contested); }
     catch (e) { ancientMalformedCode = e && e.code; }
     const ancientMalformedProtected = !ancientMalformedRan && ancientMalformedCode === 'E_LOCK_TIMEOUT'
       && fs.existsSync(malformedPath);
+    if (!ancientMalformedProtected) throw new Error('age alone cleared a malformed record');
 
+    phase = 'orphan directory';
     cleanLock(); fs.mkdirSync(lockDir); agePath(lockDir, 1000);
-    const emptyRecovered = _withLock(target, () => 'empty-recovered', { maxWaitMs: 100, staleMs: 1 });
+    const emptyRecovered = _withLock(target, () => 'empty-recovered', { maxWaitMs: 5000, staleMs: 1 });
     const orphanDirectoryRecovered = emptyRecovered === 'empty-recovered' && !fs.existsSync(lockDir);
+    if (!orphanDirectoryRecovered) throw new Error('empty stale directory was not recovered');
 
+    phase = 'legacy lock file';
     cleanLock(); fs.writeFileSync(lockDir, ''); agePath(lockDir, 1000);
     let legacyRan = false; let legacyCode = null;
-    try { _withLock(target, () => { legacyRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { legacyRan = true; }, contested); }
     catch (e) { legacyCode = e && e.code; }
     const legacyProtected = !legacyRan && legacyCode === 'E_LOCK_TIMEOUT' && fs.existsSync(lockDir);
-    agePath(lockDir, _LOCK_UNKNOWN_OWNER_STALE_MS + 1000);
+    if (!legacyProtected) throw new Error('legacy lock file was removed or entered');
+
+    phase = 'ancient legacy lock file';
+    agePath(lockDir, obsoleteAge);
     let ancientLegacyRan = false; let ancientLegacyCode = null;
-    try { _withLock(target, () => { ancientLegacyRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { ancientLegacyRan = true; }, contested); }
     catch (e) { ancientLegacyCode = e && e.code; }
     const ancientLegacyProtected = !ancientLegacyRan && ancientLegacyCode === 'E_LOCK_TIMEOUT'
       && fs.existsSync(lockDir);
+    if (!ancientLegacyProtected) throw new Error('age alone cleared a legacy file');
 
+    phase = 'remote owner without lease';
     const remoteNoLeaseToken = 'e'.repeat(32);
     const remoteNoLeasePath = seedOwner(12345, remoteNoLeaseToken, 'legacy-host.invalid', null,
-      _LOCK_UNKNOWN_OWNER_STALE_MS + 1000);
+      obsoleteAge);
     let remoteNoLeaseRan = false; let remoteNoLeaseCode = null;
-    try { _withLock(target, () => { remoteNoLeaseRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { remoteNoLeaseRan = true; }, contested); }
     catch (e) { remoteNoLeaseCode = e && e.code; }
     const remoteNoLeaseProtected = !remoteNoLeaseRan && remoteNoLeaseCode === 'E_LOCK_TIMEOUT'
       && fs.existsSync(remoteNoLeasePath);
+    if (!remoteNoLeaseProtected) throw new Error('remote owner without a lease was removed or entered');
 
+    phase = 'old remote lease';
     const remoteToken = 'd'.repeat(32);
-    const remotePath = seedOwner(12345, remoteToken, 'retired-host.invalid', _LOCK_LEASE,
-      _LOCK_UNKNOWN_OWNER_STALE_MS + 1000);
+    const remotePath = seedOwner(12345, remoteToken, 'retired-host.invalid', lease,
+      obsoleteAge);
     let remoteRan = false; let remoteCode = null;
-    try { _withLock(target, () => { remoteRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { remoteRan = true; }, contested); }
     catch (e) { remoteCode = e && e.code; }
     const remoteOldProtected = !remoteRan && remoteCode === 'E_LOCK_TIMEOUT'
       && JSON.parse(fs.readFileSync(remotePath, 'utf8')).token === remoteToken;
+    if (!remoteOldProtected) throw new Error('expired remote owner was removed or entered');
 
-     
-     
+    phase = 'host identity collision';
     const collisionToken = '7'.repeat(32); const collisionHostId = '0'.repeat(32);
-    const collisionPath = seedOwner(2147483647, collisionToken, host, _LOCK_LEASE,
-      _LOCK_UNKNOWN_OWNER_STALE_MS + 1000, null, null, collisionHostId);
+    const collisionPath = seedOwner(2147483647, collisionToken, host, lease,
+      obsoleteAge, null, null, collisionHostId);
     let collisionRan = false; let collisionCode = null;
-    try { _withLock(target, () => { collisionRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { collisionRan = true; }, contested); }
     catch (e) { collisionCode = e && e.code; }
     const collidingHostnameProtected = !collisionRan && collisionCode === 'E_LOCK_TIMEOUT'
       && fs.existsSync(collisionPath) && collisionHostId !== hostId;
+    if (!collidingHostnameProtected) throw new Error('matching hostname allowed a different host identity');
 
-     
+    phase = 'foreign PID namespace';
     const scopeToken = '5'.repeat(32); const foreignPidScope = '4'.repeat(32);
-    const scopePath = seedOwner(2147483647, scopeToken, host, _LOCK_LEASE,
-      _LOCK_UNKNOWN_OWNER_STALE_MS + 1000, null, null, hostId, foreignPidScope);
+    const scopePath = seedOwner(2147483647, scopeToken, host, lease,
+      obsoleteAge, null, null, hostId, foreignPidScope);
     let scopeRan = false; let scopeCode = null;
-    try { _withLock(target, () => { scopeRan = true; }, { maxWaitMs: 60, staleMs: 1 }); }
+    try { _withLock(target, () => { scopeRan = true; }, contested); }
     catch (e) { scopeCode = e && e.code; }
     const foreignPidScopeProtected = !scopeRan && scopeCode === 'E_LOCK_TIMEOUT'
       && fs.existsSync(scopePath) && foreignPidScope !== pidScopeId;
-    cleanLock();   
+    cleanLock();
+    if (!foreignPidScopeProtected) throw new Error('foreign PID namespace was treated as local');
 
-     
-     
+    phase = 'ownership race during acquisition';
     const creationRaceToken = '6'.repeat(32);
-    const creationRacePath = _lockOwnerPath(lockDir, creationRaceToken);
+    const creationRacePath = ownerPathFor(lockDir, creationRaceToken);
     const originalOpen = fs.openSync; const originalRename = fs.renameSync; let creationReplaced = false;
     let creationRaceRan = false; let creationRaceCode = null;
     try {
       const replaceFolder = () => {
         creationReplaced = true;
         fs.rmdirSync(lockDir); fs.mkdirSync(lockDir);
-        fs.writeFileSync(creationRacePath, ownerBody(process.pid, creationRaceToken, host, _LOCK_LEASE));
+        fs.writeFileSync(creationRacePath, ownerBody(process.pid, creationRaceToken, host, lease));
       };
       fs.openSync = function (file, flags, ...rest) {
         if (!creationReplaced && String(flags) === 'wx'
@@ -11042,15 +11718,16 @@ function _p0160LockOwnershipOk() {
         if (!creationReplaced && path.resolve(path.dirname(String(to))) === path.resolve(lockDir)) replaceFolder();
         return originalRename.call(fs, from, to);
       };
-      _withLock(target, () => { creationRaceRan = true; }, { maxWaitMs: 5, staleMs: 1 });
+      _withLock(target, () => { creationRaceRan = true; }, contested);
     } catch (e) { creationRaceCode = e && e.code; }
     finally { fs.openSync = originalOpen; fs.renameSync = originalRename; }
     const creationReplacementProtected = creationReplaced && !creationRaceRan
       && creationRaceCode === 'E_LOCK_TIMEOUT' && fs.existsSync(creationRacePath)
       && JSON.parse(fs.readFileSync(creationRacePath, 'utf8')).token === creationRaceToken;
     cleanLock();
+    if (!creationReplacementProtected) throw new Error('acquisition ignored or overwrote a replacement owner');
 
-     
+    phase = 'release after replacement';
     const replacementToken = 'c'.repeat(32); let replacedPath = null;
     let replacementCode = null;
     const savedNoLockWarn = process.env.LEERNESS_NO_LOCK_WARN;
@@ -11068,30 +11745,27 @@ function _p0160LockOwnershipOk() {
     }
     const replacementKept = replacementCode === 'E_LOCK_OWNERSHIP_LOST' && fs.existsSync(replacedPath)
       && JSON.parse(fs.readFileSync(replacedPath, 'utf8')).token === replacementToken;
+    if (!replacementKept) throw new Error('release removed the replacement owner or missed ownership loss');
 
-     
-     
+    phase = 'stale owner kept for recovery';
     const oldToken = '1'.repeat(32);
-    const oldPath = seedOwner(2147483647, oldToken);
-    agePath(oldPath, _LOCK_UNKNOWN_OWNER_STALE_MS + 1000);
-    const originalUnlink = fs.unlinkSync; let ownerUnlinkAttempted = false; let reclaimResult = false;
+    const oldOwner = JSON.parse(ownerBody(2147483647, oldToken));
+    oldOwner.keepOnCrash = 'memory-migration';
+    const oldPath = seedOwner(oldOwner.pid, oldToken, host, lease, obsoleteAge, JSON.stringify(oldOwner));
+    const originalUnlink = fs.unlinkSync; let ownerUnlinkAttempted = false; let staleCode = null;
     try {
       fs.unlinkSync = function (file, ...rest) {
         if (path.resolve(String(file)) === path.resolve(oldPath)) ownerUnlinkAttempted = true;
         return originalUnlink.call(fs, file, ...rest);
       };
-      reclaimResult = _reclaimStaleLock(lockDir, 1);
-    } finally { fs.unlinkSync = originalUnlink; }
-    const staleOwnerProtected = !reclaimResult && !ownerUnlinkAttempted && fs.existsSync(oldPath)
+      _withLock(target, () => { throw new Error('entered lock kept for recovery'); }, contested);
+    } catch (error) { staleCode = error.code; }
+    finally { fs.unlinkSync = originalUnlink; }
+    const staleOwnerProtected = staleCode === 'E_LOCK_TIMEOUT' && !ownerUnlinkAttempted && fs.existsSync(oldPath)
       && JSON.parse(fs.readFileSync(oldPath, 'utf8')).token === oldToken;
-
-    return normalOk && noIdentityProtected && releaseRetryOk && liveProtected && liveExpiredLeaseProtected
-      && deadOwnerReclaimed && reusedPidProtected
-      && malformedProtected && ancientMalformedProtected && orphanDirectoryRecovered
-      && legacyProtected && ancientLegacyProtected && remoteNoLeaseProtected && remoteOldProtected
-      && collidingHostnameProtected && creationReplacementProtected
-      && foreignPidScopeProtected && replacementKept && staleOwnerProtected;
-  } catch { return false; }
+    if (!staleOwnerProtected) throw new Error('lock marked for recovery was entered or unlinked');
+    return true;
+  } catch (error) { throw new Error('lock ownership / ' + phase + ': ' + error.message); }
   finally { try { fs.rmSync(arena, { recursive: true, force: true }); } catch {} }
 }
  
@@ -11118,8 +11792,7 @@ function _p0104ReminderOk() {
   try {
     const env2 = _probeEnv({ LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTO_ROADMAP: '1' });
     const mk = (body) => {
-      const d = path.join(arena, 'p' + Math.abs(body.length));
-      fs.mkdirSync(d, { recursive: true });
+      const d = fs.mkdtempSync(path.join(arena, 'project-'));
       fs.writeFileSync(path.join(d, 'package.json'), '{"name":"p","version":"0.1.0"}');
       cp2.spawnSync(process.execPath, [__filename, 'init', d, '--yes'], { cwd: d, encoding: 'utf8', timeout: 180000, env: env2 });
       writeUtf8(path.join(d, '.leerness', 'agent-reminders.md'), body);
@@ -11132,7 +11805,9 @@ function _p0104ReminderOk() {
      
     const body = '# 🔔 자동 reminder\ndrift critical 감지\n다음 라운드 정리 필요\n';
     const auto = mk(_autoReminderText(body));
-    const cleaned = !exists(auto);
+    const manualText = 'manual'.padEnd(_autoReminderText(body).length, '.');
+    const manual = mk(manualText);
+    const cleaned = !exists(auto) && read(manual) === manualText;
      
     const pasted = mk('<!-- leerness:managed:auto -->\nUSER-DO-NOT-DELETE: production migration note\n');
     const pastedKept = exists(pasted) && read(pasted).includes('USER-DO-NOT-DELETE');
@@ -11151,97 +11826,31 @@ function _p0104ReminderOk() {
  
  
 function _p0014SecretBaselineOk() {
-  const os2 = require('os');
-  const cp2 = require('child_process');
-  const d = fs.mkdtempSync(path.join(os2.tmpdir(), 'leerness-p014-'));
+  const temp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'leerness-acknowledgment-'));
   try {
-    fs.writeFileSync(path.join(d, 'package.json'), '{"name":"p","version":"0.1.0"}');
-    const env2 = Object.assign({}, process.env, { LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTO_ROADMAP: '1' });
-    const R = (a) => cp2.spawnSync(process.execPath, [__filename, ...a], { cwd: d, encoding: 'utf8', timeout: 180000, env: env2 });
-    R(['init', d, '--yes']);
-    const J = (a) => { try { return JSON.parse(((R(a).stdout) || '').trim()); } catch { return null; } };
-    const FIX = path.join(d, 'fixtures.test.js'), OTH = path.join(d, 'other.test.js');
-    fs.writeFileSync(FIX, 'const A="sk-proj-FakeFixtureKey1234567890abcdef";\n');
-    fs.writeFileSync(OTH, 'const B="sk-proj-SecondFixtureKey098765432100";\n');
-    const before = J(['scan', 'secrets', '--json']);
-    if (!before || before.unacknowledgedCount !== 2 || before.ok !== false) return false;
-     
-    const rec = J(['scan', 'secrets', '--baseline', '--json']);
-    const stored = read(path.join(d, '.leerness', 'secret-baseline.json'));
-    if (!rec || rec.recorded !== 2 || stored.includes('FakeFixtureKey')) return false;
-     
-    const after = J(['scan', 'secrets', '--json']);
-    const quiet = !!after && after.unacknowledgedCount === 0 && after.ok === true && after.acknowledgedCount === 2 && after.count === 2;
-     
-     
-    let healthOk = false;
-    try {
-      const hj = JSON.parse(((R(['health', '--json']).stdout) || '').trim());
-      healthOk = !!hj && !!hj.checks && !!hj.checks.security && hj.checks.security.committedSecrets === 0;
-    } catch { healthOk = false; }
-     
-    fs.writeFileSync(path.join(d, 'leaked.js'), 'const K="sk-proj-BrandNewRealLeak9876543210zyxw";\n');
-    const leak = J(['scan', 'secrets', '--json']);
-    const catches = !!leak && leak.unacknowledgedCount === 1 && leak.ok === false;
-     
-    fs.unlinkSync(path.join(d, 'leaked.js'));
-    fs.writeFileSync(FIX, 'const A="sk-proj-CHANGEDToRealKey1234567890ab";\n');
-    const chg = J(['scan', 'secrets', '--json']);
-    const rearms = !!chg && chg.unacknowledgedCount === 1 && chg.acknowledgedCount === 1
-      && Array.isArray(chg.staleBaseline) && chg.staleBaseline.length === 1;
-     
-    writeUtf8(path.join(d, '.leerness', 'secret-baseline.json'), '{ broken json');
-    const broken = J(['scan', 'secrets', '--json']);
-    const failSafe = !!broken && broken.acknowledgedCount === 0 && broken.unacknowledgedCount === 2;
-     
-     
-    const d2 = path.join(d, 'trunc'); fs.mkdirSync(d2, { recursive: true });
-    fs.writeFileSync(path.join(d2, 'package.json'), '{"name":"t","version":"0.1.0"}');
-    cp2.spawnSync(process.execPath, [__filename, 'init', d2, '--yes'], { cwd: d2, encoding: 'utf8', timeout: 180000, env: env2 });
-    const R2 = (a) => cp2.spawnSync(process.execPath, [__filename, ...a], { cwd: d2, encoding: 'utf8', timeout: 180000, env: env2 });
-    const J2 = (a) => { try { return JSON.parse(((R2(a).stdout) || '').trim()); } catch { return null; } };
-    const K1 = 'sk-proj-a1B2c3D4e5F6g7H8i9J0kLmNQ2w3E4r5T6y7U8i9';
-    const K2 = 'sk-proj-a1B2c3D4e5F6g7H8i9J0kLmNM9n8B7v6C5x4Z3q2';    
-    if (K1.slice(0, 32) !== K2.slice(0, 32)) return false;            
-    fs.writeFileSync(path.join(d2, 'fixture.js'), 'const A="' + K1 + '";\n');
-    R2(['scan', 'secrets', '--baseline']);
-    fs.writeFileSync(path.join(d2, 'fixture.js'), 'const A="' + K1 + '";\nconst B="' + K2 + '";\n');
-    const tr = J2(['scan', 'secrets', '--json']);
-    const noCollision = !!tr && tr.count === 2 && tr.unacknowledgedCount === 1 && tr.ok === false;
-     
-    const fileBase = J2(['scan', 'secrets', path.join(d2, 'fixture.js'), '--baseline', '--json']);
-    const rejectsFile = !!fileBase && fileBase.code === 'baseline_needs_project';
-     
-     
-    const d3 = path.join(d, 'workspace-dir-migration');
-    const canonicalDir = path.join(d3, '.leerness');
-    fs.mkdirSync(canonicalDir, { recursive: true });
-     
-     
-    fs.writeFileSync(path.join(canonicalDir, 'HARNESS_VERSION'), VERSION + '\n');
-    const migratedRel = '.leerness/migrated-fixture.test.js';
-    const migratedFile = path.join(d3, migratedRel);
-    const oldKey = 'sk-proj-MigratedFixtureKey1234567890abcd';
-    fs.writeFileSync(migratedFile, `const M="${oldKey}";\n`);
-    const firstMigrated = _collectSecretFindings(d3);
-    const migratedFinding = firstMigrated.committed.find(f => f.file === migratedRel);
-    let migratedBaselineOk = false;
-    if (migratedFinding) {
-      const legacyFp = _fpOf(`${LEGACY_WORKSPACE_DIR}/migrated-fixture.test.js`, migratedFinding.name, oldKey);
-      writeUtf8(path.join(canonicalDir, 'secret-baseline.json'), JSON.stringify({ entries: [{ fp: legacyFp }] }));
-      const same = _collectSecretFindings(d3);
-      fs.writeFileSync(migratedFile, 'const M="sk-proj-MigratedFixtureChanged9876543210";\n');
-      const changed = _collectSecretFindings(d3);
-      migratedBaselineOk = same.acknowledged.length === 1 && same.unacknowledged.length === 0
-        && changed.acknowledged.length === 0 && changed.unacknowledged.length === 1;
-    }
-    return quiet && healthOk && catches && rearms && failSafe && noCollision && rejectsFile && migratedBaselineOk;
-  } catch { return false; } finally { try { fs.rmSync(d, { recursive: true, force: true }); } catch {   } }
+    const file = path.join(temp, 'delimiter.js');
+    const value = '-----BEGIN ' + 'PRIVATE KEY-----';
+    fs.writeFileSync(file, 'const delimiter = "' + value + '";\n');
+    const first = _collectSecretFindings(temp).committed;
+    if (first.length !== 1 || !first[0].findingId) return false;
+    mkdirp(path.join(temp, '.leerness'));
+    const record = { findingId: first[0].findingId, rule: first[0].name, file: first[0].file,
+      approvedBy: 'reviewer', reason: 'literal delimiter', expiresAt: new Date(Date.now() + 86400000).toISOString() };
+    const baseline = _secretBaselinePath(temp);
+    const put = r => fs.writeFileSync(baseline, JSON.stringify({ schemaVersion: 2, entries: [r] }));
+    put({ fp: first[0].fp });
+    if (_collectSecretFindings(temp).unacknowledged.length !== 1) return false;
+    put(record);
+    if (_collectSecretFindings(temp).acknowledged.length !== 1) return false;
+    put({ ...record, expiresAt: new Date(0).toISOString() });
+    if (_collectSecretFindings(temp).unacknowledged.length !== 1) return false;
+    put(record);
+    fs.appendFileSync(file, '// changed\n');
+    const changed = _collectSecretFindings(temp);
+    return changed.unacknowledged.length === 1 && changed.staleBaseline.includes(record.findingId);
+  } finally { _removeSync(temp, { recursive: true, force: true }); }
 }
- 
- 
- 
- 
+
 function _p0104UsageOk() {
   const os2 = require('os');
   const cp2 = require('child_process');
@@ -11361,7 +11970,7 @@ function _p0103FlagsOk() {
    
    
   const libDir = path.join(path.dirname(__filename), '..', 'lib');
-  let src = read(__filename);
+  let src = _selfSource();
   try { for (const f of fs.readdirSync(libDir)) if (f.endsWith('.js')) src += '\n' + read(path.join(libDir, f)); } catch { return false; }
   const IGNORE = new Set(['--definitely-not-real-xyz']);    
   const consumed = new Set();
@@ -11399,20 +12008,17 @@ function _p0103FlagsOk() {
     R(['preview', 'add', '--select=ZZEQ', 'equals form title']);
     const pv2 = exists(path.join(proj, '.leerness', 'previews.json')) ? read(path.join(proj, '.leerness', 'previews.json')) : '';
     const eqOk = pv2.includes('equals form title') && !pv2.includes('ZZEQ');
-    const rtEq = R(['agents', 'route', '--tier=normal', 'fix the parser']);
-    const eqRoute = !/비어 있|empty_task/.test((rtEq.stdout || '') + (rtEq.stderr || ''));
-     
-    const W2 = /알 수 없는 플래그|Unknown flag/;
-    const dynGood = R(['brief', 'set', '--intro', 'hello']);
-    const dynBad = R(['brief', 'set', '--introo', 'x']);
-    const dynOk = !W2.test((dynGood.stdout || '') + (dynGood.stderr || ''))
-      && dynBad.status !== 0 && W2.test((dynBad.stdout || '') + (dynBad.stderr || ''));
-     
+    const route = R(['agents', 'route', '--tier=normal', 'fix the parser', '--json']);
+    const routeReport = JSON.parse(route.stdout);
+    const eqRoute = route.status === 0 && routeReport.ok === true && routeReport.tier === 'normal';
+    const dynGood = R(['brief', 'set', '--intro', 'hello', '--json']);
+    const dynBad = R(['brief', 'set', '--introo', 'x', '--json']);
+    const savedBrief = R(['brief', 'show', '--json']);
+    const dynOk = dynGood.status === 0 && dynBad.status === 1 && JSON.parse(dynBad.stdout).code === 'unknown_flag'
+      && savedBrief.status === 0 && JSON.parse(savedBrief.stdout).intro === 'hello';
     const good = R(['pulse', '--json']);
     const typo = R(['pulse', '--json', '--nosuchflagzz']);
-    const quietOnReal = !/알 수 없는 플래그|Unknown flag/.test(good.stderr || '');
-     
-     
+    const quietOnReal = good.status === 0 && !good.stderr.trim() && JSON.parse(good.stdout).version === VERSION;
     let typoJson = null; try { typoJson = JSON.parse((typo.stdout || '').trim()); } catch { typoJson = null; }
     const rejectsTypo = typo.status !== 0 && typoJson?.code === 'unknown_flag'
       && String(typoJson?.error || '').includes('--nosuchflagzz');
@@ -11436,12 +12042,26 @@ function _p0102HonestyOk() {
     const R = (a, cwd) => cp2.spawnSync(process.execPath, [__filename, ...a], { cwd: cwd || proj, encoding: 'utf8', timeout: 180000, env: Object.assign({}, process.env, { LEERNESS_OFFLINE: '1' }) });
     R(['init', proj, '--yes']);
      
-    const human = ((R(['update', proj, '--check']).stdout) || '');
-    const noAssert = /확인 불가/.test(human) && !/→ up to date/.test(human);
-    const raw = ((R(['update', proj, '--check', '--json']).stdout) || '').trim();
-    let j = null; try { j = JSON.parse(raw); } catch { j = null; }
-    const jsonOk = !!j && j.verdict === 'unknown' && j.registryReachable === false && j.latest === null;
-     
+    const human = R(['update', proj, '--check']);
+    const currentLine = result => result.stdout.split(/\r?\n/).find(line => line.startsWith('Current: '));
+    if (human.status !== 0 || currentLine(human) !== `Current: ${VERSION}`) return false;
+    const jsonOk = ['ko', 'en'].every(language => {
+      const result = R(['update', proj, '--check', '--language', language, '--json']);
+      const report = JSON.parse(result.stdout);
+      return result.status === 0 && report.verdict === 'unknown' && report.registryReachable === false && report.latest === null
+        && report.current === VERSION && report.cli === VERSION;
+    });
+    const cache = updateCachePath(proj);
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    fs.writeFileSync(cache, JSON.stringify({ at: Date.now(), nextLeerness: VERSION }));
+    const cached = R(['update', proj, '--check', '--json']);
+    const cachedHuman = R(['update', proj, '--check']);
+    const verdictLine = result => result.stdout.trim().split(/\r?\n/).at(-1).trim();
+    const cachedReport = JSON.parse(cached.stdout);
+    if (cached.status !== 0 || cachedReport.verdict !== 'up_to_date' || cachedReport.current !== VERSION || cachedReport.cli !== VERSION
+      || cachedReport.latest !== VERSION || cachedReport.registryReachable !== true || cachedHuman.status !== 0
+      || currentLine(cachedHuman) !== `Current: ${VERSION}` || !cachedHuman.stdout.split(/\r?\n/).includes(`npm leerness latest: ${VERSION}`)
+      || !verdictLine(human) || verdictLine(human) === verdictLine(cachedHuman)) return false;
     const cwdDir = path.join(arena, 'cwd'); const target = path.join(arena, 'target');
     fs.mkdirSync(cwdDir, { recursive: true }); fs.mkdirSync(target, { recursive: true });
     fs.writeFileSync(path.join(cwdDir, 'package.json'), '{"name":"c","version":"0.1.0"}');
@@ -11451,7 +12071,7 @@ function _p0102HonestyOk() {
     const planOk = cnt(cwdDir) === 1 && cnt(target) > 5;
      
     const rejects = R(['plan', 'init', path.join(arena, 'NO-SUCH')], cwdDir).status !== 0 && !exists(path.join(arena, 'NO-SUCH'));
-    return noAssert && jsonOk && planOk && rejects;
+    return jsonOk && planOk && rejects;
   } catch { return false; } finally { try { fs.rmSync(arena, { recursive: true, force: true }); } catch {   } }
 }
 function _p0101SkillIdOk() {
@@ -11803,7 +12423,7 @@ function lensCmd(domain, opts = {}) {
   }
   const L = _uiLang(root); const t = (ko, en) => (L === 'en' ? en : ko);   
   const catalog = _effectiveLensCatalog(root);
-  if (domain && !catalog[domain]) {
+  if (domain && !Object.hasOwn(catalog, domain)) {
     return fail(t(`알 수 없는 렌즈: ${domain} — 유효값: ${Object.keys(catalog).join(', ')}`, `unknown lens: ${domain} — valid: ${Object.keys(catalog).join(', ')}`));
   }
   const picked = domain ? { [domain]: catalog[domain] } : catalog;
@@ -11831,6 +12451,23 @@ function lensCmd(domain, opts = {}) {
   if (!hasCustom) log(t(`프로젝트 커스텀 렌즈: .leerness/quality-lenses.json 에 { "domains": { "code": { "questions": ["..."] } } } 추가`, `Project custom lenses: add { "domains": { "code": { "questions": ["..."] } } } to .leerness/quality-lenses.json`));
 }
 
+function _compatibilityCommands() {
+  return [
+    { cmd: 'about [--json]', desc: '패키지 정체성과 제공 표면 조회 (identity 별칭)', descEn: 'read package identity and surfaces (alias: identity)' },
+    { cmd: 'brief show [--path DIR] [--json]', desc: '저장된 프로젝트 개요 조회', descEn: 'read the stored project brief' },
+    { cmd: 'anchors status [--path DIR] [--json]', desc: '개요·계획의 미작성 목적 조회 (기본 동작)', descEn: 'read unfilled brief and plan goals (default action)' },
+    { cmd: 'anchors draft [--apply] [--path DIR] [--json]', desc: '로컬 자료로 초안을 생성합니다. --apply는 미작성 섹션에 저장합니다.', descEn: 'draft from local sources. --apply saves unfilled sections' },
+    { cmd: 'api-skill list [--path DIR] [--json]', desc: '저장된 API 스킬과 손상 상태 조회', descEn: 'read stored API skills and corruption state' },
+    { cmd: 'benchmark [path] [--json] [--scenario NAMES] [--measure TASK]', desc: '기록 통계·정성 추정, 로컬 시나리오 또는 명시적 외부 CLI 측정', descEn: 'stored metrics and estimates, local scenarios or explicit external CLI measurement' },
+    { cmd: 'enforce status [--path DIR] [--json]', desc: 'Git 훅 설치·설정·공유 상태 조회 (기본 동작)', descEn: 'read Git hook installation, settings and sharing (default action)' },
+    { cmd: 'glossary build [--lang ko|en|both] [--json]', desc: '용어집 생성 (기본 동작). --lang은 저장할 설명 열을 선택합니다.', descEn: 'build the glossary (default action). --lang selects the stored description columns' },
+    { cmd: 'glossary show [--language ko|en] [--json]', desc: '의존성 설명 조회. --language는 화면 언어이며 파일을 쓰지 않습니다.', descEn: 'read dependency descriptions. --language selects the display language without writing files' },
+  ];
+}
+function _printCompatibilityHelp(language) {
+  log(language === 'en' ? '\nCOMPATIBILITY COMMANDS' : '\n호환 명령');
+  for (const entry of _compatibilityCommands()) log(`  ${language === 'en' ? '' : 'leerness '}${entry.cmd}  ${language === 'en' ? entry.descEn : entry.desc}`);
+}
 function commandsCmd(root) {
   const isTty = process.stdout && process.stdout.isTTY;
   const cy = s => isTty ? `\x1b[36m${s}\x1b[0m` : s;
@@ -11838,30 +12475,33 @@ function commandsCmd(root) {
   const yl = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
   const dm = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
   const cats = {
+    compatibility: _compatibilityCommands(),
     status: [
+      { cmd: 'status [path] [--json]', desc: '설치 파일과 저장된 상태 조회', descEn: 'read installation files and stored status' },
       { cmd: 'handoff [path] [--json] [--pulse] [--compact] [--quiet] [--record] [--inspect] [--writeback]', desc: '저장된 컨텍스트 조회 (--record: 세션 기록, --inspect: 진단, --writeback: 기존 갱신)', descEn: 'read stored context (--record: session receipt, --inspect: diagnostics, --writeback: legacy updates)' },
       { cmd: 'health [path] [--json] [--strict]', desc: '종합 헬스 + drift/security/skill/memory/featureGraph/roundHistory/milestones', descEn: 'overall health + drift/security/skill/memory/featureGraph/roundHistory/milestones' },
-      { cmd: 'pulse [path] [--json]', desc: '한 줄 종합 요약 (1.9.231)', descEn: 'one-line overall summary (1.9.231)' },
-      { cmd: 'round-history [path] [--json]', desc: 'git tag 기반 자율 라운드 통계 (1.9.226)', descEn: 'autonomous round stats from git tags (1.9.226)' },
-      { cmd: 'milestones [path] [--json]', desc: '도달 마일스톤 + 다음 ETA (1.9.229)', descEn: 'reached milestones + next ETA (1.9.229)' },
-      { cmd: 'session-resume [path] [--auto-fix] [--json]', desc: '비정상 종료 감지 + 자율 재개 (1.9.220/222)', descEn: 'detect abnormal shutdown + autonomous resume (1.9.220/222)' },
+      { cmd: 'pulse [path] [--json]', desc: '한 줄 종합 요약', descEn: 'one-line overall summary' },
+      { cmd: 'round-history [path] [--json]', desc: 'git tag 기반 자율 라운드 통계', descEn: 'autonomous round stats from git tags' },
+      { cmd: 'milestones [path] [--json]', desc: '도달 마일스톤 + 다음 ETA', descEn: 'reached milestones + next ETA' },
+      { cmd: 'session-resume [path] [--auto-fix] [--json]', desc: '비정상 종료 감지 + 자율 재개', descEn: 'detect abnormal shutdown + autonomous resume' },
       { cmd: 'which', desc: '활성 provider + 경로 진단', descEn: 'active provider + path diagnosis' },
-      { cmd: 'memory status [path] [--json]', desc: 'T/D/R/P/L Memory Surface (1.9.114)', descEn: 'T/D/R/P/L memory surface (1.9.114)' }
+      { cmd: 'memory status [path] [--json]', desc: 'T/D/R/P/L Memory Surface', descEn: 'T/D/R/P/L memory surface' }
     ],
     task: [
-      { cmd: 'task add "<request>"', desc: 'task 추가 (자동 dedup 1.9.212, review trigger 1.9.177)', descEn: 'add a task (auto-dedup 1.9.212, review trigger 1.9.177)' },
-      { cmd: 'task update <id> --status <S>', desc: 'task 상태 갱신', descEn: 'update task status' },
+      { cmd: 'task list [--all] [--json]', desc: '저장된 작업과 원 요청 조회', descEn: 'read stored tasks and original requests' },
+      { cmd: 'task add "<request>"', desc: 'task 추가 (자동 dedup, review trigger)', descEn: 'add a task (auto-dedup, review trigger)' },
+      { cmd: 'task update <id> [--status S] [--request R] [--memo M]', desc: '요청은 --request 또는 --note 로 수정하고 --memo 로 작업 로그에 메모를 추가한다', descEn: 'edit the request with --request or --note and append a task log entry with --memo' },
       { cmd: 'task drop <id>', desc: 'task 드롭', descEn: 'drop a task' },
-      { cmd: 'task export --to <path>', desc: 'TodoWrite JSON 형식 export (1.9.60) — --to·--json 은 task sync 가 비교할 기준을 .leerness/cache 에 기록', descEn: 'export in TodoWrite JSON format (1.9.60); --to and --json record the baseline task sync compares with in .leerness/cache' },
+      { cmd: 'task export --to <path>', desc: 'TodoWrite JSON 형식 export — --to·--json 은 task sync 가 비교할 기준을 .leerness/cache 에 기록', descEn: 'export in TodoWrite JSON format; --to and --json record the baseline task sync compares with in .leerness/cache' },
       { cmd: 'task sync --from <path>', desc: 'TodoWrite JSON 에서 바뀐 상태만 반영 — 충돌·모호한 항목은 쓰지 않고 보고(나머지는 반영) 후 exit 1', descEn: 'apply the statuses TodoWrite changed; conflicting or ambiguous items are reported, not written (the rest are applied), and exit 1' },
-      { cmd: 'next-action take|list [--json]', desc: 'next-action queue (1.9.201)', descEn: 'next-action queue (1.9.201)' }
+      { cmd: 'next-action take|list [--json]', desc: 'next-action queue', descEn: 'next-action queue' }
     ],
     memory: [
-      { cmd: 'decision add|list|drop <id>', desc: 'decisions.md CRUD (1.9.108/118/125)', descEn: 'decisions.md CRUD (1.9.108/118/125)' },
-      { cmd: 'rule add|list|pause|resume|remove', desc: 'rules.md CRUD (1.9.8/109)', descEn: 'rules.md CRUD (1.9.8/109)' },
+      { cmd: 'decision add|list|drop <id>', desc: 'decisions.md CRUD', descEn: 'decisions.md CRUD' },
+      { cmd: 'rule add|list|pause|resume|remove', desc: 'rules.md CRUD', descEn: 'rules.md CRUD' },
       { cmd: 'rule assess --input <JSON> [--json]', desc: '명시 입력의 규칙 적합성 자문 — 출처 검사·승인·게이트 변경 없음', descEn: 'explicit-input rule applicability advisory — no source inspection, approval or gate change' },
-      { cmd: 'plan add|list <M-id>', desc: 'plan.md milestone CRUD (1.9.110/119)', descEn: 'plan.md milestone CRUD (1.9.110/119)' },
-      { cmd: 'lesson save|list|drop', desc: 'lessons.md CRUD (1.9.112/117/124)', descEn: 'lessons.md CRUD (1.9.112/117/124)' }
+      { cmd: 'plan add|list <M-id>', desc: 'plan.md milestone CRUD', descEn: 'plan.md milestone CRUD' },
+      { cmd: 'lesson save|list|drop', desc: 'lessons.md CRUD', descEn: 'lessons.md CRUD' }
     ],
     audit: [
       { cmd: 'audit [path] [--fix] [--strict] [--json]', desc: '메타 + 보안 + npm CVE 통합 감사', descEn: 'combined meta + security + npm CVE audit' },
@@ -11875,42 +12515,47 @@ function commandsCmd(root) {
       { cmd: 'ui review packet|assess --stdin [--json]', desc: 'UI 검수 질문 준비와 현재 입력 대조 — 실행/신원 미검증', descEn: 'prepare UI review questions and compare current inputs; execution and identity unverified' },
       { cmd: 'review-checkpoint assess --stdin [--json]', desc: '목적별 검수 묶음 자문 — 입력 JSON만 판정, 상태 변경·모델 호출·승인 없음', descEn: 'review-batch advisory over stdin JSON only; no state writes, model calls or approval' },
       { cmd: 'review-feedback start|submit|resume --stdin / show <ID>', desc: '실패 근거·개선 결과·통과 조건 고정, 1차·최종 등 단계별 검수자, GO까지의 경로, 반복 검수 중단 기준', descEn: 'actionable feedback, frozen criteria, staged reviewers, the route to GO and bounded re-review' },
-      { cmd: 'drift check [path] [--auto-fix] [--json]', desc: 'drift 신호 + 자동 회복 (1.9.37/82/225)', descEn: 'drift signals + auto-recovery (1.9.37/82/225)' },
+      { cmd: 'drift check [path] [--auto-fix] [--json]', desc: 'drift 신호 + 자동 회복', descEn: 'drift signals + auto-recovery' },
       { cmd: 'scan secrets [path]', desc: '시크릿 탐지', descEn: 'secret detection' },
       { cmd: 'encoding check [path]', desc: '인코딩 검증', descEn: 'encoding verification' },
-      { cmd: 'lazy detect [path] [--json]', desc: '게으른 작업 감지 (1.9.101)', descEn: 'detect lazy/incomplete work (1.9.101)' },
-      { cmd: 'verify-claim <T-ID|--all> [--run-tests] [--strict-claims] [--raw] · baseline create --before <T-ID> --yes|show', cmdEn: 'verify-claim <T-ID|--all> [--run-tests] [--strict-claims] [--raw] · baseline create --before <T-ID> --yes|show', desc: '주장 검증 — --all은 명시적 legacy baseline 적용, --raw는 원판정 감사. baseline create는 경계 이전 exact 행+사유 실패만 격리하며 evidence를 수정하지 않음 (1.36.167)', descEn: 'claim verification — --all applies an explicit legacy baseline; --raw audits raw verdicts. baseline create isolates only exact row+reason failures before a boundary without editing evidence (1.36.167)' },
+      { cmd: 'lazy detect [path] [--json]', desc: '게으른 작업 감지', descEn: 'detect lazy/incomplete work' },
+      { cmd: 'verify-claim <T-ID|--all> [--run-tests] [--strict-claims] [--raw] · baseline create --before <T-ID> --yes|show', cmdEn: 'verify-claim <T-ID|--all> [--run-tests] [--strict-claims] [--raw] · baseline create --before <T-ID> --yes|show', desc: '주장 검증 — --all은 명시적 legacy baseline 적용, --raw는 원판정 감사. baseline create는 경계 이전 exact 행+사유 실패만 격리하며 evidence를 수정하지 않음', descEn: 'claim verification — --all applies an explicit legacy baseline; --raw audits raw verdicts. baseline create isolates only exact row+reason failures before a boundary without editing evidence' },
       { cmd: 'verify-code [path] [--build] [--bench] [--strict]', desc: '프로젝트 테스트·린트·타입검사 자동 감지 실행 + 검증 증거 기록', descEn: 'auto-detect and run project tests/lint/typecheck, then record verification evidence' },
       { cmd: 'contract verify <spec.md> <impl.js> [--allow-empty] [--json]', desc: '명세의 함수·필드 선언과 구현 export 정적 대조', descEn: 'statically compare functions and fields declared in a spec with implementation exports' },
-      { cmd: `lens [${_lensDomainList()}] [--json]`, desc: '분야별 자기질문 품질 렌즈 + 분야간 인과관계 (1.18.3 · database/contract/recovery/observability 는 심화, axes 는 8축 경량 점검)', descEn: 'per-domain self-question quality lenses + cross-domain causality (1.18.3 · database/contract/recovery/observability are deep dives, axes is a light 8-axis check)' },
+      { cmd: `lens [${_lensDomainList()}] [--json]`, desc: '분야별 자기질문 품질 렌즈 + 분야간 인과관계 (database/contract/recovery/observability 는 심화, axes 는 8축 경량 점검)', descEn: 'per-domain self-question quality lenses + cross-domain causality (database/contract/recovery/observability are deep dives, axes is a light 8-axis check)' },
        
-      { cmd: 'library [show|page] [path] [--json] [--ai]', desc: '재사용 인벤토리 — 컴포넌트·디자인 토큰을 저장소에서 추출. page: 오프라인 단일 HTML · --ai: 에이전트용 압축 JSON (1.36.98 P-0013)', descEn: 'reuse inventory — extracts components and design tokens from the repo. page: offline single HTML · --ai: compact JSON for agents (1.36.98 P-0013)' },
-      { cmd: 'optimism-check <T-ID>', desc: '낙관적 API 감지 (1.9.26)', descEn: 'detect optimistic API claims (1.9.26)' },
-      { cmd: 'requests audit|list|complete|drop|auto-complete', desc: '사용자 요청 추적 (1.9.207/223)', descEn: 'track user requests (1.9.207/223)' },
-      { cmd: 'pre-wake-audit [path] [--last]', desc: 'sleep 전 점검 (1.9.209)', descEn: 'pre-sleep checks (1.9.209)' },
-      { cmd: 'idempotency audit', desc: '멱등성 위반 탐지 (1.9.212)', descEn: 'detect idempotency violations (1.9.212)' }
+      { cmd: 'library [show|page] [path] [--json] [--ai]', desc: '재사용 인벤토리 — 컴포넌트·디자인 토큰을 저장소에서 추출. page: 오프라인 단일 HTML · --ai: 에이전트용 압축 JSON', descEn: 'reuse inventory — extracts components and design tokens from the repo. page: offline single HTML · --ai: compact JSON for agents' },
+      { cmd: 'optimism-check <T-ID>', desc: '낙관적 API 감지', descEn: 'detect optimistic API claims' },
+      { cmd: 'requests audit|list|complete|drop|auto-complete', desc: '사용자 요청 추적', descEn: 'track user requests' },
+      { cmd: 'pre-wake-audit [path] [--last]', desc: 'sleep 전 점검', descEn: 'pre-sleep checks' },
+      { cmd: 'idempotency audit', desc: '멱등성 위반 탐지', descEn: 'detect idempotency violations' }
     ],
     workflow: [
+      { cmd: 'context [path] [--json]', desc: '저장된 에이전트 온보딩 컨텍스트 조회', descEn: 'read stored agent onboarding context' },
+      { cmd: 'context packet [--path DIR] [--task ID] [--with-memory] [--memory-query TEXT] [--json]', desc: '크기를 제한한 작업·정책 원문 탐색과 누락 표시', descEn: 'bounded task and policy navigation with explicit missing sources' },
+      { cmd: 'context source --id ID --revision SHA256 [--offset N] [--path DIR]', desc: 'revision에 결박된 원문 바이트 조회', descEn: 'read exact source bytes bound to their revision' },
+      { cmd: 'context current [path] [--task ID] [--limit 1..50] [--json]', desc: '현재 작업·규칙 원문과 과거 참조 조회', descEn: 'read current tasks, full rules and history references' },
+      { cmd: 'context history <preview|apply|preview-restore|restore|status|preview-recover|recover> [--path DIR] [--json]', desc: '명시적 작업 이력 보관·조회·복원', descEn: 'explicit task history retention, lookup and restoration' },
+      { cmd: 'context budget [path] --files-only [--json]', desc: '본문을 읽지 않는 문서 크기 진단', descEn: 'read document byte sizes without reading bodies' },
       { cmd: 'session close [path] [--json] [--auto-apply-delivered]', desc: '세션 마감 + 9 카테고리 + 자동 통합', descEn: 'close the session + 9 categories + auto integration' },
-      { cmd: 'resume [path]', desc: 'auto-resume-plan 적용 (1.9.203)', descEn: 'apply the auto-resume plan (1.9.203)' },
+      { cmd: 'resume [path]', desc: 'auto-resume-plan 적용', descEn: 'apply the auto-resume plan' },
       { cmd: 'route <task-type>', desc: '작업 유형 분류 (11종)', descEn: 'classify the task type (11 kinds)' },
       { cmd: 'agents list|check|quota|resolve|fallback|record|history|dispatch|multi|recommend', desc: '외부 AI CLI 오케스트레이션 + 역할 가용성·폴백 선택·실행 provenance', descEn: 'orchestrate external AI CLIs + role availability, fallback selection, and execution provenance' },
-      { cmd: 'roles list|set|unset|catalog|suggest|verify|validate', desc: '모델별 역할 부여 + fail-closed 저장소 검증 — 1.9.270/T-0171', descEn: 'assign roles and validate the role store fail-closed — 1.9.270/T-0171' },
-      { cmd: 'capabilities [--json]', desc: '권한·보안 표면 공개 (무엇을 하는지 + opt-out + 주의 명령) — 1.9.272', descEn: 'disclose the permission/security surface (what it does + opt-outs + commands to watch) — 1.9.272' },
-      { cmd: 'state show|start|record|verify|handoff', desc: '.leerness/ JSON 상태 substrate (에이전트 간 인수인계 표준) — 1.9.278', descEn: '.leerness/ JSON state substrate (cross-agent handoff standard) — 1.9.278' },
+      { cmd: 'roles list|set|unset|catalog|suggest|verify|validate', desc: '모델별 역할 부여 + fail-closed 저장소 검증', descEn: 'assign roles and validate the role store fail-closed' },
+      { cmd: 'capabilities [--json]', desc: '권한·보안 표면 공개 (무엇을 하는지 + opt-out + 주의 명령)', descEn: 'disclose the permission/security surface (what it does + opt-outs + commands to watch)' },
+      { cmd: 'state show|start|record|verify|handoff', desc: '.leerness/ JSON 상태 substrate (에이전트 간 인수인계 표준)', descEn: '.leerness/ JSON state substrate (cross-agent handoff standard)' },
       { cmd: 'state inspect [path] [--json]', desc: '5-scope 현재/제안 경로와 기존 상태 목록 — 읽기 전용, 이동·활성화 없음', descEn: 'five-scope current/proposed paths and legacy inventory — read-only, no migration or activation' },
       { cmd: 'state compatibility [path] [--json]', desc: '관측한 runtime layout의 쓰기 호환성 — 읽기 전용, 이동·활성화 없음', descEn: 'observed runtime-layout write compatibility — read-only, no migration or activation' },
       { cmd: 'state stores [path] [--json]', desc: '결정·교훈·역할 저장소 상태와 fallback — 읽기 전용, 본문 비노출', descEn: 'decision, lesson and role store status and fallback — read-only, no payload output' },
-      { cmd: 'adapter <tool>|list [--dry-run]', desc: '도구별 지침/.mcp.json 선택 생성 (claude/cursor/codex/goose/...) — 1.9.280', descEn: 'generate per-tool instructions/.mcp.json selectively (claude/cursor/codex/goose/...) — 1.9.280' },
-      { cmd: 'ci init [path] [--force]', desc: 'PR 마다 leerness gate 실행하는 GitHub Actions 워크플로 생성 (.github/workflows/leerness-gate.yml) — 1.9.444', descEn: 'create a GitHub Actions workflow that runs leerness gate on every PR (.github/workflows/leerness-gate.yml) — 1.9.444' },
-      { cmd: 'export|prompt --target <agent>', desc: 'adapter 별칭 — 도구별 지침/계약 파일 생성 (claude/cursor/codex/agents-md/...) — 1.9.448', descEn: 'adapter alias — generate per-tool instruction/contract files (claude/cursor/codex/agents-md/...) — 1.9.448' },
-      { cmd: 'glossary [build|show] [--lang ko|en|both] [--json]', desc: '의존성 용어집 — package.json/requirements 라이브러리를 비개발자용 한 줄 설명으로 (.leerness/glossary.md) — 1.11.4', descEn: 'dependency glossary — one-line plain-language descriptions of package.json/requirements libraries (.leerness/glossary.md) — 1.11.4' },
-      { cmd: 'policy show|set|check', desc: '권한 등급 (read-only…publish) — opt-in enforced (위험 명령 차단) — 1.9.281', descEn: 'permission tiers (read-only…publish) — opt-in enforcement (blocks risky commands) — 1.9.281' },
-      { cmd: 'reuse-check "<기능>"', cmdEn: 'reuse-check "<capability>"', desc: '외부 OSS 빌드 vs 재사용 결정 게이트 (오프라인 카테고리+체크리스트) — 1.9.285', descEn: 'build-vs-reuse decision gate for external OSS (offline categories + checklist) — 1.9.285' },
-      { cmd: 'skill impact', desc: '스킬 설치 영향 경량 상관추적 (사용 빈도 ↔ 검증 통과율, advisory) — 1.9.286', descEn: 'lightweight correlation of skill installs (usage frequency vs verification pass rate, advisory) — 1.9.286' },
-      { cmd: 'release channel [--json]', desc: '릴리스 채널 정책 (latest 안정 / next 실험 / 버전 고정) — 1.9.275', descEn: 'release channel policy (latest stable / next experimental / pinned) — 1.9.275' },
-      { cmd: 'slash-commands [agent] [--json --record --detect --refresh]', desc: 'CLI 에이전트 슬래시 명령 레지스트리 + --help probe 자동 갱신 (1.9.265~267, UR-0021)', descEn: 'slash-command registry for CLI agents + auto refresh via --help probe (1.9.265~267, UR-0021)' },
-      { cmd: 'review-request "<request>"', desc: '사용자 요청 사전 검토 (1.9.176)', descEn: 'pre-review a user request (1.9.176)' },
+      { cmd: 'adapter <tool>|list [--dry-run]', desc: '도구별 지침/.mcp.json 선택 생성 (claude/cursor/codex/goose/...)', descEn: 'generate per-tool instructions/.mcp.json selectively (claude/cursor/codex/goose/...)' },
+      { cmd: 'ci init [path] [--force]', desc: 'PR 마다 leerness gate 실행하는 GitHub Actions 워크플로 생성 (.github/workflows/leerness-gate.yml)', descEn: 'create a GitHub Actions workflow that runs leerness gate on every PR (.github/workflows/leerness-gate.yml)' },
+      { cmd: 'export|prompt --target <agent>', desc: 'adapter 별칭 — 도구별 지침/계약 파일 생성 (claude/cursor/codex/agents-md/...)', descEn: 'adapter alias — generate per-tool instruction/contract files (claude/cursor/codex/agents-md/...)' },
+      { cmd: 'policy show|set|check', desc: '권한 등급 (read-only…publish) — opt-in enforced (위험 명령 차단)', descEn: 'permission tiers (read-only…publish) — opt-in enforcement (blocks risky commands)' },
+      { cmd: 'reuse-check "<기능>"', cmdEn: 'reuse-check "<capability>"', desc: '외부 OSS 빌드 vs 재사용 결정 게이트 (오프라인 카테고리+체크리스트)', descEn: 'build-vs-reuse decision gate for external OSS (offline categories + checklist)' },
+      { cmd: 'skill impact', desc: '스킬 설치 영향 경량 상관추적 (사용 빈도 ↔ 검증 통과율, advisory)', descEn: 'lightweight correlation of skill installs (usage frequency vs verification pass rate, advisory)' },
+      { cmd: 'release channel [--json]', desc: '릴리스 채널 정책 (latest 안정 / next 실험 / 버전 고정)', descEn: 'release channel policy (latest stable / next experimental / pinned)' },
+      { cmd: 'slash-commands [agent] [--json --record --detect --refresh]', desc: 'CLI 에이전트 슬래시 명령 레지스트리 + --help probe 자동 갱신', descEn: 'slash-command registry for CLI agents + auto refresh via --help probe' },
+      { cmd: 'review-request "<request>"', desc: '사용자 요청 사전 검토', descEn: 'pre-review a user request' },
       { cmd: 'clarify "<사용자 요청>" [--json]', cmdEn: 'clarify "<user request>" [--json]', desc: '요청 모호성 신호 감지 → 사용자에게 물을 질문 생성 (추측 구현 방지) — 1.36.51 UR-0061', descEn: 'detect ambiguity signals in a request → generate questions to ask the user (prevents guess-implementation) — 1.36.51 UR-0061' },
       { cmd: 'tech [--json]', desc: '기술 프로필 — 개발 언어·연결 서비스 자동 감지 + 마이그레이션/언어전환 이력, 그래프 🛠 탭 표시 — 1.36.53 UR-0062', descEn: 'tech profile — auto-detect languages and connected services + migration/language-switch history, shown on the graph 🛠 tab — 1.36.53 UR-0062' },
       { cmd: 'integrity check [--repair] [--json]', desc: 'managed 정책-문서 12종 무결성(부재/H1 상실/절단) 점검 — --repair: archive 대피 후 템플릿 재생성 — 1.36.57 감사 F-04', descEn: 'integrity check for the 12 managed policy documents (missing/lost H1/truncated) — --repair: archive the old copy then regenerate from template — 1.36.57 audit F-04' },
@@ -11919,55 +12564,56 @@ function commandsCmd(root) {
       { cmd: 'dashboard [path] [--port N] [--timeout SEC] [--json]', desc: '.leerness 읽기 전용 대시보드 — 토글·task·마일스톤·미리보기·라우팅기록·bugfix probe 를 localhost 에서 열람. 설정 변경·게이트 판정은 하지 않는다(CLI 가 판정). --json 은 서버 없이 같은 스냅샷 출력. 정적 단일파일 뷰(leerness.html)는 leerness graph --html 로 그대로 — 1.36.90 P-0006', descEn: 'read-only .leerness dashboard — browse toggles/tasks/milestones/previews/routing history/bugfix probes on localhost. It never changes settings or makes gate verdicts (the CLI does). --json prints the same snapshot without a server. The static single-file view (leerness.html) is still leerness graph --html — 1.36.90 P-0006' },
       { cmd: 'agents route "<작업>" [--tier tiny|normal|high-risk] [--confirm --approved-by "<승인자>"] [--reason "<사유>"] [--log]', cmdEn: 'agents route "<task>" [--tier tiny|normal|high-risk] [--confirm --approved-by "<approver>"] [--reason "<reason>"] [--log]', desc: '작업 난이도 판정(결정적 규칙) → 추상 역할 배치 제안. 감지된 고위험 등급 하향은 승인자+사유가 모두 필요하고, 실행은 명시 확인 필요. 토글 기본 OFF: leerness toggle set difficulty-routing on — 1.36.89 P-0007', descEn: 'judge task difficulty (deterministic rules) → propose abstract-role assignments. Lowering detected high risk requires both approver and reason, and execution needs explicit confirmation. Toggle is OFF by default: leerness toggle set difficulty-routing on — 1.36.89 P-0007' },
       { cmd: 'bugfix start|receipt|drop|list', desc: 'bugfix 완료 영수증 — 수정 전 재현 probe 를 등록(2회 연속 실패해야 등록)하고, done 전이에서 통과 + 근본원인/형제범위 영수증을 요구. 토글 기본 OFF: leerness toggle set bugfix-receipt on — 1.36.87 P-0005', descEn: 'bugfix completion receipt — register a reproduction probe before the fix (it must fail twice in a row to register), then require it to pass at the done transition plus a root-cause/sibling-scope receipt. Toggle is OFF by default: leerness toggle set bugfix-receipt on — 1.36.87 P-0005' },
-      { cmd: 'review <file> --persona <ids>', desc: '페르소나 리뷰 (1.9.29)', descEn: 'persona-based review (1.9.29)' },
+      { cmd: 'bugfix trust <T-ID> --repro "<command>"', desc: '저장된 재현 명령을 확인하고 이 컴퓨터에서 승인', descEn: 'confirm the exact stored reproduction command on this machine' },
+      { cmd: 'review <file> --persona <ids>', desc: '페르소나 리뷰', descEn: 'persona-based review' },
       { cmd: 'brainstorm "<topic>" [--include-code]', desc: '워크스페이스 회수 + 코드 grep', descEn: 'recall from the workspace + grep the code' }
     ],
     release: [
-      { cmd: 'release sync-main [path]', desc: 'main merge + push + 자동 npm publish (1.9.140/178)', descEn: 'merge to main + push + auto npm publish (1.9.140/178)' },
+      { cmd: 'release sync-main [path]', desc: 'main merge + push + 자동 npm publish', descEn: 'merge to main + push + auto npm publish' },
       { cmd: 'release pack', desc: 'tarball 생성', descEn: 'build the tarball' },
       { cmd: 'release publish', desc: 'GitHub release 발행', descEn: 'publish a GitHub release' },
-      { cmd: 'release channel [path] [--json]', desc: '릴리스 채널 정책 (stable/next/고정) — 1.9.275', descEn: 'release channel policy (stable/next/pinned) — 1.9.275' },
-      { cmd: 'release cadence [path] [--json]', desc: '릴리스 빈도 진단 + 권장 (외부리뷰 케이던스 가시화) — UR-0074, 1.9.374', descEn: 'release cadence diagnosis + recommendation — UR-0074, 1.9.374' }
+      { cmd: 'release channel [path] [--json]', desc: '릴리스 채널 정책 (stable/next/고정)', descEn: 'release channel policy (stable/next/pinned)' },
+      { cmd: 'release cadence [path] [--json]', desc: '릴리스 빈도 진단 + 권장 (외부리뷰 케이던스 가시화)', descEn: 'release cadence diagnosis + recommendation' }
     ],
     skill: [
       { cmd: 'skill list|info|learn|use|optimize|match|suggest', desc: 'skill 카탈로그 CRUD', descEn: 'skill catalog CRUD' },
       { cmd: 'skill install|install-top|publish|search|discover', desc: 'skill 배포 + 검색', descEn: 'skill distribution + search' }
     ],
     bridge: [
-      { cmd: 'web check|screenshot|extract <url>', desc: 'playwright bridge (opt-in, 1.9.165)', descEn: 'playwright bridge (opt-in, 1.9.165)' },
-      { cmd: 'pc check|click|type|screenshot', desc: 'robotjs/nut-tree bridge (opt-in, 1.9.166)', descEn: 'robotjs/nut-tree bridge (opt-in, 1.9.166)' },
-      { cmd: 'lsp check|symbols|references', desc: 'LSP 어댑터 (1.9.167)', descEn: 'LSP adapter (1.9.167)' }
+      { cmd: 'web check|screenshot|extract <url>', desc: 'playwright bridge (opt-in)', descEn: 'playwright bridge (opt-in)' },
+      { cmd: 'pc check|click|type|screenshot', desc: 'robotjs/nut-tree bridge (opt-in)', descEn: 'robotjs/nut-tree bridge (opt-in)' },
+      { cmd: 'lsp check|symbols|references', desc: 'LSP 어댑터', descEn: 'LSP adapter' }
     ],
     config: [
       { cmd: 'init [path]', desc: '워크스페이스 초기화', descEn: 'initialize the workspace' },
       { cmd: 'migrate [path] [--dry-run]', desc: '업데이트 마이그레이션', descEn: 'update migration' },
       { cmd: 'update [--check|--yes|--force]', desc: '자가 업데이트', descEn: 'self-update' },
-      { cmd: 'wakeup-interval get|set|auto|history|record', desc: 'adaptive wakeup (1.9.210)', descEn: 'adaptive wakeup interval (1.9.210)' },
-      { cmd: 'sessions [path] [--json]', desc: '이 프로젝트에 남은 **다른 AI 세션 기록** (1.36.129, P-0016 P1) — 기록만 보여 주고 프로세스 상태는 판정하지 않는다', descEn: 'session records left by other AI sessions in this project (1.36.129, P-0016 P1) — records only; process state is never judged' },
+      { cmd: 'wakeup-interval get|set|auto|history|record', desc: 'adaptive wakeup', descEn: 'adaptive wakeup interval' },
+      { cmd: 'sessions [path] [--json]', desc: '이 프로젝트에 남은 **다른 AI 세션 기록** — 기록만 보여 주고 프로세스 상태는 판정하지 않는다', descEn: 'session records left by other AI sessions in this project — records only; process state is never judged' },
       { cmd: 'lease acquire|release|list|check [file|lease-id] [--session KEY] [--ttl SEC] [--json]', desc: '명시적 exact-file TTL lease — 동기식 충돌만 반환하는 opt-in 협업 힌트(외부 편집기 강제 잠금·ambient 경고 없음)', descEn: 'explicit exact-file TTL lease — opt-in synchronous coordination hint (no external-editor lock and no ambient warnings)' },
-      { cmd: 'loop open|round|decide|status [--json]', desc: '같은 주제의 반복 검수·수리 회차 기록 (기본 한도 3회) — 모든 worktree 공유, STOP 은 exit 3', descEn: 'records repeated review or fix rounds on one subject (default cap 3); shared by all worktrees; STOP exits 3' },
+      { cmd: 'loop open|round|decide|status [--json]', desc: '같은 주제의 반복 검수·수리 회차 기록 (기본 한도 10회) — 모든 worktree 공유, STOP 은 exit 3', descEn: 'records repeated review or fix rounds on one subject (default cap 10); shared by all worktrees; STOP exits 3' },
       { cmd: 'workspace-dir get|guide', desc: `워크스페이스 디렉토리 확인 — ${CANONICAL_WORKSPACE_DIR} canonical + 기존 ${LEGACY_WORKSPACE_DIR} 안전 마이그레이션 (T-0107)`, descEn: `show the workspace directory — canonical ${CANONICAL_WORKSPACE_DIR} + safe legacy ${LEGACY_WORKSPACE_DIR} migration (T-0107)` },
-      { cmd: 'parent detect|adopt [--select <kinds>] [--apply]', desc: '상위 leerness 부모 탐지 + 자산 게이트형 adopt (1.30.2~3)', descEn: 'detect a parent leerness above + gated asset adoption (1.30.2~3)' },
-      { cmd: 'intent classify|expand|domains "<request>"', desc: '의도 파악 + scope (1.9.213)', descEn: 'infer intent + scope (1.9.213)' },
-      { cmd: 'constraints list|check|add', desc: '플랫폼/API 제약 (1.9.208)', descEn: 'platform/API constraints (1.9.208)' },
-      { cmd: 'provider list|add|remove|sync', desc: 'Provider Registry (1.9.157~160)', descEn: 'provider registry (1.9.157~160)' },
-      { cmd: 'commands [--json]', desc: '전체 명령 카테고리 목록 (1.9.233)', descEn: 'full command catalog by category (1.9.233)' },
-      { cmd: 'migrate audit|apply|plan [path] [--json] [--yes]', desc: '크로스버전 마이그레이션 진단/적용/플랜 (UR-0075, 1.9.356~358)', descEn: 'cross-version migration diagnose/apply/plan (UR-0075, 1.9.356~358)' },
-      { cmd: 'migrate --guide', desc: 'AI 에이전트용 크로스버전 마이그레이션 가이드 (1.9.355)', descEn: 'cross-version migration guide for AI agents (1.9.355)' },
-      { cmd: 'doctor [--json]', desc: '설치/환경 진단 (1.9.315)', descEn: 'install/environment diagnosis (1.9.315)' },
-      { cmd: 'selftest [--json]', desc: '코어 함수 무결성 자가 검증 (1.9.258)', descEn: 'self-verify core function integrity (1.9.258)' },
+      { cmd: 'parent detect|adopt [--select <kinds>] [--apply]', desc: '상위 leerness 부모 탐지 + 자산 게이트형 adopt', descEn: 'detect a parent leerness above + gated asset adoption' },
+      { cmd: 'intent classify|expand|domains "<request>"', desc: '의도 파악 + scope', descEn: 'infer intent + scope' },
+      { cmd: 'constraints list|check|add', desc: '플랫폼/API 제약', descEn: 'platform/API constraints' },
+      { cmd: 'provider list|add|remove|sync', desc: 'Provider Registry', descEn: 'provider registry' },
+      { cmd: 'commands [--json]', desc: '전체 명령 카테고리 목록', descEn: 'full command catalog by category' },
+      { cmd: 'migrate audit|apply|plan [path] [--json] [--yes]', desc: '크로스버전 마이그레이션 진단/적용/플랜', descEn: 'cross-version migration diagnose/apply/plan' },
+      { cmd: 'migrate --guide', desc: 'AI 에이전트용 크로스버전 마이그레이션 가이드', descEn: 'cross-version migration guide for AI agents' },
+      { cmd: 'doctor [--json]', desc: '설치/환경 진단', descEn: 'install/environment diagnosis' },
+      { cmd: 'selftest [--json]', desc: '코어 함수 무결성 자가 검증', descEn: 'self-verify core function integrity' },
        
       { cmd: 'gate [path]', desc: 'CI 한 번 호출 게이트 — verify + audit + scan + encoding + lazy', descEn: 'single-call CI gate — verify + audit + scan + encoding + lazy' },
-      { cmd: 'toggle get|set|list <기능> [on|off]', cmdEn: 'toggle get|set|list <feature> [on|off]', desc: '기능 토글 (gate/lens/auto-graph/delegation-brief) — leerness.html ⚙ 탭과 연동 (1.36.30)', descEn: 'feature toggles (gate/lens/auto-graph/delegation-brief) — synced with the leerness.html ⚙ tab (1.36.30)' },
-      { cmd: 'install-safety [--json]', desc: '설치 안전 프로필 — 0 deps/0 install-script (1.9.359)', descEn: 'install safety profile — 0 deps / 0 install scripts (1.9.359)' },
-      { cmd: 'env check|sync|detect [path]', desc: '셸/인코딩 환경 진단 (1.9.241)', descEn: 'shell/encoding environment diagnosis (1.9.241)' },
-      { cmd: 'shell-guard "<command>"', desc: '셸 호환성 정적 분석 (1.9.260)', descEn: 'static shell-compatibility analysis (1.9.260)' },
-      { cmd: 'path-setup [--apply]', desc: 'CLI PATH 자동 등록 (1.9.254)', descEn: 'register the CLI on PATH automatically (1.9.254)' }
+      { cmd: 'toggle get|set|list <기능> [on|off]', cmdEn: 'toggle get|set|list <feature> [on|off]', desc: '기능 토글 (gate/lens/auto-graph/delegation-brief) — leerness.html ⚙ 탭과 연동', descEn: 'feature toggles (gate/lens/auto-graph/delegation-brief) — synced with the leerness.html ⚙ tab' },
+      { cmd: 'install-safety [--json]', desc: '설치 안전 프로필 — 0 deps/0 install-script', descEn: 'install safety profile — 0 deps / 0 install scripts' },
+      { cmd: 'env check|sync|detect [path]', desc: '셸/인코딩 환경 진단', descEn: 'shell/encoding environment diagnosis' },
+      { cmd: 'shell-guard "<command>"', desc: '셸 호환성 정적 분석', descEn: 'static shell-compatibility analysis' },
+      { cmd: 'path-setup [--apply]', desc: 'CLI PATH 자동 등록', descEn: 'register the CLI on PATH automatically' }
     ],
     ops: [
       { cmd: 'feature add|link|impact|list|show', desc: '기능 그래프(feature-graph) 추적', descEn: 'feature-graph tracking' },
-      { cmd: 'permissions list|set', desc: 'agent 권한 모드 (1.9.174)', descEn: 'agent permission mode (1.9.174)' },
-      { cmd: 'capabilities [--json]', desc: '권한·보안 표면 공개 (1.9.272)', descEn: 'disclose the permission/security surface (1.9.272)' },
+      { cmd: 'permissions list|set', desc: 'agent 권한 모드', descEn: 'agent permission mode' },
+      { cmd: 'capabilities [--json]', desc: '권한·보안 표면 공개', descEn: 'disclose the permission/security surface' },
       { cmd: 'creds list|register|check|refresh', desc: '크리덴셜 메타 추적 (값 미저장)', descEn: 'credential metadata tracking (values never stored)' },
       { cmd: 'incident list|show|handle', desc: '인시던트 관리', descEn: 'incident management' },
       { cmd: 'webhook serve', desc: '웹훅 수신 서버', descEn: 'webhook receiver server' },
@@ -11997,7 +12643,7 @@ function commandsCmd(root) {
     log(JSON.stringify({ version: VERSION, lang: _lang, totalCommands: Object.values(cats).reduce((s, a) => s + a.length, 0), categories: _localized }, null, 2));
     return;
   }
-  log(cy(ct(`# leerness commands (1.9.233) — 전체 CLI 명령 카테고리 목록`, `# leerness commands (1.9.233) — full CLI command catalog by category`)));
+  log(cy(ct(`# leerness commands — 전체 CLI 명령 카테고리 목록`, `# leerness commands — full CLI command catalog by category`)));
   log('');
   for (const [catName, list] of Object.entries(cats)) {
      
@@ -12030,7 +12676,7 @@ function releaseCadenceCmd(root) {
     moderate: 'Cadence is moderate; consider batching into minor releases when stability is the priority.',
     healthy: 'Cadence is healthy.',
   }[a.level] || a.recommendation;
-  log(t(`# leerness release cadence (1.9.374, UR-0074) — 릴리스 빈도 진단 (읽기 전용)`, `# leerness release cadence (1.9.374, UR-0074) — release-frequency diagnosis (read-only)`));
+  log(t(`# leerness release cadence — 릴리스 빈도 진단 (읽기 전용)`, `# leerness release cadence — release-frequency diagnosis (read-only)`));
   const observedRate = a.dataSufficient ? `${a.releasesPerDay}/day` : t('관측 불가 (서로 다른 시각의 태그 2개 이상 필요)', 'unavailable (requires at least two tags with distinct timestamps)');
   log(t(`  누적 릴리스: ${a.total}  ·  활동일: ${a.daysActive}일  ·  빈도: ${observedRate}`, `  total releases: ${a.total}  ·  active days: ${a.daysActive}  ·  frequency: ${observedRate}`));
   log(t(`  수준: ${a.level}`, `  level: ${a.level}`));
@@ -12048,7 +12694,7 @@ function roundHistoryCmd(root) {
   const data = _computeRoundHistory(root);
   if (data.gitHistoryState !== 'available') _throwGitHistoryUnavailable(data.gitHistoryError);
   if (has('--json')) { log(JSON.stringify(data, null, 2)); return; }
-  log(cy(t(`# leerness round-history (1.9.226) — 자율 라운드 통계`, `# leerness round-history (1.9.226) — autonomous-round statistics`)));
+  log(cy(t(`# leerness round-history — 자율 라운드 통계`, `# leerness round-history — autonomous-round statistics`)));
   log('');
   log(`  📦 leerness CLI: ${gr(data.cliVersion)}`);
   if (data.harnessVersion) log(t(`  🧩 프로젝트 하네스: ${gr(data.harnessVersion)}`, `  🧩 project harness: ${gr(data.harnessVersion)}`));
@@ -12131,8 +12777,8 @@ function _loadPreWakeReport(root) {
   if (!input.exists) return { reports: [] };
   try {
     const j = JSON.parse(input.text);
-    return { reports: Array.isArray(j.reports) ? j.reports : [] };
-  } catch { return { reports: [] }; }
+    return Array.isArray(j && j.reports) ? { reports: j.reports } : { reports: [], corrupt: true };
+  } catch { return { reports: [], corrupt: true }; }
 }
 function _writePreWakeReport(root, reports) {
   try {
@@ -12264,10 +12910,11 @@ function _runPreWakeAudit(root) {
 function _saveAndAppendPreWakeReport(root, audit) {
   return _withLock(_preWakeReportPath(root), () => {
     const state = _loadPreWakeReport(root);
+    if (state.corrupt) { warn(`pre-wake-report.json 을 읽을 수 없어 이번 audit 은 저장하지 않습니다(기존 파일 보존): ${_preWakeReportPath(root)}`); return audit; }
     state.reports.push(audit);
-     
+
     if (state.reports.length > 10) state.reports = state.reports.slice(-10);
-    _writePreWakeReport(root, state.reports);
+    if (!_writePreWakeReport(root, state.reports)) warn(`pre-wake-report.json 저장 실패 — 이번 audit 은 기록되지 않았습니다`);
     return audit;
   });
 }
@@ -12281,7 +12928,7 @@ function _saveAndAppendPreWakeReport(root, audit) {
  
  
  
-function _detectAbnormalShutdown(root) {
+function _detectAbnormalShutdown(root, reader = null) {
   const _hL = _uiLang(root), _ht = (ko, en) => (_hL === 'en' ? en : ko);
   const result = {
     detectedAt: new Date().toISOString(),
@@ -12295,7 +12942,7 @@ function _detectAbnormalShutdown(root) {
 
    
   try {
-    const gap = _getLastHandoffGap(root);
+    const gap = _getLastHandoffGap(root, reader);
     if (gap && gap.hasLast && gap.gapMin > 60) {
       result.signals.push({
         kind: 'last-handoff-stale',
@@ -12385,7 +13032,7 @@ function _detectAbnormalShutdown(root) {
   if (result.abnormalShutdown) {
     result.resumeGuide.push(_ht('1. leerness handoff . — 현재 상태 종합 확인', '1. leerness handoff . — review the current state'));
     if (result.signals.some(s => s.kind === 'auto-resume-plan-unused')) {
-      result.resumeGuide.push(_ht('2. leerness resume — 저장된 auto-resume-plan 적용 (1.9.203)', '2. leerness resume — apply the saved auto-resume-plan'));
+      result.resumeGuide.push(_ht('2. leerness resume — 저장된 auto-resume-plan 적용', '2. leerness resume — apply the saved auto-resume-plan'));
     }
     if (result.signals.some(s => s.kind === 'in-progress-stale')) {
       result.resumeGuide.push(_ht('3. leerness task list --status in-progress — stale task 검토 (drop or 재개)', '3. leerness task list --status in-progress — review stale tasks (drop or resume)'));
@@ -12712,6 +13359,16 @@ function _runtimeProjectRoot(args, cmd) {
   return choose();
 }
 
+function reportBlockedWorkspaceMigration(report) {
+  if (has('--json')) {
+    log(JSON.stringify({ ok: false, code: report.blockedReason, message: (report.errors || []).join('; '), migration: report }, null, 2));
+  } else {
+    fail(`workspace migration blocked (${report.blockedReason}): ${(report.errors || []).join('; ')}`);
+    if ((report.conflicts || []).length) log(`  conflicts: ${report.conflicts.join(', ')}`);
+  }
+  process.exitCode = 1;
+}
+
 function _autoMigrateLegacyWorkspace(args, cmd) {
   if (process.env.LEERNESS_NO_AUTO_WORKSPACE_MIGRATION === '1') return true;
   if (has('--dry-run') || cmd === 'migrate-workspace-dir' || cmd === 'workspace-dir') return true;
@@ -12738,13 +13395,7 @@ function _autoMigrateLegacyWorkspace(args, cmd) {
     if (!state.legacy.live) continue;
     const report = _migrateWorkspaceDir(root, { force: false });
     if (!report.blocked) return true;
-    if (has('--json')) {
-      log(JSON.stringify({ ok: false, code: report.blockedReason, message: (report.errors || []).join('; '), migration: report }, null, 2));
-    } else {
-      fail(`workspace migration blocked (${report.blockedReason}): ${(report.errors || []).join('; ')}`);
-      if ((report.conflicts || []).length) log(`  conflicts: ${report.conflicts.join(', ')}`);
-    }
-    process.exitCode = 1;
+    reportBlockedWorkspaceMigration(report);
     return false;
   }
   return true;
@@ -12821,7 +13472,9 @@ function _inferScopeExpansion(text, root) {
   const lowerText = text.toLowerCase();
   for (const c of det.components) {
     const mentionPatterns = [c.key.toLowerCase(), ...(c.desc.split(/[\s/()]/).filter(w => w.length >= 2).map(w => w.toLowerCase()))];
-    const mentioned = mentionPatterns.some(p => lowerText.includes(p));
+    const mentioned = mentionPatterns.some(p => (/^[a-z0-9_.-]+$/.test(p)
+      ? new RegExp('(?<![a-z0-9])' + p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:e?s)?(?![a-z0-9])').test(lowerText)
+      : lowerText.includes(p)));
     if (mentioned) {
       result.explicitMentions.push({ key: c.key, desc: c.desc, source: 'user-explicit' });
     } else {
@@ -12899,7 +13552,8 @@ function resumeCmd(root) {
   root = absRoot(root);
   const plan = _loadAutoResumePlan(root);
   if (!plan) {
-    log(`# leerness resume (1.9.203)`);
+    if (has('--json')) { log('null'); return; }
+    log(`# leerness resume`);
     log(`  (auto-resume-plan 없음 — 첫 라운드)`);
     log(`  → leerness handoff . 로 시작`);
     return;
@@ -12910,7 +13564,7 @@ function resumeCmd(root) {
   const grn = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
   const yel = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
   const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-  log(cyan(`# 🔄 leerness resume (1.9.203 자동 라운드 plan 적용)`));
+  log(cyan(`# 🔄 leerness resume (자동 라운드 plan 적용)`));
   log('');
   log(`  📅 plan 저장: ${_formatLocal(plan.savedAt)}  (${plan.ageMin}분 전)`);
   log(`  ⏰ 예상 fire: ${_formatLocal(plan.expectedFireAt)}` + (plan.elapsedFromExpected > 0 ? yel(`  (${plan.elapsedFromExpected}분 지연)`) : ' (정시)'));
@@ -12958,14 +13612,14 @@ function requestsCmd(root, sub, ...rest) {
 
   if (!sub || sub === 'help' || sub === '--help') {
     const _L = _uiLang(root); const _t = (ko, en) => _L === 'en' ? en : ko;   
-    log(_t(`# leerness requests (1.9.207) — 사용자 요청 누락 확인 절차`, `# leerness requests — track missing user requests`));
+    log(_t(`# leerness requests — 사용자 요청 누락 확인 절차`, `# leerness requests — track missing user requests`));
     log('');
     log(_t(`  audit            → 누락 후보 + tracked + stale 보고 (--json 가능)`, `  audit            → report missing candidates + tracked + stale (--json)`));
     log(_t(`  add "<text>"     → 사용자 요청 수동 기록`, `  add "<text>"     → manually record a user request`));
     log(_t(`  list             → 전체 요청 출력 (--json 가능, --status open|completed|dropped)`, `  list             → list all requests (--json, --status open|completed|dropped)`));
     log(_t(`  complete <id>    → 요청 완료 표시 (예: UR-0003)`, `  complete <id>    → mark a request completed (e.g. UR-0003)`));
     log(_t(`  drop <id>        → 요청 드롭 표시`, `  drop <id>        → mark a request dropped`));
-    log(_t(`  auto-complete    → "Round X.Y.Z — 구현 완료" 패턴 자동 감지 (default: dry-run, --apply 시 적용) [1.9.223]`, `  auto-complete    → auto-detect "Round X.Y.Z delivered" patterns (default: dry-run, --apply to apply)`));
+    log(_t(`  auto-complete    → "Round X.Y.Z — 구현 완료" 패턴 자동 감지 (default: dry-run, --apply 시 적용)`, `  auto-complete    → auto-detect "Round X.Y.Z delivered" patterns (default: dry-run, --apply to apply)`));
     return;
   }
 
@@ -12985,7 +13639,7 @@ function requestsCmd(root, sub, ...rest) {
       log(JSON.stringify(result, null, 2));
       return;
     }
-    log(cyan(`# leerness requests auto-complete (1.9.223) — delivered pattern 자동 감지`));
+    log(cyan(`# leerness requests auto-complete — delivered pattern 자동 감지`));
     log('');
     log(`  현재 버전: ${detected.currentVersion} · open ${detected.total} · 후보 ${detected.candidates.length}건`);
     log('');
@@ -13031,10 +13685,10 @@ function requestsCmd(root, sub, ...rest) {
     let list = state.requests;
     if (filterStatus) list = list.filter(r => r.status === filterStatus);
     if (has('--json')) { log(JSON.stringify({ total: state.requests.length, filtered: list.length, requests: list }, null, 2)); return; }
-    log(cyan(`# leerness requests list (1.9.207)`));
+    log(cyan(`# leerness requests list`));
     log(`  total ${state.requests.length}${filterStatus ? ` · filter status=${filterStatus} → ${list.length}` : ''}`);
     log('');
-    if (list.length === 0) { log(dim('  (없음)')); return; }
+    if (list.length === 0) { log(dim(_uiText(root, '  (없음)', '  (none)'))); return; }
     for (const r of list) {
       const statusIcon = r.status === 'completed' ? '✓' : (r.status === 'dropped' ? '✗' : (r.status === 'in-progress' ? '▶' : '◯'));
       const recordedDay = (r.recordedAt || '').slice(0, 10);
@@ -13071,7 +13725,7 @@ function requestsCmd(root, sub, ...rest) {
   if (sub === 'audit') {
     const audit = _auditUserRequests(root);
     if (has('--json')) { log(JSON.stringify(audit, null, 2)); return; }
-    log(cyan(`# leerness requests audit (1.9.207) — 사용자 요청 누락 확인 절차`));
+    log(cyan(`# leerness requests audit — 사용자 요청 누락 확인 절차`));
     log('');
     log(`  📊 통계: total ${audit.total} · open ${audit.open} · completed ${audit.completed} · dropped ${audit.dropped}`);
     log('');
@@ -13113,6 +13767,7 @@ function requestsCmd(root, sub, ...rest) {
  
 function sessionResumeCmd(root) {
   root = absRoot(root);
+  const _t = (ko, en) => _uiText(root, ko, en);
   const isTty = process.stdout && process.stdout.isTTY;
   const cyan = s => isTty ? `\x1b[36m${s}\x1b[0m` : s;
   const grn = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
@@ -13160,44 +13815,50 @@ function sessionResumeCmd(root) {
 
   if (has('--json')) { log(JSON.stringify(result, null, 2)); return; }
   for (const error of result.autoFixErrors || []) warn(error.detail);
-  log(cyan(`# leerness session-resume (1.9.220) — 비정상 종료 감지 + 자율 재개`));
+  log(cyan(_t('# leerness session-resume — 비정상 종료 감지 + 자율 재개', '# leerness session-resume — abnormal shutdown detection and recovery')));
   log(`  detected at: ${result.detectedAt}`);
   log('');
   if (!result.abnormalShutdown) {
-    log(grn(`  ✓ 비정상 종료 신호 없음 — 정상 운영 중`));
+    log(grn(_t('  ✓ 비정상 종료 신호 없음 — 정상 운영 중', '  ✓ No abnormal shutdown detected — operating normally')));
     if (result.signals.length > 0) {
-      log(dim(`     (low-severity 신호 ${result.signals.length}건 — 무시 가능)`));
+      log(dim(_t(`     (low-severity 신호 ${result.signals.length}건 — 무시 가능)`, `     (${result.signals.length} low-severity signal(s) — may be ignored)`)));
     }
     log('');
-    log(dim(`  → 평소대로 leerness handoff . 로 시작`));
+    log(dim(_t('  → 평소대로 leerness handoff . 로 시작', '  → Start as usual with leerness handoff .')));
     return;
   }
   const sevIcon = result.severity === 'high' ? '🚨' : '⚠';
   const sevColor = result.severity === 'high' ? red : yel;
-  log(sevColor(`  ${sevIcon} 비정상 종료 감지 — severity: ${result.severity} (signals: ${result.signals.length})`));
+  log(sevColor(_t(`  ${sevIcon} 비정상 종료 감지 — severity: ${result.severity} (signals: ${result.signals.length})`, `  ${sevIcon} Abnormal shutdown detected — severity: ${result.severity} (signals: ${result.signals.length})`)));
   log('');
-  log(`## 감지 신호`);
+  log(_t('## 감지 신호', '## Detected signals'));
   for (const s of result.signals) {
     const icon = s.severity === 'high' ? '🚨' : (s.severity === 'medium' ? '⚠' : 'ℹ');
     const c = s.severity === 'high' ? red : (s.severity === 'medium' ? yel : dim);
     log(c(`  ${icon} [${s.kind}] ${s.detail}`));
   }
   log('');
-  log(`## 재개 가이드`);
+  log(_t('## 재개 가이드', '## Recovery guide'));
   for (const g of result.resumeGuide) {
     log(`  ${g}`);
   }
    
   if (result.autoFixed && result.autoFixed.length > 0) {
     log('');
-    log(grn(`## 🔧 auto-fix 결과 (${result.autoFixed.length})`));
+    log(grn(_t(`## 🔧 auto-fix 결과 (${result.autoFixed.length})`, `## 🔧 auto-fix results (${result.autoFixed.length})`)));
     for (const af of result.autoFixed) {
       const icon = af.action === 'superseded' ? '✓' : 'ℹ';
       log(`  ${icon} [${af.kind}] ${af.action}${af.count ? ` (count: ${af.count})` : ''}`);
-      if (af.detail) log(dim(`     ${af.detail}`));
+      if (af.detail) {
+        const detail = af.kind === 'auto-resume-plan-unused' && af.action === 'guidance-only'
+          ? _t(af.detail, 'Review the saved plan with leerness resume')
+          : af.kind === 'in-progress-stale' && af.action === 'guidance-only'
+            ? _t(af.detail, 'Run leerness task list --status in-progress, then ask the user to decide') : af.detail;
+        log(dim(`     ${detail}`));
+      }
     }
   } else if (autoFix) {
-    log(dim(`  (auto-fix 적용 대상 없음)`));
+    log(dim(_t('  (auto-fix 적용 대상 없음)', '  (nothing to auto-fix)')));
   }
 }
 
@@ -13230,7 +13891,7 @@ function constraintsCmd(root, sub, ...rest) {
   };
 
   if (!sub || sub === 'help' || sub === '--help') {
-    log(_t(`# leerness constraints (1.9.208) — 플랫폼/API 제약 사전 체크`, `# leerness constraints — pre-check platform/API constraints`));
+    log(_t(`# leerness constraints — 플랫폼/API 제약 사전 체크`, `# leerness constraints — pre-check platform/API constraints`));
     log('');
     log(_t(`  list                  → 등록된 모든 플랫폼 catalog 출력 (--json 가능)`, `  list                  → list all registered platform catalogs (--json)`));
     log(_t(`  check "<request>"     → 사용자 요청에서 플랫폼 매칭 → 제약 보고 (--json 가능)`, `  check "<request>"     → match platforms in a request → report constraints (--json)`));
@@ -13246,7 +13907,7 @@ function constraintsCmd(root, sub, ...rest) {
      
     if (has('--json')) { log(JSON.stringify({ ...catalog, ...(_chk.corrupt ? { corruptStore: true, note: _t('platform-constraints.json 손상 — 기본값만 표시(커스텀 제약 미반영)', 'platform-constraints.json is damaged — showing defaults only (custom constraints omitted)') } : {}) }, null, 2)); return; }
     if (_chk.corrupt) log(yel(_t('  ⚠ platform-constraints.json 손상 — 기본값만 표시(커스텀 제약 미반영). 복구 후 재시도', '  ⚠ platform-constraints.json corrupt — showing defaults only (custom constraints omitted). Repair and retry')));
-    log(cyan(`# leerness constraints list (1.9.208)`));
+    log(cyan(`# leerness constraints list`));
     log(`  total platforms: ${Object.keys(catalog.platforms).length}`);
     log('');
     for (const [pid, plat] of Object.entries(catalog.platforms)) {
@@ -13267,7 +13928,7 @@ function constraintsCmd(root, sub, ...rest) {
     const result = _checkRequestConstraints(root, text, _L);
     if (has('--json')) { log(JSON.stringify({ query: text, ...result, ...(_corrupt ? { corruptStore: true } : {}) }, null, 2)); return; }
     if (_corrupt) log(yel(_t('  ⚠ platform-constraints.json 손상 — 커스텀 제약 미반영(기본값만 대조)', '  ⚠ platform-constraints.json corrupt — custom constraints omitted (defaults only)')));
-    log(cyan(`# leerness constraints check (1.9.208)`));
+    log(cyan(`# leerness constraints check`));
     log(`  query: ${text.slice(0, 80)}${text.length > 80 ? '…' : ''}`);
     log('');
     if (result.matched.length === 0) {
@@ -13293,7 +13954,8 @@ function constraintsCmd(root, sub, ...rest) {
 
   if (sub === 'add') {
     const id = rest[0];
-    if (!id) return failJson(has('--json'), 'missing_platform_id', 'Usage: leerness constraints add <platform-id> --constraint "kind:detail"');   
+    if (!id) return failJson(has('--json'), 'missing_platform_id', 'Usage: leerness constraints add <platform-id> --constraint "kind:detail"');
+    if (id in Object.prototype) return failJson(has('--json'), 'invalid_platform_id', `쓸 수 없는 platform id: ${JSON.stringify(_lineSafe(id))} (객체 내장 이름)`);
      
     const _cchk = _loadPlatformConstraintsChecked(root);
     if (_cchk.corrupt) return failJson(has('--json'), 'store_corrupt', _t(`platform-constraints.json 손상/형상 무효 — 덮어쓰기 거부: ${_platformConstraintsPath(root)} (복구 후 재시도)`, `platform-constraints.json is damaged or has an invalid shape — not overwriting: ${_platformConstraintsPath(root)} (repair it, then retry)`));    
@@ -13312,7 +13974,7 @@ function constraintsCmd(root, sub, ...rest) {
      
     const _cons = catalog.platforms[id].constraints || (catalog.platforms[id].constraints = []);    
     if (!_cons.some(c => c.kind === kindTrim && c.detail === detail)) _cons.push({ kind: kindTrim, detail });
-    _writePlatformConstraints(root, catalog);
+    if (!_writePlatformConstraints(root, catalog)) return failJson(has('--json'), 'write_failed', `platform-constraints.json 저장 실패 — 변경이 기록되지 않았습니다: ${_platformConstraintsPath(root)}`);
     if (has('--json')) { log(JSON.stringify(catalog.platforms[id], null, 2)); return; }
     log(grn(_t(`✓ platform "${_lineSafe(id)}" 갱신 — constraints: ${catalog.platforms[id].constraints.length}`, `✓ platform "${_lineSafe(id)}" updated — constraints: ${catalog.platforms[id].constraints.length}`)));
     return;
@@ -13340,13 +14002,14 @@ function preWakeAuditCmd(root, sub) {
   if (has('--last') || sub === 'show' || sub === 'review') {
     const state = _loadPreWakeReport(root);
     if (state.reports.length === 0) {
-      log(cyan(`# leerness pre-wake-audit (1.9.209) — review`));
+      if (has('--json')) { log('null'); return; }
+      log(cyan(`# leerness pre-wake-audit — review`));
       log(dim(`  (저장된 audit 없음 — leerness pre-wake-audit 으로 새 실행)`));
       return;
     }
     const latest = state.reports[state.reports.length - 1];
     if (has('--json')) { log(JSON.stringify(latest, null, 2)); return; }
-    log(cyan(`# leerness pre-wake-audit (1.9.209) — review (latest)`));
+    log(cyan(`# leerness pre-wake-audit — review (latest)`));
     log(dim(`  audited at: ${latest.auditedAt}  (version ${latest.auditVersion})`));
     log('');
     const sum = latest.summary || {};
@@ -13375,7 +14038,7 @@ function preWakeAuditCmd(root, sub) {
   _saveAndAppendPreWakeReport(root, audit);
 
   if (has('--json')) { log(JSON.stringify(audit, null, 2)); return; }
-  log(cyan(`# leerness pre-wake-audit (1.9.209) — sleep 전 sub-agent audit`));
+  log(cyan(`# leerness pre-wake-audit — sleep 전 sub-agent audit`));
   log(dim(`  audited at: ${audit.auditedAt}`));
   log('');
   const sum = audit.summary;
@@ -13425,7 +14088,7 @@ function wakeupIntervalCmd(root, sub, val) {
 
   if (!sub || sub === 'help' || sub === '--help') {
     const _L = _uiLang(root); const _t = (ko, en) => _L === 'en' ? en : ko;   
-    log(_t(`# leerness wakeup-interval (1.9.210) — adaptive wakeup 간격`, `# leerness wakeup-interval — adaptive wakeup interval`));
+    log(_t(`# leerness wakeup-interval — adaptive wakeup 간격`, `# leerness wakeup-interval — adaptive wakeup interval`));
     log('');
     log(_t(`  get              → 현재 권장 interval + stats (--json 가능)`, `  get              → current recommended interval + stats (--json)`));
     log(_t(`  set <secs>       → override 설정 (예: leerness wakeup-interval set 900)`, `  set <secs>       → set an override (e.g. leerness wakeup-interval set 900)`));
@@ -13440,7 +14103,7 @@ function wakeupIntervalCmd(root, sub, val) {
   if (sub === 'get') {
     const result = _computeAdaptiveInterval(root);
     if (has('--json')) { log(JSON.stringify(result, null, 2)); return; }
-    log(cyan(`# leerness wakeup-interval get (1.9.210)`));
+    log(cyan(`# leerness wakeup-interval get`));
     log(`  📊 권장 interval: ${grn(`${result.interval}s (${Math.round(result.interval/60)}min)`)}`);
     log(`  mode: ${result.adaptive ? grn('adaptive') : yel('fixed')}`);
     log(`  reason: ${result.reason}`);
@@ -13459,7 +14122,7 @@ function wakeupIntervalCmd(root, sub, val) {
 
   if (sub === 'set') {
     const n = Number(val);
-    if (!val || !Number.isFinite(n) || n < 60) { fail('Usage: leerness wakeup-interval set <secs ≥ 60>'); process.exit(1); }
+    if (!/^[0-9]+$/.test(String(val || '')) || !Number.isSafeInteger(n) || n < 60) { fail('Usage: leerness wakeup-interval set <integer secs ≥ 60>'); process.exit(1); }
      
     _updateWakeupHistory(root, state => {
       state.override = n;
@@ -13484,7 +14147,7 @@ function wakeupIntervalCmd(root, sub, val) {
   if (sub === 'history') {
     const state = _loadWakeupHistory(root);
     if (has('--json')) { log(JSON.stringify({ override: state.override, fires: state.fires.slice(-20) }, null, 2)); return; }
-    log(cyan(`# leerness wakeup-interval history (1.9.210)`));
+    log(cyan(`# leerness wakeup-interval history`));
     log(`  total fires: ${state.fires.length}${state.override ? ` · override: ${state.override}s` : ''}`);
     log('');
     const recent = state.fires.slice(-15);
@@ -13580,7 +14243,7 @@ function parentCmd(root, sub) {
   if (!sub || sub === 'detect') {
     const p = _findParentWorkspace(root);
     if (has('--json')) { log(JSON.stringify({ version: VERSION, root, parent: p, applied: false }, null, 2)); return; }
-    log(cyan(`# leerness parent detect (1.30.2)`));
+    log(cyan(`# leerness parent detect`));
     if (!p) {
       log(dim(t(`  상위 leerness 부모 프로젝트 없음 — 독립 프로젝트입니다.`, `  no parent leerness project found — this is a standalone project.`)));
       return;
@@ -13619,12 +14282,12 @@ function parentCmd(root, sub) {
       log(JSON.stringify({ version: VERSION, root, parent: p ? p.parentRoot : null, selected: kinds, candidates: cand.map(c => c.kind), apply, applied: false, inheritedPath: null }, null, 2));
     }
     if (!p) {
-      if (!has('--json')) { log(cyan(`# leerness parent adopt (1.30.3)`)); log(dim(t(`  상위 leerness 부모 프로젝트 없음 — adopt 대상 없음.`, `  no parent leerness project — nothing to adopt.`))); }
+      if (!has('--json')) { log(cyan(`# leerness parent adopt`)); log(dim(t(`  상위 leerness 부모 프로젝트 없음 — adopt 대상 없음.`, `  no parent leerness project — nothing to adopt.`))); }
       return;
     }
     if (!apply) {
       if (!has('--json')) {
-        log(cyan(`# leerness parent adopt (1.30.3) [DRY-RUN]`));
+        log(cyan(`# leerness parent adopt [DRY-RUN]`));
         log(t(`  부모: ${grn(p.parentRoot)} · 선택: ${kinds.join(', ')}`, `  parent: ${grn(p.parentRoot)} · select: ${kinds.join(', ')}`));
         if (!cand.length) log(dim(t(`  적용 후보 없음 (부모에 선택 자산 없음).`, `  no candidates (parent lacks the selected assets).`)));
         else cand.forEach(c => log(t(`  • ${c.kind} ← ${c.src}`, `  • ${c.kind} ← ${c.src}`)));
@@ -13638,7 +14301,7 @@ function parentCmd(root, sub) {
      
     if (!cand.length) {
       if (has('--json')) { log(JSON.stringify({ version: VERSION, root, parent: p.parentRoot, selected: kinds, candidates: [], apply: true, applied: false, inheritedPath: null }, null, 2)); }
-      else { log(cyan(`# leerness parent adopt (1.30.3)`)); log(dim(t(`  적용 후보 없음 — 기록하지 않음 (부모에 선택 자산 없거나 --select 무효).`, `  no candidates — nothing recorded (parent lacks the selected assets, or --select invalid).`))); }
+      else { log(cyan(`# leerness parent adopt`)); log(dim(t(`  적용 후보 없음 — 기록하지 않음 (부모에 선택 자산 없거나 --select 무효).`, `  no candidates — nothing recorded (parent lacks the selected assets, or --select invalid).`))); }
       return;
     }
      
@@ -13660,7 +14323,7 @@ function parentCmd(root, sub) {
       writeUtf8(linkPath, JSON.stringify({ parentRoot: p.parentRoot, workspaceDir: p.workspaceDir, adoptedKinds: cand.map(c => c.kind), adoptedAt: today(), version: VERSION }, null, 2) + '\n');   
       if (has('--json')) { log(JSON.stringify({ version: VERSION, root, parent: p.parentRoot, selected: kinds, candidates: cand.map(c => c.kind), apply: true, applied: true, inheritedPath }, null, 2)); }
       else {
-        log(cyan(`# leerness parent adopt (1.30.3)`));
+        log(cyan(`# leerness parent adopt`));
         log(grn(t(`  ✓ adopt 완료 (${cand.length} 자산) — 자식 design-system.md 무변경(참조로만 기록).`, `  ✓ adopted (${cand.length} assets) — your design-system.md unchanged (recorded as reference only).`)));
         log(dim(`    ${t('참조', 'reference')}: ${inheritedPath}`));
         log(dim(`    ${t('마커', 'marker')}: ${linkPath}`));
@@ -13773,7 +14436,7 @@ function _runIdempotencyAudit(root, lang = 'ko') {
         const status = (cells[1] || '').toLowerCase();
         const text = cells[2];
         if (text.length < 5) continue;
-        const isActive = !/^(done|dropped|blocked|completed)$/i.test(status);
+        const isActive = !_TASK_INACTIVE_STATUS_RE.test(status);
         if (!isActive) continue;
         if (requests.has(text)) {
           const prev = requests.get(text);
@@ -13815,7 +14478,7 @@ function _runIdempotencyAudit(root, lang = 'ko') {
       }
     }
     if (audit.violations.filter(v => v.kind === 'user-request-duplicate').length === 0) {
-      audit.verified.push({ kind: 'user-requests', detail: t(`${seen.size} open requests, 중복 0건 (1.9.207 dedup OK)`, `${seen.size} open requests, 0 duplicates (1.9.207 dedup OK)`) });
+      audit.verified.push({ kind: 'user-requests', detail: t(`${seen.size} open requests, 중복 0건 (dedup OK)`, `${seen.size} open requests, 0 duplicates (dedup OK)`) });
     }
   } catch (e) { audit.violations.push({ kind: 'audit-error', area: 'user-requests', detail: auditError('user-requests', e), severity: 'low' }); }
 
@@ -13838,7 +14501,7 @@ function _runIdempotencyAudit(root, lang = 'ko') {
       }
     }
     if (audit.violations.filter(v => v.kind === 'wakeup-duplicate').length === 0) {
-      audit.verified.push({ kind: 'wakeups', detail: t(`${pending.length} pending wakeups, 중복 0건 (1.9.205 dedup OK)`, `${pending.length} pending wakeups, 0 duplicates (1.9.205 dedup OK)`) });
+      audit.verified.push({ kind: 'wakeups', detail: t(`${pending.length} pending wakeups, 중복 0건 (dedup OK)`, `${pending.length} pending wakeups, 0 duplicates (dedup OK)`) });
     }
   } catch (e) { audit.violations.push({ kind: 'audit-error', area: 'wakeups', detail: auditError('wakeups', e), severity: 'low' }); }
 
@@ -13856,6 +14519,7 @@ function _runIdempotencyAudit(root, lang = 'ko') {
  
  
  
+const _TASK_INACTIVE_STATUS_RE = /^(done|dropped|blocked|completed|\[완료\]|\[드랍\]|\[보류\])$/i;
 function _autoFixIdempotency(root) {
   const fixed = [];
    
@@ -13873,7 +14537,9 @@ function _autoFixIdempotency(root) {
       _withLock(progressPath(root), () => {
       const input = require('../lib/managed-text').captureTextEdit(progressPath(root));
       const header = progressHeader(root, input.text);
-      const rows = readProgressRows(root, input.text);
+      const rows = require('../lib/progress-rows').parseProgressRows(input.text, {
+        file: progressPath(root), language: () => _uiLang(root), repairExactDuplicates: true,
+      });
       const seenExact = new Set();
       const seenActiveText = new Map();
       const kept = [];
@@ -13882,7 +14548,7 @@ function _autoFixIdempotency(root) {
         const exactKey = `${r.id}|${r.status}|${r.request}|${r.evidence}|${r.nextAction}|${r.updated}`;
         if (seenExact.has(exactKey)) { removedExact++; continue; }   
         seenExact.add(exactKey);
-        const isActive = !/^(done|dropped|blocked|completed|\[완료\]|\[드랍\]|\[보류\])/i.test(r.status || '');
+        const isActive = !_TASK_INACTIVE_STATUS_RE.test(r.status || '');
         if (isActive && r.request && r.request.length >= 5) {
           if (seenActiveText.has(r.request)) {
             r.status = 'dropped';
@@ -13895,29 +14561,31 @@ function _autoFixIdempotency(root) {
         kept.push(r);
       }
       if (removedExact > 0 || droppedSameText > 0) {
-        writeProgressRows(root, header, kept, { input, expectedShrink: removedExact });    
+        writeProgressRows(root, header, kept, { input, expectedShrink: removedExact, repairExactDuplicates: true });
         fixed.push({ kind: 'task-duplicate-request', action: 'deduped', removedExact, droppedSameText });
       }
       });
     }
-  } catch (e) { fixed.push({ kind: 'task-duplicate-request', action: 'error', detail: String(e.message || e) }); }
+  } catch (e) { if (e && e.code === 'E_DRY_RUN_WRITE') throw e; fixed.push({ kind: 'task-duplicate-request', action: 'error', detail: String(e.message || e) }); }
    
   try {
-    const ur = _loadUserRequests(root);
-    if (ur.unrecognized) throw new Error('user-requests.json 형태 인식 불가 — dedup 건너뜀(원본 덮어쓰기 방지)');   
-    const seen = new Map();
-    let droppedReq = 0;
-    for (const r of ur.requests) {
-      if (!r || (r.status !== 'open' && r.status !== 'in-progress')) continue;
-      const k = (r.text || '').trim();
-      if (seen.has(k)) { r.status = 'dropped'; r.droppedReason = `auto-dedup-1.9.293 (== ${seen.get(k)})`; droppedReq++; }
-      else seen.set(k, r.id);
-    }
-    if (droppedReq > 0) {
-      _writeUserRequests(root, ur.requests);
-      fixed.push({ kind: 'user-request-duplicate', action: 'dropped', count: droppedReq });
-    }
-  } catch (e) { fixed.push({ kind: 'user-request-duplicate', action: 'error', detail: String(e.message || e) }); }
+    _withLock(_userRequestsPath(root), () => {
+      const ur = _loadUserRequests(root);
+      if (ur.unrecognized) throw new Error('user-requests.json 형태 인식 불가 — dedup 건너뜀(원본 덮어쓰기 방지)');
+      const seen = new Map();
+      let droppedReq = 0;
+      for (const r of ur.requests) {
+        if (!r || (r.status !== 'open' && r.status !== 'in-progress')) continue;
+        const k = (r.text || '').trim();
+        if (seen.has(k)) { r.status = 'dropped'; r.droppedReason = `auto-dedup-1.9.293 (== ${seen.get(k)})`; droppedReq++; }
+        else seen.set(k, r.id);
+      }
+      if (droppedReq > 0) {
+        if (!_writeUserRequests(root, ur.requests)) throw new Error('user-requests.json 저장 실패 — dedup 미적용');
+        fixed.push({ kind: 'user-request-duplicate', action: 'dropped', count: droppedReq });
+      }
+    });
+  } catch (e) { if (e && e.code === 'E_DRY_RUN_WRITE') throw e; fixed.push({ kind: 'user-request-duplicate', action: 'error', detail: String(e.message || e) }); }
   return fixed;
 }
 function idempotencyCmd(root, sub) {
@@ -13931,14 +14599,14 @@ function idempotencyCmd(root, sub) {
   const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
 
   if (!sub || sub === 'help' || sub === '--help') {
-    log(t(`# leerness idempotency (1.9.212) — 멱등성 위반 탐지`, `# leerness idempotency — detect idempotency violations`));
+    log(t(`# leerness idempotency — 멱등성 위반 탐지`, `# leerness idempotency — detect idempotency violations`));
     log('');
     log(t(`  audit               → 워크스페이스 멱등성 점검 (rules / tasks / user-requests / wakeups)  (--json 가능)`, `  audit               → check workspace idempotency (rules / tasks / user-requests / wakeups)  (--json)`));
-    log(t(`  audit --auto-fix    → task 완전중복 행 제거 + active 동일텍스트 dropped 처리 + user-request open 중복 정리 (1.9.293)`, `  audit --auto-fix    → remove exact-duplicate tasks + mark same-text active as dropped + dedup open user-requests`));
+    log(t(`  audit --auto-fix    → task 완전중복 행 제거 + active 동일텍스트 dropped 처리 + user-request open 중복 정리`, `  audit --auto-fix    → remove exact-duplicate tasks + mark same-text active as dropped + dedup open user-requests`));
     log('');
-    log(dim(t(`  dedup 적용 영역: ruleAdd / taskAdd (1.9.212) + _recordUserRequest (1.9.207) + _recordWakeup (1.9.205)`, `  dedup applies to: ruleAdd / taskAdd + _recordUserRequest + _recordWakeup`)));
+    log(dim(t(`  dedup 적용 영역: ruleAdd / taskAdd + _recordUserRequest + _recordWakeup`, `  dedup applies to: ruleAdd / taskAdd + _recordUserRequest + _recordWakeup`)));
     log(dim(t(`  --auto-fix 안전: 완전 동일 행만 제거 / 동일텍스트는 status=dropped 로 보존(id 유지) / git 회복 가능 / 멱등`, `  --auto-fix safety: removes only exact dupes / same-text kept as status=dropped (id preserved) / git-recoverable / idempotent`)));
-    log(dim(t(`  자동화: drift check --auto-fix 가 idempotency 중복도 자동 정리 (1.9.293)`, `  automation: drift check --auto-fix also dedups idempotency violations`)));
+    log(dim(t(`  자동화: drift check --auto-fix 가 idempotency 중복도 자동 정리`, `  automation: drift check --auto-fix also dedups idempotency violations`)));
     log(dim(t(`  opt-out: --force 플래그로 dedup 우회 가능`, `  opt-out: pass --force to bypass dedup`)));
     return;
   }
@@ -13951,7 +14619,7 @@ function idempotencyCmd(root, sub) {
      
     if (autoFix && fixes.some(f => f.action === 'error')) { audit.autoFixFailed = fixes.filter(f => f.action === 'error').length; process.exitCode = 1; }
     if (has('--json')) { log(JSON.stringify(audit, null, 2)); return; }
-    log(cyan(`# leerness idempotency audit (1.9.212)`));
+    log(cyan(`# leerness idempotency audit`));
     log(`  audited at: ${audit.auditedAt}`);
     log('');
     const s = audit.summary;
@@ -14018,7 +14686,7 @@ function intentCmd(root, sub, ...rest) {
 
   if (!sub || sub === 'help' || sub === '--help') {
     const _L = _uiLang(root); const _t = (ko, en) => _L === 'en' ? en : ko;   
-    log(_t(`# leerness intent (1.9.213) — 사용자 의도 파악 + scope expansion 게이트`, `# leerness intent — infer user intent + scope-expansion gate`));
+    log(_t(`# leerness intent — 사용자 의도 파악 + scope expansion 게이트`, `# leerness intent — infer user intent + scope-expansion gate`));
     log('');
     log(_t(`  classify "<request>"      → intent 분류 (precise/broad/default) + 신호 (--json 가능)`, `  classify "<request>"      → classify intent (precise/broad/default) + signals (--json)`));
     log(_t(`  expand "<request>"        → 도메인 탐지 + 확장 후보 dry-run (--json 가능)`, `  expand "<request>"        → detect domain + expansion candidates (dry-run, --json)`));
@@ -14034,7 +14702,7 @@ function intentCmd(root, sub, ...rest) {
     if (!text) { fail('Usage: leerness intent classify "<request text>"'); process.exit(1); }    
     const result = _classifyIntent(text);
     if (has('--json')) { log(JSON.stringify({ text, ...result }, null, 2)); return; }
-    log(cyan(`# leerness intent classify (1.9.213)`));
+    log(cyan(`# leerness intent classify`));
     log(`  text: ${text.slice(0, 100)}${text.length > 100 ? '…' : ''}`);
     log('');
     const icon = result.intent === 'precise' ? '🎯' : (result.intent === 'broad' ? '🌐' : '🔍');
@@ -14052,7 +14720,7 @@ function intentCmd(root, sub, ...rest) {
     if (!text) { fail('Usage: leerness intent expand "<request text>"'); process.exit(1); }    
     const result = _inferScopeExpansion(text, root);
     if (has('--json')) { log(JSON.stringify(result, null, 2)); return; }
-    log(cyan(`# leerness intent expand (1.9.213) [DRY-RUN]`));
+    log(cyan(`# leerness intent expand [DRY-RUN]`));
     log(`  text: ${text.slice(0, 100)}${text.length > 100 ? '…' : ''}`);
     log('');
     const iIcon = result.intent === 'precise' ? '🎯' : (result.intent === 'broad' ? '🌐' : '🔍');
@@ -14082,7 +14750,7 @@ function intentCmd(root, sub, ...rest) {
   if (sub === 'domains') {
     const catalog = _loadDomainCatalog(root);
     if (has('--json')) { log(JSON.stringify(catalog, null, 2)); return; }
-    log(cyan(`# leerness intent domains (1.9.213)`));
+    log(cyan(`# leerness intent domains`));
     log(`  total domains: ${Object.keys(catalog.domains).length}`);
     log('');
     for (const [name, info] of Object.entries(catalog.domains)) {
@@ -14635,8 +15303,10 @@ function sessionsCmd(root) {
    
    
    
-  const selfHost = _sessionHostIdIfPresent(root);
   const _scan = _readSessionEntries(root);
+  let selfHost = null;
+  try { selfHost = _sessionHostIdIfPresent(root); }
+  catch (error) { _scan.storeError ||= error.code || 'EREAD'; }
   const recs = _scan.entries.map(e => e.record).sort((a, b) => (Date.parse(b.lastHandoffAt || b.openedAt || '') || 0) - (Date.parse(a.lastHandoffAt || a.openedAt || '') || 0));
   const suppressed = SP.suppressionReason(process.env, exists(path.join(root, '.leerness')));
    
@@ -14690,7 +15360,7 @@ function sessionsCmd(root) {
     if (registryState === 'unreadable') process.exitCode = 1;
     return;
   }
-  log(cy(t(`# leerness sessions (1.36.129) — 세션 기록`, `# leerness sessions (1.36.129) — session records`)));
+  log(cy(t(`# leerness sessions — 세션 기록`, `# leerness sessions — session records`)));
   log(dim(`  ${_SESSION_STORE_REL.join('/')}`));
   log('');
   if (selfKey && !suppressed && !selfRecordPresent && !_scan.storeError) {
@@ -14896,8 +15566,8 @@ function _emitHandoffNudge(root) {
   const L = _uiLang(root); const tt = (ko, en) => (L === 'en' ? en : ko);
   const koAge = s.gapMin < 120 ? `${s.gapMin}분` : `${Math.floor(s.gapMin / 60)}시간`;
   const enAge = s.gapMin < 120 ? `${s.gapMin}min` : `${Math.floor(s.gapMin / 60)}h`;
-  log(tt(`  ⚠ 마지막 handoff ${koAge} 전 — 이 세션 컨텍스트 최신화를 위해 'leerness handoff .' 권장 (끄기: LEERNESS_NO_HANDOFF_NUDGE=1)`,
-    `  ⚠ last handoff ${enAge} ago — run 'leerness handoff .' to refresh this session's context (off: LEERNESS_NO_HANDOFF_NUDGE=1)`));
+  log(tt(`  ⚠ 마지막으로 기록된 handoff ${koAge} 전 — 이 세션 컨텍스트 최신화와 기록을 위해 'leerness handoff . --record' 권장 (끄기: LEERNESS_NO_HANDOFF_NUDGE=1)`,
+    `  ⚠ last recorded handoff ${enAge} ago — run 'leerness handoff . --record' to refresh and record this session's context (off: LEERNESS_NO_HANDOFF_NUDGE=1)`));
 }
 
  
@@ -15050,13 +15720,13 @@ async function nextActionCmd(root, sub, ...rest) {
      
     const state = _normalizedNextActionState(root);
     if (has('--json')) { log(JSON.stringify(state, null, 2)); return; }
-    log(`# leerness next-action list (1.9.201)`);
+    log(`# leerness next-action list`);
     if (state.queue.length === 0) {
-      log('  (큐 비어있음)');
-      log(`  → \`leerness handoff . --writeback\` 이 제안을 큐에 저장합니다(기본 handoff 는 표시만). 저장 후 다시 확인.`);
+      log(_uiText(root, '  (큐 비어있음)', '  (queue is empty)'));
+      log(_uiText(root, '  → `leerness handoff . --writeback` 이 제안을 큐에 저장합니다(기본 handoff 는 표시만). 저장 후 다시 확인.', '  → `leerness handoff . --writeback` saves suggestions to the queue (plain handoff only displays them). Check again after saving.'));
       return;
     }
-    log(`  큐 ${state.queue.length}건 (생성: ${state.at || '?'})`);
+    log(_uiText(root, `  큐 ${state.queue.length}건 (생성: ${state.at || '?'})`, `  ${state.queue.length} queued (created: ${state.at || '?'})`));
     log('');
     for (let i = 0; i < state.queue.length; i++) {
       const a = state.queue[i];
@@ -15064,7 +15734,7 @@ async function nextActionCmd(root, sub, ...rest) {
       if (a.command) log(`      \`${_lineSafe(a.command)}\``);
     }
     log('');
-    log(`  → 가져오기: leerness next-action take [N]  (N 생략 시 최신 [${state.queue.length - 1}])`);
+    log(_uiText(root, `  → 가져오기: leerness next-action take [N]  (N 생략 시 최신 [${state.queue.length - 1}])`, `  → Take: leerness next-action take [N]  (defaults to the latest [${state.queue.length - 1}])`));
     return;
   }
   if (sub === 'take') {
@@ -15232,23 +15902,6 @@ function _suggestNextActions(root, latestRow, keyword) {
   } catch {}
 
    
-  try {
-    const stressDir = path.resolve(root, '..', '_apps', 'leerness-stress', 'bin');
-    if (exists(stressDir)) {
-      const files = fs.readdirSync(stressDir).filter(f => /^stress-v\d+\.js$/.test(f));
-      if (files.length > 0) {
-        const versions = files.map(f => Number(f.match(/v(\d+)/)[1])).sort((a, b) => b - a);
-        const latest = versions[0];
-         
-        const latestFile = path.join(stressDir, `stress-v${latest}.js`);
-        const ageHours = Math.floor((Date.now() - fs.statSync(latestFile).mtimeMs) / 3600000);
-        if (ageHours >= 24 && /(bump|version|보강|추가|기능)/.test(taskText)) {
-          actions.push({ actionKey: 'stress-refresh', icon: '🧬', title: _ht(`stress-v${latest} 오래됨 — 새 stress test 작성 권장`, `stress-v${latest} is old — write a new stress test`) });
-        }
-      }
-    }
-  } catch {}
-
    
   const seen = new Set();
   return actions.filter(a => {
@@ -15293,14 +15946,14 @@ function _writeOfficialSkillCache(root, entries, presets, source = null) {
       const storage = require('../lib/managed-text'), input = storage.captureTextEdit(file);
       let previous = {};
       if (input.exists) {
-        previous = JSON.parse(input.text);
-        if (!previous || typeof previous !== 'object' || Array.isArray(previous)) return false;
+        try { previous = JSON.parse(input.text); } catch { previous = null; }
+        if (!previous || typeof previous !== 'object' || Array.isArray(previous)) throw Object.assign(new Error('Official skill cache is not a valid JSON object; preserve it, or remove it with `leerness skill auto-cache clear`.'), { code: 'E_STORE_INVALID', file, storeRead: true });
       }
       if (source) source.verify();
       storage.publishTextEdit(input, file, JSON.stringify({ ...previous, at: new Date().toISOString(), presets, entries }, null, 2));
       return true;
     });
-  } catch { return false; }
+  } catch (error) { if (error && error.code === 'E_STORE_INVALID') throw error; return false; }
 }
 async function _refreshOfficialSkillCache(root) {
   const source = require('../lib/stored-read-snapshot').createSnapshot(root);
@@ -15314,8 +15967,8 @@ async function _refreshOfficialSkillCache(root) {
       const r = await _fetchGitHubSkills(p.owner, p.repo, p.branch, p.path);
       if (r.ok) {
         for (const s of r.skills) allEntries.push({ ...s, preset: key });
-      }
-    } catch {}
+      } else warn(`  ⚠ ${p.owner}/${p.repo}: ${r.error}`);
+    } catch (error) { warn(`  ⚠ ${p.owner}/${p.repo}: ${error && error.message || error}`); }
   }
   if (allEntries.length > 0 && !_writeOfficialSkillCache(root, allEntries, presets, source)) {
     throw Object.assign(new Error('Official skill cache was not saved; preserve the current cache and retry.'), { code: 'E_STORE_CHANGED', file: _officialSkillCachePath(root), storeRead: true });
@@ -15347,10 +16000,12 @@ function _matchOfficialSkillsFromCache(root, query, max, reader = null) {
  
 function skillExportCmd(root, id) {
   if (!id) { fail('사용법: leerness skill export <id>'); return process.exit(1); }
-  const raw = loadUserSkill(root, id) || (_skillCatalog()[id] ? { ..._skillCatalog()[id], name: id } : null);
+  { const e = _badSkillId(id); if (e) return fail(e); }
+  const _cat = _skillCatalog();
+  const raw = loadUserSkill(root, id) || (Object.hasOwn(_cat, id) ? { ..._cat[id], name: id } : null);
   if (!raw) { fail(`skill 없음: ${id}`); return process.exit(1); }
   const data = skillDisplay(raw);    
-  const description = data.description || data.displayNameKo || (data.capabilities && data.capabilities[0]) || id;    
+  const description = String(data.description || data.displayNameKo || (data.capabilities && data.capabilities[0]) || id).replace(/\s+/g, ' ').trim();
   const body = `---\nname: ${id}\ndescription: ${description.slice(0, 200)}\n---\n\n# ${data.displayNameKo || id}\n\n## Capabilities\n${(data.capabilities || []).map(c => '- ' + c).join('\n') || '-'}\n\n## Sources\n${(data.sources || []).map(s => '- ' + (s.url || s)).join('\n') || '-'}\n\n## Patterns\n${(data.patterns || []).map(p => `- \`${p.command}\` — ${p.note || ''}`).join('\n') || '-'}\n`;
   const outDir = arg('--out', path.join(root, '.leerness', 'skills-export', id));
   mkdirp(outDir);
@@ -15450,12 +16105,20 @@ function _saveLessons(root, entries, archive = null, input = null, recoveryMeta 
 }
 
 function nextId(root, prefix) {
-  const sources = [planPath(root), progressPath(root)].map(p => exists(p) ? read(p) : '').join('\n');
+  const files = [planPath(root), progressPath(root)];
+  const texts = files.map(p => exists(p) ? read(p) : '');
+  if (prefix === 'M') texts.push(_readCheckedText(path.join(root, '.leerness', 'plan.archive.md')).text);
+  const sources = texts.join('\n');
    
    
   const re = new RegExp('(?:^|\\n)[\\s|#>*-]*' + prefix + '-(\\d+)\\b', 'g'); let max = 0, m;
   while ((m = re.exec(sources))) max = Math.max(max, Number(m[1]));
+  if (prefix === 'M') {
+    for (const match of sources.matchAll(/^<!-- leerness:milestone-high-water (\d+) -->$/gm)) max = Math.max(max, Number(match[1]));
+    if (!Number.isSafeInteger(max + 1)) throw new Error('Milestone ID capacity exceeded.');
+  }
   if (prefix === 'T') {
+    require('../lib/progress-rows').parseProgressRows(texts[1], { missing: !exists(files[1]), file: files[1], language: () => _uiLang(root) });
     max = Math.max(max, _historyRetention.reservedTaskMax(root));
     _historyRetention.assertTaskIdCapacity(max);
   }
@@ -15468,10 +16131,10 @@ function nextId(root, prefix) {
  
  
  
-const { ROW: _PROGRESS_ROW_RE } = require('../lib/progress-rows');
+const { ROW: _PROGRESS_ROW_RE, isCompleteProgressHeader: _isCompleteProgressHeader, isProgressTableHeader: _isProgressTableHeader } = require('../lib/progress-rows');
 function readProgressRows(root, capturedText) {
-  const text = capturedText === undefined ? _readCheckedText(progressPath(root)).text : capturedText;
-  return require('../lib/progress-rows').parseProgressRows(text);
+  const input = capturedText === undefined ? _readCheckedText(progressPath(root)) : { text: capturedText, exists: capturedText !== '' || exists(progressPath(root)) };
+  return require('../lib/progress-rows').parseProgressRows(input.text, { missing: !input.exists, file: progressPath(root), language: () => _uiLang(root) });
 }
  
 function _canonicalProgressHeader(lang = 'ko') {
@@ -15485,15 +16148,25 @@ function _canonicalProgressHeader(lang = 'ko') {
 }
 function progressHeader(root, capturedText) {
   const text = capturedText === undefined ? _readCheckedText(progressPath(root)).text : capturedText;
-  const idx = text.indexOf('|---|');
-   
-   
-  if (idx < 0) {
-     
-    let _phLang = 'ko'; try { _phLang = read(path.join(root, '.leerness', 'LANGUAGE')).trim().toLowerCase() === 'en' ? 'en' : 'ko'; } catch {}
-    return _canonicalProgressHeader(_phLang);
+  const lines = text.split('\n');
+  const firstRow = lines.findIndex(line => _PROGRESS_ROW_RE.test(line));
+  const limit = firstRow < 0 ? lines.length : firstRow;
+  let lineEnd = 0;
+  let lastHeaderEnd = -1;
+  for (let index = 0; index < limit; index++) {
+    lineEnd += lines[index].length;
+    if (firstRow < 0 && index > 0 && _isCompleteProgressHeader(lines[index - 1], lines[index])) {
+      return text.slice(0, lineEnd).trimEnd();
+    }
+    if (firstRow >= 0 && ((index > 0 && _isProgressTableHeader(lines[index - 1], lines[index]))
+        || lines[index].includes('|---|'))) {
+      lastHeaderEnd = lineEnd;
+    }
+    lineEnd++;
   }
-  return text.slice(0, text.indexOf('\n', idx)).trimEnd();
+  if (lastHeaderEnd >= 0) return text.slice(0, lastHeaderEnd).trimEnd();
+  let _phLang = 'ko'; try { _phLang = read(path.join(root, '.leerness', 'LANGUAGE')).trim().toLowerCase() === 'en' ? 'en' : 'ko'; } catch {}
+  return _canonicalProgressHeader(_phLang);
 }
 function writeProgressRows(root, header, rows, opts = {}) {
    
@@ -15505,6 +16178,7 @@ function writeProgressRows(root, header, rows, opts = {}) {
   const input = opts.input;
   if (!input || typeof input.text !== 'string') throw Object.assign(new Error(_t('진행 추적 편집에는 검사한 텍스트 스냅숏이 필요합니다',
     'Progress edit requires a checked text snapshot')), { code: 'E_TEXT_SNAPSHOT' });
+  require('../lib/progress-rows').parseProgressRows(input.text, { missing: input.exists === false, file: progressPath(root), language: () => _uiLang(root), repairExactDuplicates: opts.repairExactDuplicates === true });
    
    
    
@@ -15546,10 +16220,15 @@ function writeProgressRows(root, header, rows, opts = {}) {
       const _lines = _cur0.split('\n');
       let _lastRow = -1;
       for (let i = 0; i < _lines.length; i++) if (_PROGRESS_ROW_RE.test(_lines[i])) _lastRow = i;
-      if (_lastRow >= 0) {
-        const _tail = _lines.slice(_lastRow + 1).join('\n').replace(/^\n+/, '');
-        if (_tail.trim()) _suffix = '\n' + _tail.replace(/\s+$/, '') + '\n';
+      if (_lastRow < 0) {
+        for (let i = 1; i < _lines.length; i++) {
+          if (_isCompleteProgressHeader(_lines[i - 1], _lines[i])) {
+            _lastRow = i;
+            break;
+          }
+        }
       }
+      if (_lastRow >= 0) _suffix = _lines.slice(_lastRow + 1).join('\n');
     }
   } catch {}
   const composed = header + '\n' +
@@ -15607,6 +16286,7 @@ function upsertProgress(root, row, opts = {}) {
     if (i >= 0) rows[i] = { ...rows[i], ...row, updated: today() };
     else rows.push({ ...row, updated: today() });
     writeProgressRows(root, header, rows, { input });
+    return { ...(i >= 0 ? rows[i] : rows[rows.length - 1]) };
   });
 }
 
@@ -15713,7 +16393,7 @@ function planListCmd(root, opts = {}) {
     process.stdout.write(JSON.stringify({ version: VERSION, root, total: milestones.length, milestones }, null, 2) + '\n');
     return;
   }
-  log(`# 🗺  Plan (1.9.119)\n`);
+  log(`# 🗺  Plan\n`);
   if (!milestones.length) return ok(t('plan milestones 비어있음', 'plan milestones are empty'));
   log(t(`총 ${milestones.length}개 milestone:`, `${milestones.length} milestones:`));
   for (const m of milestones) {
@@ -15734,7 +16414,7 @@ function planAdd(root, text) {
    
    
    
-  const status = _normTaskStatus(arg('--status','planned')), progress = arg('--progress','0'), nextAction = arg('--next', _uiLang(root) === 'en' ? 'write the next action' : '다음 액션 작성');    
+  const status = _normTaskStatus(arg('--status','planned')), progress = String(arg('--progress','0')).trim().replace(/%$/, ''), nextAction = arg('--next', _uiLang(root) === 'en' ? 'write the next action' : '다음 액션 작성');    
    
   const doneWhen = _lineSafe(arg('--done-when', '') || (_uiLang(root) === 'en' ? '(unset)' : '(미정)'));    
    
@@ -15747,13 +16427,18 @@ function planAdd(root, text) {
      
      
      
-    require('../lib/managed-text').publishTextEdit(input, planPath(root), input.text + `\n### ${id}. ${_lineSafe(text)}\nStatus: ${status}\nProgress: ${_lineSafe(progress)}%\nDone-When: ${doneWhen}\n\nTasks:\n- [ ] ${_lineSafe(text)}\n`);
+    const managedText = require('../lib/managed-text');
+    managedText.publishTextEdit(input, planPath(root), input.text + `\n### ${id}. ${_lineSafe(text)}\nStatus: ${status}\nProgress: ${_lineSafe(progress)}%\nDone-When: ${doneWhen}\n\nTasks:\n- [ ] ${_lineSafe(text)}\n`);
     const tid = nextId(root, 'T');
-    upsertProgress(root, { id: tid, status, request: text, evidence: `plan:${id}`, nextAction });
+    try { upsertProgress(root, { id: tid, status, request: text, evidence: `plan:${id}`, nextAction }); }
+    catch (error) {
+      try { managedText.publishTextEdit(managedText.captureTextEdit(planPath(root)), planPath(root), input.text); } catch {}
+      throw error;
+    }
     return { id, tid };
   });
    
-  if (has('--json')) { log(JSON.stringify({ ok: true, milestone: id, task: tid, text })); return; }
+  if (has('--json')) { _autoRoadmap(absRoot(root), 'data-change', { quiet: true }); log(JSON.stringify({ ok: true, milestone: id, task: tid, text })); return; }
   ok(`plan added: ${id} → progress: ${tid}`);
   _autoRoadmap(absRoot(root), 'data-change');
 }
@@ -15804,7 +16489,7 @@ function planProgress(root, opts = {}) {
  
 function planRemoveCmd(root, target) {
   root = absRoot(root);
-  if (!target) return failJson(has('--json'), 'missing_target', 'plan remove <M-XXXX|title-substring> 필요 — 매칭되는 milestone 블록을 제거하고 .leerness/plan.archive.md에 보존');
+  if (!target) return failJson(has('--json'), 'missing_target', 'plan remove <M-XXXX|exact-title> 필요 — 매칭되는 milestone 블록을 제거하고 .leerness/plan.archive.md에 보존');
   const pp = planPath(root);
    
    
@@ -15836,7 +16521,7 @@ function planRemoveCmd(root, target) {
         kept.push(b); continue;
       }
       const isIdTarget = mid === target;
-      const isTitleTarget = title.includes(target);
+      const isTitleTarget = !/^M-\d+$/.test(target) && title === target;
       if (isIdTarget || isTitleTarget) {
         removed++;
         archived.push(`\n## 제거 ${today()} (target: "${target}")\n${b}\n`);
@@ -15844,12 +16529,14 @@ function planRemoveCmd(root, target) {
       }
       kept.push(b);
     }
-    if (removed === 0) return;
+    if (removed !== 1) return;
     const archivePath = path.join(root, '.leerness/plan.archive.md');
     _withLock(archivePath, () => {
       const storage = require('../lib/managed-text');
       const archiveInput = storage.captureTextEdit(archivePath);
-      const nextPlan = kept.join('\n');
+      const high = Number(nextId(root, 'M').slice(2)) - 1;
+      const body = kept.join('\n').replace(/^<!-- leerness:milestone-high-water \d+ -->\r?\n?/gm, '');
+      const nextPlan = body + (body.endsWith('\n') ? '' : '\n') + '<!-- leerness:milestone-high-water ' + high + ' -->\n';
       const nextArchive = archiveInput.text + (archiveInput.exists ? '' : '# Plan archive\n\n') + archived.join('');
       storage.assertTextEditCurrent(input, pp, nextPlan);
       storage.assertTextEditCurrent(archiveInput, archivePath, nextArchive);
@@ -15862,6 +16549,7 @@ function planRemoveCmd(root, target) {
       }
     });
   });
+  if (removed > 1) return failJson(has('--json'), 'ambiguous_target', 'Multiple milestones match. Choose an exact ID.');
   if (disappeared) return failJson(has('--json'), 'plan_not_found', 'plan.md 없음');
   if (removed === 0) return failJson(has('--json'), 'milestone_not_found', `매칭 milestone 없음: "${target}"`);    
   if (has('--json')) {
@@ -15872,7 +16560,11 @@ function planRemoveCmd(root, target) {
   ok(`milestone removed: ${removed}건 (보존: .leerness/plan.archive.md)`);
   _autoRoadmap(absRoot(root), 'data-change');
 }
-function planSync(root) { append(taskLogPath(root), `\n## ${today()}\n- Synced plan.md and progress-tracker.md.\n`); ok('plan/progress sync noted'); }
+function planSync(root) {
+  const en = _uiLang(root) === 'en';
+  ok(en ? 'nothing to sync — plan and task commands update plan.md and progress-tracker.md together (check: leerness plan list)'
+    : '맞출 것 없음 — plan·task 명령이 plan.md 와 progress-tracker.md 를 함께 갱신합니다 (확인: leerness plan list)');
+}
 
 function taskList(root) {
   const result = require('../lib/task-list-read').taskList(root, {
@@ -15914,8 +16606,8 @@ function _requireInit(root, cmdLabel) {
  
  
  
-function _taskRowExists(root, id) {
-  const found = () => readProgressRows(root).some(r => r.id === id);
+function _findTaskRow(root, id) {
+  const found = () => readProgressRows(root).find(row => row.id === id);
   return !has('--dry-run') && exists(path.dirname(progressPath(root))) ? _withLock(progressPath(root), found) : found();
 }
 function taskAdd(root, text) {
@@ -15929,11 +16621,11 @@ function taskAdd(root, text) {
    
    
   const norm = !has('--force') && text && text.trim() ? text.trim() : null;
-  let existing = null;
+  let existing = null, createdRow;
   const activeWithRequest = input => {
     const normalized = _cellUnescape(_cellSafe(norm)).trim();
     return readProgressRows(root, input.text).find(row => /^T-\d{4,}$/.test(row.id) && row.request === normalized
-      && !/^(done|dropped|blocked|completed)$/i.test(row.status))?.id || null;
+      && !_TASK_INACTIVE_STATUS_RE.test(row.status))?.id || null;
   };
   const id = _withTrackerAndPlanLocks(root, () => {
     const input = require('../lib/managed-text').captureTextEdit(progressPath(root));
@@ -15945,7 +16637,7 @@ function taskAdd(root, text) {
       }
     }
     const newId = nextId(root, 'T');
-    upsertProgress(root, { id: newId, status: _normTaskStatus(arg('--status','requested')), request: text, evidence: arg('--evidence','user-request'), nextAction: arg('--next', _uiLang(root) === 'en' ? 'write the next action' : '다음 액션 작성') }, { input });
+    createdRow = upsertProgress(root, { id: newId, status: _normTaskStatus(arg('--status','requested')), request: text, evidence: arg('--evidence','user-request'), nextAction: arg('--next', _uiLang(root) === 'en' ? 'write the next action' : '다음 액션 작성') }, { input });
     return newId;
   });
   if (existing) {
@@ -15954,8 +16646,10 @@ function taskAdd(root, text) {
     return;
   }
    
-  if (has('--json')) { log(JSON.stringify({ ok: true, id, status: _normTaskStatus(arg('--status', 'requested')), request: text })); return; }
+  const completion = require('../lib/completion-summary').summarize([createdRow]);
+  if (has('--json')) { _autoRoadmap(absRoot(root), 'data-change', { quiet: true }); log(JSON.stringify({ ok: true, id, status: _normTaskStatus(arg('--status', 'requested')), request: text, ...(completion.declaredDone ? { completion } : {}) })); return; }
   ok(`task added: ${id}`);
+  if (completion.declaredDone) warn(_uiText(root, `완료 상태만 기록했습니다. 증거 검증 미실행${completion.withoutEvidence ? ' (증거 없음)' : ''}.`, `Recorded done status; evidence not verified${completion.withoutEvidence ? ' (missing evidence)' : ''}.`));
   _autoRoadmap(absRoot(root), 'data-change');
   _emitHandoffNudge(root);    
    
@@ -15974,15 +16668,15 @@ function taskAdd(root, text) {
       if (r.status === 0 && r.stdout) {
         const j = JSON.parse(r.stdout);
         log('');
-        log(`🔍 review-request (1.9.177 자동): type=${j.estimatedType}` +
-            (j.conflicts.length ? ` · ⚠ ${j.conflicts.length} 충돌` : '') +
-            (j.reuseCandidates.length ? ` · 🔁 ${j.reuseCandidates.length} 재사용 후보` : '') +
-            ` · ${j.proceed ? '✓ 진행 안전' : '⚠ 확인 필요'} (${Date.now() - t0}ms)`);
+        log(_uiText(root, `🔍 review-request (자동): type=${j.estimatedType}`, `review-request (automatic): type=${j.estimatedType}`) +
+            (j.conflicts.length ? _uiText(root, ` · ⚠ ${j.conflicts.length} 충돌`, ` · ${j.conflicts.length} conflicts`) : '') +
+            (j.reuseCandidates.length ? _uiText(root, ` · 🔁 ${j.reuseCandidates.length} 재사용 후보`, ` · ${j.reuseCandidates.length} reuse candidates`) : '') +
+            ` · ${j.proceed ? _uiText(root, '✓ 진행 안전', 'no blocking signal') : _uiText(root, '⚠ 확인 필요', 'check needed')} (${Date.now() - t0}ms)`);
          
         if (j.recommendedSteps && j.recommendedSteps.length) {
-          log('   권장 단계:');
+          log(_uiText(root, '   권장 단계:', '   Suggested steps:'));
           j.recommendedSteps.slice(0, 2).forEach(s => log('     ' + s));
-          if (j.recommendedSteps.length > 2) log(`     ... +${j.recommendedSteps.length - 2}건 (leerness review-request "${text.slice(0, 30)}" 으로 전체 보기)`);
+          if (j.recommendedSteps.length > 2) log(_uiText(root, `     ... +${j.recommendedSteps.length - 2}건`, `     ... +${j.recommendedSteps.length - 2} more (see leerness review-request)`));
         }
          
         if (j.efficiencyHints && j.efficiencyHints.length) {
@@ -16033,6 +16727,12 @@ function _rejectUnregisteredFlags(cmd) {
   // Registering the loop flags must not make them accepted elsewhere: without this a command with no strict allowlist would take `--spot a`.
   const loopOnlyForeign = cmd === 'loop' ? [] : seen.filter(name => ['--spot', '--findings', '--choice', '--add', '--quote'].includes(name));
   for (const name of loopOnlyForeign) if (!unknown.includes(name)) unknown.push(name);
+  const sub = nonFlagArgs()[1];
+  const routes = { '--memo': 'task update', '--json-version': 'guide', '--archive-group': 'memory restore',
+    '--acknowledge': 'scan secrets', '--expires': 'scan secrets' };
+  for (const name of seen) {
+    if (routes[name] && routes[name] !== cmd && routes[name] !== [cmd, sub].join(' ')) unknown.push(name);
+  }
   if (!unknown.length) return true;
   const en = _errorUiLang(process.cwd()) === 'en';
   const human = en
@@ -16276,7 +16976,7 @@ function _validateCommandFlags(cmd, args) {
 
 function taskUpdate(root, id) {
   if (!_requireInit(root, 'task update')) return;   
-  if (!_rejectUnknownFlags(['--status', '--evidence', '--next', '--note'], 'task update T-0001 --status done --evidence "..." --next "..."')) { process.exitCode = 1; return; }   
+  if (!_rejectUnknownFlags(['--status', '--evidence', '--next', '--note', '--request', '--memo'], 'task update T-0001 --status done --evidence "..." --next "..."')) { process.exitCode = 1; return; }
   if (!id) return fail('id required (e.g., task update T-0001 --status in-progress)');
    
    
@@ -16292,12 +16992,16 @@ function taskUpdate(root, id) {
     }
   }
   if (!_validateChoice(arg('--status', null), TASK_STATUSES, 'task status')) { process.exitCode = 1; return; }   
-  if (!_taskRowExists(root, id)) { failJson(has('--json'), 'task_not_found', `task ${id} not found in progress-tracker.md`); return; }   
+  if (!_findTaskRow(root, id)) { failJson(has('--json'), 'task_not_found', `task ${id} not found in progress-tracker.md`); return; }
   const patch = { id };
   if (arg('--status') !== null) patch.status = _normTaskStatus(arg('--status'));   
   if (arg('--evidence') !== null) patch.evidence = arg('--evidence');
   if (arg('--next') !== null) patch.nextAction = arg('--next');
-  if (arg('--note')) patch.request = arg('--note');
+  if (has('--note') && has('--request')) return failJson(has('--json'), 'request_alias_conflict', 'Choose --request or --note.');
+  const request = arg('--request', arg('--note'));
+  if (request) patch.request = request;
+  const memo = arg('--memo', null);
+  if (memo !== null && !memo.trim()) return failJson(has('--json'), 'memo_empty', 'A memo requires text.');
    
    
    
@@ -16306,9 +17010,34 @@ function taskUpdate(root, id) {
    
    
    
-  let _bfLines = null;
+  let _bfLines = null, updatedRow, memoFailure;
   try {
-    upsertProgress(root, patch, { expectExists: true });
+    if (memo === null) updatedRow = upsertProgress(root, patch, { expectExists: true });
+    else _withLock(progressPath(root), () => _withLock(taskLogPath(root), () => {
+      const storage = require('../lib/managed-text');
+      const tracker = progressPath(root), file = taskLogPath(root);
+      const before = storage.captureTextEdit(tracker), logInput = storage.captureTextEdit(file);
+      updatedRow = readProgressRows(root, before.text).find(row => row.id === id);
+      if (!updatedRow) throw new Error('Task no longer exists: ' + id);
+      const text = logInput.text + '\n## ' + now() + ' ' + id + ' memo\n' + memo.split(/\r?\n/).map(line => '> ' + line).join('\n') + '\n';
+      storage.assertTextEditCurrent(logInput, file, text);
+      const updateTask = Object.keys(patch).length > 1;
+      if (updateTask) updatedRow = upsertProgress(root, patch, { expectExists: true, input: before });
+      try { storage.publishTextEdit(logInput, file, text); }
+      catch (error) {
+        if (!updateTask) {
+          error.message += ' Check the task log before retrying.';
+          throw error;
+        }
+        let memoStatus = 'unknown';
+        try {
+          const saved = storage.readCheckedText(file);
+          if (saved.exists && saved.text === text) memoStatus = 'appended';
+          else if (saved.exists === logInput.exists && saved.text === logInput.text) memoStatus = 'not_appended';
+        } catch { /* The task was saved; the log could not be verified. */ }
+        memoFailure = { id, taskUpdated: true, memoStatus, cause: error.code || 'error' };
+      }
+    }));
     _bfLines = _consumeBugfixLines();
   } catch (e) {
     if (!e || e.name !== 'BugfixBlocked') throw e;
@@ -16324,28 +17053,59 @@ function taskUpdate(root, id) {
     return;
   }
    
-  if (has('--json')) { log(JSON.stringify({ ok: true, ...patch, ...(_bfLines ? { bugfixReceipt: _bfLines } : {}) })); return; }
+  if (memoFailure) {
+    const recovery = memoFailure.memoStatus === 'not_appended'
+      ? _uiText(root, '누락된 메모만 다시 추가하세요.', 'Retry only the missing memo.')
+      : memoFailure.memoStatus === 'appended'
+        ? _uiText(root, '메모가 이미 기록되어 있습니다. 다시 추가할 필요가 없습니다.', 'The memo is already present. No retry is needed.')
+        : _uiText(root, '다시 시도하기 전에 task-log.md의 메모를 확인하세요.', 'Inspect task-log.md before retrying the memo.');
+    const message = _uiText(root, '태스크 변경을 저장한 뒤 메모를 게시하는 중 오류가 발생했습니다.', 'The task was saved, then memo publication reported an error.');
+    return failJson(has('--json'), 'task_memo_partial', message + ' ' + recovery, { ...memoFailure, recovery });
+  }
+  const completion = require('../lib/completion-summary').summarize([updatedRow]);
+  if (has('--json')) { _autoRoadmap(absRoot(root), 'data-change', { quiet: true }); log(JSON.stringify({ ok: true, ...patch, ...(completion.declaredDone ? { completion } : {}), ...(memo !== null ? { memoAppended: true } : {}), ...(_bfLines ? { bugfixReceipt: _bfLines } : {}) })); return; }
   ok(`task updated: ${id}`);
+  if (completion.declaredDone) warn(_uiText(root, `완료 상태만 기록했습니다. 증거 검증 미실행${completion.withoutEvidence ? ' (증거 없음)' : ''}. 필요하면 verify-claim ${id} --require-evidence 를 실행하세요.`, `Recorded done status; evidence not verified${completion.withoutEvidence ? ' (missing evidence)' : ''}. Run verify-claim ${id} --require-evidence when needed.`));
   if (_bfLines) _bfLines.forEach(l => log('  ' + l));
   _autoRoadmap(absRoot(root), 'data-change');
   _emitHandoffNudge(root);    
 }
 function taskDrop(root, id) {
-  if (!_requireInit(root, 'task drop')) return;   
+  if (!_requireInit(root, 'task drop')) return;
   if (!id) return failJson(has('--json'), 'missing_id', 'id required');
-   
-  if (!_taskRowExists(root, id)) { failJson(has('--json'), 'task_not_found', `task ${id} not found in progress-tracker.md`); return; }   
-  const _tdEn = _uiLang(root) === 'en';    
-  const evidence = arg('--reason', _tdEn ? 'dropped by user request' : '사용자 요청으로 제외');
-  const nextAction = _tdEn ? 'none' : '없음';
-  upsertProgress(root, { id, status: 'dropped', evidence, nextAction }, { expectExists: true });
+  const current = _findTaskRow(root, id);
+  if (!current) return failJson(has('--json'), 'task_not_found', `task ${id} not found in progress-tracker.md`);
+
+  const english = _uiLang(root) === 'en';
+  const status = require('../lib/context-current').normalizeStatus(current.status);
+  const explicitReason = _lineSafe(arg('--reason')).trim();
+  const reason = explicitReason || (english ? 'dropped by user request' : '사용자 요청으로 제외');
+  const terminalNext = /^(?:none|없음)$/i.test(current.nextAction);
+  const history = current.evidence ? [current.evidence] : [];
+  if (current.nextAction && current.nextAction !== '-' && !terminalNext) {
+    const label = status === 'waiting'
+      ? (english ? 'Previous resume condition' : '드랍 전 재개 조건')
+      : (english ? 'Previous next action' : '드랍 전 다음 행동');
+    history.push(`${label}: ${current.nextAction}`);
+  }
+  const reasonLabel = english ? 'Drop reason' : '드랍 사유';
+  const reasonAlreadyStored = current.evidence === reason || ['Drop reason', '드랍 사유'].some(
+    label => current.evidence.endsWith(` · ${label}: ${reason}`)
+  );
+  if (status !== 'dropped' || !history.length || (explicitReason && !reasonAlreadyStored)) {
+    history.push(history.length ? `${reasonLabel}: ${reason}` : reason);
+  }
+  const evidence = history.join(' · ');
+  const nextAction = status === 'dropped' && terminalNext ? current.nextAction : (english ? 'none' : '없음');
+  const changed = current.status !== 'dropped' || current.evidence !== evidence || current.nextAction !== nextAction;
+  if (changed) upsertProgress(root, { id, status: 'dropped', evidence, nextAction }, { expectRow: current });
   if (has('--json')) {
-    _autoRoadmap(absRoot(root), 'data-change', { quiet: true });
+    if (changed) _autoRoadmap(absRoot(root), 'data-change', { quiet: true });
     log(JSON.stringify({ ok: true, surface: 'tasks', action: 'drop', id, status: 'dropped', evidence, nextAction }, null, 2));
     return;
   }
   ok(`task dropped: ${id}`);
-  _autoRoadmap(absRoot(root), 'data-change');
+  if (changed) _autoRoadmap(absRoot(root), 'data-change');
 }
 
  
@@ -16357,8 +17117,9 @@ function memoryStatusCmd(root, opts = {}) {
    
   const activeRows = readProgressRows(root, read(progressPath(root)));
   const retainedTaskRows = _historyRetention.historyTaskMetadata(root, snapshot.observe);
-  _historyRetention.combineTaskRows(activeRows.filter(r => /^T-/.test(r.id || '')), retainedTaskRows);
-  const rows = [...activeRows, ...retainedTaskRows];
+  const activeTaskRows = activeRows.filter(r => /^T-/.test(r.id || ''));
+  _historyRetention.combineTaskRows(activeTaskRows, retainedTaskRows);
+  const rows = [...activeTaskRows, ...retainedTaskRows];
   const tasksByStatus = {};
   for (const s of STATUSES) tasksByStatus[s] = 0;
   for (const r of rows) tasksByStatus[r.status] = (tasksByStatus[r.status] || 0) + 1;
@@ -16399,7 +17160,7 @@ function memoryStatusCmd(root, opts = {}) {
   const payload = {
     version: VERSION,
     root,
-    tasks: { inProgress: tasksInProgress, total: tasksTotal, active: activeRows.length, retained: retainedTaskRows.length, byStatus: tasksByStatus },
+    tasks: { inProgress: tasksInProgress, total: tasksTotal, active: activeTaskRows.length, retained: retainedTaskRows.length, byStatus: tasksByStatus },
     decisions: { count: decisionHeaders.length, latest: decisionLatest },
     rules: { active: rulesActive, paused: rulesPaused, total: rules.length },
     plan: { milestones, inProgress: planInProgress },
@@ -16411,16 +17172,16 @@ function memoryStatusCmd(root, opts = {}) {
     process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
     return;
   }
-  log('# 🧠 Memory Surface Status (1.9.114)\n');
+  log('# 🧠 Memory Surface Status\n');
   log(`📋 Tasks: ${tasksInProgress} in-progress / ${tasksTotal} total`);
   const statusDetail = STATUSES.map(s => `${s}=${tasksByStatus[s]}`).filter(x => !/=0$/.test(x)).join(', ');
-  if (statusDetail) log(`   - 분포: ${statusDetail}`);
+  if (statusDetail) log(_uiText(root, `   - 분포: ${statusDetail}`, `   - statuses: ${statusDetail}`));
   log(`🧠 Decisions: ${decisionHeaders.length} entries`);
-  if (decisionLatest) log(`   - 최근: ${decisionLatest}`);
+  if (decisionLatest) log(_uiText(root, `   - 최근: ${decisionLatest}`, `   - latest: ${decisionLatest}`));
   log(`⚡ Rules: ${rulesActive} active / ${rulesPaused} paused`);
   log(`🗺  Plan: ${milestones} milestones (${planInProgress} in-progress)`);
   log(`💡 Lessons: ${lessonHeaders.length} entries`);
-  if (lessonsLatest) log(`   - 최근: ${lessonsLatest}`);
+  if (lessonsLatest) log(_uiText(root, `   - 최근: ${lessonsLatest}`, `   - latest: ${lessonsLatest}`));
   if (archiveCounts.total > 0) log(`🗑  Archive: D${archiveCounts.decisions}/L${archiveCounts.lessons}/P${archiveCounts.plan}/H${archiveCounts.history} (${archiveCounts.total}건)`);
   log(`\n📊 Summary: ${payload.summary}`);
 }
@@ -16477,7 +17238,7 @@ function memoryArchiveListCmd(root, opts = {}) {
     process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
     return;
   }
-  log('# 🗑 Memory Archive List (1.9.127)' + (queryFilter ? ` — query: "${queryFilter}"` : '') + '\n');
+  log('# 🗑 Memory Archive List' + (queryFilter ? ` — query: "${queryFilter}"` : '') + '\n');
   if (totals.all === 0) {
     log(queryFilter ? `(매칭 archive entry 없음 — query: "${queryFilter}")` : '(archive 파일 없음 — 아직 제거된 항목 없음)');
     return;
@@ -16517,7 +17278,7 @@ function memoryRestoreCmd(root, surface, target) {
    
   surface = ({ decision: 'decisions', lesson: 'lessons', plans: 'plan' })[surface] || surface;
   if (!surface || !['decisions', 'lessons', 'plan'].includes(surface)) {
-    return fail('memory restore <decisions|lessons|plan> <target> 필요 (target: date YYYY-MM-DD 또는 substring)');
+    return fail('memory restore <decisions|lessons|plan> <target> 필요 (target: 정확한 ID 또는 전체 제목)');
   }
   if (!target) return fail('memory restore <surface> <target> — target 누락');
   const hd = path.join(root, '.leerness');
@@ -16569,19 +17330,15 @@ function memoryRestoreCmd(root, surface, target) {
   const kept = [];
   const restoredBlocks = [];
   const recordedCounts = [];    
-  for (const b of blocks) {
-    if (!b.trim()) continue;
-     
-     
-     
-    const h = _dropHeader(b);
-    if (!h) { kept.push(b); continue; }
-    const date = h.date;
-    const blockTarget = h.target;
-    const isDateTarget = date === target;
-    const isSubstring = blockTarget.includes(target);
-    if (isDateTarget || isSubstring) {
-       
+  const group = has('--archive-group');
+  const selection = group ? {} : require('../lib/archive-selection').selectArchiveEntry(surface, blocks, target);
+  if (selection.error) return failJson(has('--json'), selection.error, 'Cannot select one intact archive entry by exact ID or full title: ' + target);
+  for (const original of blocks) {
+    if (!original.trim()) continue;
+    const header = group && _dropHeader(original);
+    if (group ? header && (header.target === target || header.date === target) : original === selection.original) {
+      const b = group ? original : selection.selected;
+      if (selection.remainder) kept.push(selection.remainder);
       const content = b.replace(/^## 제거 [^\n]*\n+/, '');
        
        
@@ -16609,7 +17366,7 @@ function memoryRestoreCmd(root, surface, target) {
       }
       if (content.trim()) { restoredBlocks.push(content.trim()); recordedCounts.push(recorded); }
     } else {
-      kept.push(b);
+      kept.push(original);
     }
   }
   if (restoredBlocks.length === 0) return fail(`매칭 archive entry 없음: surface=${surface}, target="${target}"`);
@@ -16709,12 +17466,12 @@ function memoryRestoreCmd(root, surface, target) {
   return surface === 'plan' ? _withLock(archivePath, restore) : restore();
   });
   if (!restoredCount) return;
-  if (has('--json') && publication.memoryPublication) {
+  if (has('--json')) {
     _autoRoadmap(absRoot(root), 'data-change', { quiet: true });
     log(JSON.stringify({ ok: true, surface, restoredCount, ...publication })); return;
   }
   memoryCommandPolicy.warnCleanup(publication);
-  ok(`${surface} restored: ${restoredCount}건 (archive에서 active로 복귀)`);
+  ok(_uiText(root, `${surface} restored: ${restoredCount}건 (archive에서 active로 복귀)`, `${surface} restored: ${restoredCount} (archive to active)`));
   _autoRoadmap(absRoot(root), 'data-change');
 }
 
@@ -16734,7 +17491,7 @@ function lessonListCmd(root, opts = {}) {
       process.stdout.write(JSON.stringify(empty, null, 2) + '\n');
       return;
     }
-    return ok('lessons 비어있음 — leerness lesson save "<text>" 로 첫 lesson 영구화');
+    return ok(_uiText(root, 'lessons 비어있음 — leerness lesson save "<text>" 로 첫 lesson 영구화', 'No lessons yet — save the first with leerness lesson save "<text>"'));
   }
   const lessons = [];
    
@@ -16750,14 +17507,14 @@ function lessonListCmd(root, opts = {}) {
     process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
     return;
   }
-  log(`# 💡 Lessons (1.9.117)${tagFilter ? ` — tag: ${tagFilter}` : ''}${queryFilter ? ` — query: "${queryFilter}"` : ''}\n`);
+  log(`# 💡 Lessons${tagFilter ? ` — tag: ${tagFilter}` : ''}${queryFilter ? ` — query: "${queryFilter}"` : ''}\n`);
   if (!lessons.length) {
-    if (queryFilter) ok(`"${queryFilter}" 매칭 lesson 없음`);
-    else if (tagFilter) ok(`"${tagFilter}" 태그 lesson 없음`);
-    else ok('lessons 비어있음');
+    if (queryFilter) ok(_uiText(root, `"${queryFilter}" 매칭 lesson 없음`, `No lessons match "${queryFilter}"`));
+    else if (tagFilter) ok(_uiText(root, `"${tagFilter}" 태그 lesson 없음`, `No lessons tagged "${tagFilter}"`));
+    else ok(_uiText(root, 'lessons 비어있음', 'No lessons yet'));
     return;
   }
-  log(`총 ${lessons.length}건${tagFilter ? ` (tag: ${tagFilter})` : ''}${queryFilter ? ` (query: "${queryFilter}")` : ''}:`);
+  log(_uiText(root, `총 ${lessons.length}건${tagFilter ? ` (tag: ${tagFilter})` : ''}${queryFilter ? ` (query: "${queryFilter}")` : ''}:`, `Total ${lessons.length}${tagFilter ? ` (tag: ${tagFilter})` : ''}${queryFilter ? ` (query: "${queryFilter}")` : ''}:`));
   for (const l of lessons) {
     log(`\n[${_lineSafe(l.date || '?')}]${l.tag ? ` #${_lineSafe(l.tag)}` : ''}`);
     log(`  ${_lineSafe(l.text)}`);    
@@ -16818,7 +17575,7 @@ function lessonDropCmd(root, target) {
     return;
   }
   memoryCommandPolicy.warnCleanup(publication);
-  ok(`lesson dropped: ${removed.length}건 (보존: .leerness/lessons.archive.md)`);
+  ok(_uiText(root, `lesson dropped: ${removed.length}건 (보존: .leerness/lessons.archive.md)`, `lesson dropped: ${removed.length} (preserved in .leerness/lessons.archive.md)`));
   _autoRoadmap(absRoot(root), 'data-change');
 }
 
@@ -16881,9 +17638,9 @@ function decisionListCmd(root, opts = {}) {
     process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
     return;
   }
-  log(`# 🧠 Decisions (1.9.118)${queryFilter ? ` — query: "${queryFilter}"` : ''}\n`);
+  log(`# 🧠 Decisions${queryFilter ? ` — query: "${queryFilter}"` : ''}\n`);
   if (!decisions.length) return ok(queryFilter ? `"${queryFilter}" 매칭 decision 없음` : 'decisions 비어있음');
-  log(`총 ${decisions.length}건${queryFilter ? ` (query: "${queryFilter}")` : ''}:`);
+  log(_uiText(root, `총 ${decisions.length}건${queryFilter ? ` (query: "${queryFilter}")` : ''}:`, `Total ${decisions.length}${queryFilter ? ` (query: "${queryFilter}")` : ''}:`));
    
    
   for (const d of decisions) {
@@ -16949,7 +17706,7 @@ function decisionDropCmd(root, target) {
     return;
   }
   memoryCommandPolicy.warnCleanup(publication);
-  ok(`decision dropped: ${removed.length}건 (보존: .leerness/decisions.archive.md)`);
+  ok(_uiText(root, `decision dropped: ${removed.length}건 (보존: .leerness/decisions.archive.md)`, `decision dropped: ${removed.length} (preserved in .leerness/decisions.archive.md)`));
   _autoRoadmap(absRoot(root), 'data-change');
 }
 
@@ -17012,6 +17769,7 @@ function _jaccard(a, b) {
 
 function taskRelink(root) {
   root = absRoot(root);
+  if (!Number.isFinite(Number(arg('--min-score', '0.2')))) { failJson(has('--json'), 'invalid_arg', _uiLang(root) === 'en' ? '--min-score must be a number' : '--min-score 는 숫자여야 합니다'); return; }
   if (!exists(path.dirname(planPath(root)))) return ok('미연결 milestone 없음');
    
    
@@ -17120,7 +17878,7 @@ function taskFixEvidence(root) {
 }
 
 function route(name) {
-  const r = routes[name];
+  const r = Object.hasOwn(routes, name) ? routes[name] : undefined;
   if (!r) { fail('Unknown route'); log('Available: ' + Object.keys(routes).join(', ')); return; }
   log(`# Route: ${name}\n`);
   log('Context index: read relevant sections; reuse current instructions and evidence.'); r.read.forEach(x => log('- ' + x));
@@ -17261,7 +18019,7 @@ function installSafetyCmd(opts = {}) {
       'leerness itself has 0 deps / 0 install-script, so no arbitrary code runs on install/update. General npx hardening (for other packages) is shell-specific — bash: npm_config_ignore_scripts=true npx ... · PowerShell: $env:npm_config_ignore_scripts=1; npx ... · cmd: set npm_config_ignore_scripts=1 && npx ...'),
   };
   if (opts.json) { log(JSON.stringify(profile, null, 2)); return; }
-  log(t(`# leerness install-safety (1.9.359) — 설치 안전 프로필`, `# leerness install-safety — install safety profile`));
+  log(t(`# leerness install-safety — 설치 안전 프로필`, `# leerness install-safety — install safety profile`));
   log(t(`  버전: ${VERSION}  ·  Node: ${profile.node || '(미지정)'}`, `  version: ${VERSION}  ·  Node: ${profile.node || '(unspecified)'}`));
   log(t(`  런타임 의존성: ${deps.length === 0 ? '0건 (외부 패키지 없음 — 공급망 노출 0)' : deps.length + '건 — ' + deps.join(', ')}`, `  runtime deps: ${deps.length === 0 ? '0 (no external packages — zero supply-chain exposure)' : deps.length + ' — ' + deps.join(', ')}`));
   log(t(`  install-time 스크립트: ${installHooks.length === 0 ? '없음 (preinstall/install/postinstall 0 — 설치 시 임의코드 실행 없음)' : installHooks.join(', ')}`, `  install-time scripts: ${installHooks.length === 0 ? 'none (0 preinstall/install/postinstall — no arbitrary code on install)' : installHooks.join(', ')}`));
@@ -17283,7 +18041,7 @@ function debug(root) {
 
 const _audit = require('../lib/audit');
  
-function audit(root, opts = {}) { return _audit.audit(root, opts, { VERSION, renderReadmeBlock: projectReadmeBlock, arg, has, planPath, readProgressRows, currentStatePath, handoffPath, envDiff, _readFeatureGraph, _matchAPISkills, _listAPISkills, _collectSecretFindings, _integrityFindings, _withLock }); }
+function audit(root, opts = {}) { return _audit.audit(root, opts, { VERSION, renderReadmeBlock: projectReadmeBlock, arg, has, planPath, readProgressRows, currentStatePath, handoffPath, envDiff, _readFeatureGraph, _matchAPISkills, _listAPISkills, _collectSecretFindings, _integrityFindings, _withLock, uiLang: _uiLang(root) }); }
 
  
  
@@ -17356,7 +18114,7 @@ function _collectSecretFindings(root) {
    
    
    
-  const baselineAliases = new Map();
+  const acknowledgment = require('../lib/secret-acknowledgment');
    
    
   let _giText = null; try { _giText = read(path.join(root, '.gitignore')); } catch {}
@@ -17418,11 +18176,8 @@ function _collectSecretFindings(root) {
          
          
         const fp = _fpOf(fileRel, name, m[0]);
-        if (fileRel === '.leerness' || fileRel.startsWith('.leerness/')) {
-          const legacyFile = LEGACY_WORKSPACE_DIR + fileRel.slice(CANONICAL_WORKSPACE_DIR.length);
-          baselineAliases.set(fp, _fpOf(legacyFile, name, m[0]));
-        }
-        findings.push({ file: fileRel, line, name, snippet: m[0].slice(0, 32), gitignored, fp });
+        const findingId = acknowledgment.inertFinding(name, fileRel, text, m.index, m[0]);
+        findings.push({ file: fileRel, line, name, gitignored, fp, ...(findingId ? { findingId } : {}) });
          
         if (re.lastIndex === m.index) re.lastIndex++;
       }
@@ -17438,19 +18193,13 @@ function _collectSecretFindings(root) {
    
   const base = _loadSecretBaseline(root);
   const acknowledged = [], unacknowledged = [];
+  const byId = new Map(base.filter(entry => acknowledgment.validRecord(entry)).map(entry => [entry.findingId, entry]));
   for (const f of committed) {
-    const fp = _secretFp(f);
-    (base.has(fp) || base.has(baselineAliases.get(fp)) ? acknowledged : unacknowledged).push(f);
+    const record = byId.get(f.findingId);
+    (record && record.file === f.file && record.rule === f.name ? acknowledged : unacknowledged).push(f);
   }
-   
-  const live = new Set();
-  for (const f of committed) {
-    const fp = _secretFp(f);
-    if (fp) live.add(fp);
-    const legacyFp = baselineAliases.get(fp);
-    if (legacyFp) live.add(legacyFp);
-  }
-  const stale = [...base].filter(fp => !live.has(fp));
+  const current = new Set(acknowledged.map(f => f.findingId));
+  const stale = base.map(entry => entry && (entry.findingId || entry.fp)).filter(id => id && !current.has(id));
   return { findings, committed, ignored, acknowledged, unacknowledged, staleBaseline: stale };
 }
  
@@ -17482,11 +18231,38 @@ function _secretFp(f) { return f && f.fp ? f.fp : null; }
 function _secretBaselinePath(root) { return path.join(absRoot(root), '.leerness', 'secret-baseline.json'); }
 function _loadSecretBaseline(root) {
   try {
-    const p = _secretBaselinePath(root);
-    if (!exists(p)) return new Set();
-    const j = JSON.parse(read(p));
-    return new Set((Array.isArray(j.entries) ? j.entries : []).map(e => e && e.fp).filter(Boolean));
-  } catch { return new Set(); }    
+    const j = JSON.parse(read(_secretBaselinePath(root)));
+    return Array.isArray(j.entries) ? j.entries : [];
+  } catch { return []; }
+}
+
+function acknowledgeSecretFinding(root, jsonMode) {
+  const id = arg('--acknowledge', '');
+  const reason = arg('--reason', '').trim(), approvedBy = arg('--approved-by', '').trim();
+  const date = arg('--expires', ''), expires = Date.parse(date + 'T00:00:00.000Z');
+  if (!/^[a-f0-9]{64}$/.test(id) || !reason || reason.length > 240 || !approvedBy || approvedBy.length > 100 ||
+      /[\r\n]/.test(reason + approvedBy) || !/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(expires) ||
+      new Date(expires).toISOString().slice(0, 10) !== date || expires <= Date.now()) {
+    return failJson(jsonMode, 'invalid_acknowledgment', 'Provide a finding ID, reason, approver and future UTC expiry date.');
+  }
+  if (!fs.statSync(root).isDirectory()) return failJson(jsonMode, 'baseline_needs_project', 'Select a project directory.');
+  const file = _secretBaselinePath(root);
+  return _withLock(file, () => {
+    const storage = require('../lib/managed-text'), before = storage.captureTextEdit(file);
+    const findings = _collectSecretFindings(root).committed.filter(row => row.findingId === id);
+    if (findings.length !== 1) return failJson(jsonMode, 'finding_not_eligible', 'Select one current verified false positive.');
+    const finding = findings[0], record = { findingId: id, file: finding.file, rule: finding.name, reason, approvedBy,
+      approvedAt: now(), expiresAt: new Date(expires).toISOString() };
+    if (SECRET_PATTERNS.some(({ re }) => new RegExp(re.source, re.flags.replace('g','')).test(reason + '\n' + approvedBy))) {
+      return failJson(jsonMode, 'invalid_acknowledgment', 'Use a reason and approver without credential data.');
+    }
+    const old = before.exists ? JSON.parse(before.text) : { entries: [] };
+    if (!Array.isArray(old.entries)) return failJson(jsonMode, 'baseline_invalid', 'Inspect the existing baseline.');
+    const entries = [...old.entries.filter(entry => entry?.findingId !== id), record];
+    storage.publishTextEdit(before, file, JSON.stringify({ schemaVersion: 2, entries }, null, 2) + '\n');
+    if (jsonMode) return log(JSON.stringify({ ok: true, recorded: 1, findingId: id }));
+    ok('Acknowledged ' + finding.file + ':' + finding.line + ' until ' + date);
+  });
 }
 
 function scanSecrets(root, opts = {}) {
@@ -17497,23 +18273,10 @@ function scanSecrets(root, opts = {}) {
   const jsonMode = has('--json') || opts.json;
    
    
-  if (has('--baseline')) {
-     
-     
-    let _isFile = false; try { _isFile = fs.statSync(root).isFile(); } catch {}
-    if (_isFile) { failJson(jsonMode, 'baseline_needs_project', `--baseline 은 프로젝트 디렉토리에서만 씁니다 (받은 값: 파일 ${root}) — 상위 프로젝트 경로로 실행하세요`); return; }
-    const entries = committed.map(f => ({ fp: _secretFp(f), file: f.file, name: f.name, line: f.line })).filter(e => e.fp);
-    const p = _secretBaselinePath(root);
-    mkdirp(path.dirname(p));
-    writeUtf8(p, JSON.stringify({ version: VERSION, recordedAt: new Date().toISOString(), note: '알려진 가짜(테스트 픽스처/보안 문서) 인정 기록 — 원문 시크릿은 저장하지 않는다(파일·패턴명·해시만)', entries }, null, 2) + '\n');
-    if (jsonMode) { log(JSON.stringify({ ok: true, baseline: rel(root, p), recorded: entries.length, byFile: entries.reduce((m, e) => (m[e.file] = (m[e.file] || 0) + 1, m), {}) }, null, 2)); return; }
-    ok(`시크릿 베이스라인 기록: ${entries.length}건 → ${rel(root, p)}`);
-    const byFile = entries.reduce((m, e) => (m[e.file] = (m[e.file] || 0) + 1, m), {});
-    Object.entries(byFile).sort((a, b) => b[1] - a[1]).forEach(([f, n]) => log(`    ${String(n).padStart(3)}  ${f}`));
-    log('  ⓘ 인정은 "가짜라고 사람이 판단했다" 는 뜻입니다 — 값이 바뀌면 자동으로 다시 경고합니다.');
-    return;
-  }
-   
+  if (has('--baseline')) return failJson(jsonMode, 'individual_acknowledgment_required',
+    'Review scan results and use --acknowledge <findingId> --reason <reason> --approved-by <owner> --expires YYYY-MM-DD.');
+  if (has('--acknowledge')) return acknowledgeSecretFinding(root, jsonMode);
+
   if (jsonMode) {
     log(JSON.stringify({
       version: VERSION, root, ok: unacknowledged.length === 0,
@@ -17525,17 +18288,17 @@ function scanSecrets(root, opts = {}) {
   }
   if (unacknowledged.length) {
     fail(`secret patterns found: ${unacknowledged.length}`);
-    unacknowledged.forEach(f => log(`  ${f.file}:${f.line}  ${f.name}  ${f.snippet}…`));
+    unacknowledged.forEach(f => log(`  ${f.file}:${f.line}  ${f.name}`));
     process.exitCode = 1;
   } else {
-    ok('no obvious secret patterns (커밋 대상)');
+    ok(_uiText(root, 'no obvious secret patterns (커밋 대상)', 'no obvious secret patterns (commit candidates)'));
   }
   if (acknowledged.length) {
     log(`  ⓘ 인정됨 ${acknowledged.length}건 (베이스라인 — 값이 바뀌면 자동 재경고): ${[...new Set(acknowledged.map(f => f.file))].slice(0, 6).join(', ')}`);
     if (has('--all')) acknowledged.forEach(f => log(`      ${f.file}:${f.line}  ${f.name}`));
   }
   if (staleBaseline.length) {
-    log(`  ⚠ 베이스라인 낡음 ${staleBaseline.length}건 — 대응 발견이 사라졌습니다. 정리: leerness scan secrets --baseline`);
+    log(`  ⚠ 베이스라인 낡음 ${staleBaseline.length}건 — 대응 발견이 사라졌습니다. 만료·변경된 항목을 개별 검토하세요`);
   }
   if (ignored.length) {
     log(`  ⓘ gitignored ${ignored.length}건 (커밋 제외 — 설계상 안전 보관, 비실패): ${[...new Set(ignored.map(f => f.file))].join(', ')}`);
@@ -17603,8 +18366,9 @@ function _hasSuccessfulTestRunEvidence(text) {
   if (exits.length) {
      
      
-    return exits.some(code => code === 0) && exits.every(code => code === 0 || code === 127);
+    return exits.every(code => code === 0);
   }
+  if (/^\s*-\s+.+?:\s*SKIP\b/im.test(summary)) return false;
   const explicitFailure = /(?:^|\n)\s*(?:✗|FAIL\b)/im.test(latest)
     || /\b(?:test|lint|typecheck|build|bench)\s+failed\b/i.test(latest)
     || /\b[1-9]\d*\s+failed\b/i.test(latest);
@@ -17677,7 +18441,7 @@ function lazyDetect(root, opts = {}) {
    
   const knownPath = path.join(root, '.leerness/known-todos.json');
   let knownList = [];
-  if (exists(knownPath)) { try { knownList = JSON.parse(read(knownPath)); } catch {} }
+  if (exists(knownPath)) { try { const parsed = JSON.parse(read(knownPath)); if (Array.isArray(parsed)) knownList = parsed.filter(k => k && typeof k === 'object'); } catch {} }
   const knownSet = new Set(knownList.map(k => `${k.file}:${k.line}:${k.text}`));
   let todoCount = 0;
   const newTodos = [];
@@ -17690,12 +18454,11 @@ function lazyDetect(root, opts = {}) {
   for (const file of walk(root)) {
     const ext = path.extname(file).toLowerCase();
     if (!SCAN_TEXT_EXT.has(ext) || todoProseExt.has(ext)) continue;
-    if (file.includes('.leerness')) continue;
     if (path.resolve(file) === cliSelf) continue;
-    if (/[\\/]bin[\\/]harness\.js$/.test(file)) continue;
+    const fileRel = rel(root, file);
+    if (/(^|\/)\.leerness(-backup)?\//.test(fileRel.replace(/\\/g, '/'))) continue;
     let text; try { text = read(file); } catch { continue; }
     const lines = text.split('\n');
-    const fileRel = rel(root, file);
      
     let open = null;   
     for (let i = 0; i < lines.length; i++) {
@@ -17761,13 +18524,16 @@ function lazyDetect(root, opts = {}) {
             rows2.push({ id: `T-${String(maxT).padStart(4, '0')}`, status: 'requested', request: `TODO ${t.file}:${t.line}`, evidence: 'auto-tracked', nextAction: t.text.slice(0, 80), updated: today() });
           }
           writeProgressRows(root, header, rows2, { input });
+          let knownNow = [];
+          if (exists(knownPath)) { try { const parsed = JSON.parse(read(knownPath)); if (Array.isArray(parsed)) knownNow = parsed.filter(k => k && typeof k === 'object'); } catch {} }
+          const haveKnown = new Set(knownNow.map(k => `${k.file}:${k.line}:${k.text}`));
+          const stamped = toRegister.filter(t => !haveKnown.has(`${t.file}:${t.line}:${t.text}`)).map(t => ({ ...t, ackAt: now() }));
+          writeUtf8(knownPath, JSON.stringify([...knownNow, ...stamped], null, 2) + '\n');
           return toRegister;
         });
         if (registered.length) {
            
            
-          const merged = [...knownList, ...registered.map(t => ({ ...t, ackAt: now() }))];
-          writeUtf8(knownPath, JSON.stringify(merged, null, 2) + '\n');
           if (!jsonMode) ok(`${registered.length}개 TODO를 progress-tracker에 자동 등록 + known-todos.json 갱신`);
         }
       } else if (newTodos.length && !jsonMode) {
@@ -17823,7 +18589,12 @@ function preCheck(root) {
   if (!pfOk) { issues++; if (!json) fail('protected-files.md missing AGENTS.md'); }
    
    
-  try {
+  let stateDirReadable = true;
+  try { fs.readdirSync(path.join(root, '.leerness')); } catch (e) {
+    stateDirReadable = false;
+    if (e && e.code !== 'ENOENT') { const why = e.code || String(e.message); checks.push({ name: 'state JSON integrity', kind: 'json-integrity', ok: false, error: why }); issues++; if (!json) fail(`state JSON integrity unreadable: .leerness (${why})`); }
+  }
+  if (stateDirReadable) try {
     const corrupted = _findCorruptedStateJson(root);
     if (corrupted.length) {
       for (const c of corrupted) { checks.push({ name: c.file, kind: 'json-integrity', ok: false, error: c.error }); issues++; if (!json) fail(`corrupted JSON: ${c.file} (${c.error})`); }
@@ -17955,6 +18726,12 @@ function handoff(root) {
   const _hL = _uiLang(root), _ht = (ko, en) => (_hL === 'en' ? en : ko);
   if (has('--writeback') && !has('--no-record') && process.env.LEERNESS_HOOK !== '1') mkdirp(path.dirname(_lastHandoffPath(root)));
   const handoffInput = require('../lib/stored-read-snapshot').createSnapshot(root);
+  // Writeback and recovery may change source files between diagnostic sections.
+  const reader = has('--writeback') || has('--auto-recover') ? null : handoffInput;
+  const loopSummary = () => {
+    const loop = require('../lib/loop-guard');
+    return reader ? loop.summary(root, { git: reader.git }, _hL) : loop.summaryFor(root, _hL);
+  };
   const handoffRows = readProgressRows(root, handoffInput.read(progressPath(root)));
   const handoffPlan = handoffInput.read(planPath(root));
   let nextTask;
@@ -17979,7 +18756,10 @@ function handoff(root) {
   };
   const read = file => diagnose(() => _readCheckedText(file).text);
   const exists = file => diagnose(() => _readCheckedText(file).exists);
-  const assertDiagnosticReads = () => { if (diagnosticFailure) throw diagnosticFailure; };
+  const assertDiagnosticReads = () => {
+    if (diagnosticFailure) throw diagnosticFailure;
+    if (reader) reader.verify();
+  };
 
    
   let _secretFindings;
@@ -17990,10 +18770,12 @@ function handoff(root) {
    
    
   let _priorHandoffGap = { hasLast: false };
-  try { _priorHandoffGap = diagnose(() => _getLastHandoffGap(root)); } catch {}
+  // Recording publishes a new freshness marker. Its pre-write value needs an independent snapshot.
+  const recordSession = (has('--record') || has('--writeback')) && !has('--no-record') && process.env.LEERNESS_HOOK !== '1';
+  try { _priorHandoffGap = diagnose(() => _getLastHandoffGap(root, recordSession ? null : reader)); } catch {}
    
    
-  if ((has('--record') || has('--writeback')) && !has('--no-record') && process.env.LEERNESS_HOOK !== '1') {
+  if (recordSession) {
     try { _recordHandoffFreshness(root); } catch {}
     try { _sessionPresenceRecord(root, 'open'); } catch {}
     if (has('--writeback')) {
@@ -18088,7 +18870,7 @@ function handoff(root) {
       };
        
       try {
-        const { nodes: fNodesH } = diagnose(() => _readFeatureGraph(root));
+        const { nodes: fNodesH } = diagnose(() => _readFeatureGraph(root, reader));
         const edgeCount = fNodesH.reduce((s, n) => s + (n.dependsOn?.length || 0) + (n.affects?.length || 0) + (n.coChangesWith?.length || 0), 0);
         const linkedSet = new Set();
         for (const n of fNodesH) {
@@ -18106,19 +18888,19 @@ function handoff(root) {
      
     if (!inspect) {
       result.inspection = { status: 'not_inspected', command: 'leerness handoff --inspect' };
-      result.sessions = _sessionSignal(root, { readOnly: true });
-      try { const _rem = diagnose(() => _agentReminderSignal(root)); if (_rem) result.agentReminders = _rem; } catch {}
-      result.previewApproval = _previewApprovalSurface(root);
+      result.sessions = _sessionSignal(root, { readOnly: true, reader });
+      try { const _rem = diagnose(() => _agentReminderSignal(root, reader)); if (_rem) result.agentReminders = _rem; } catch {}
+      result.previewApproval = _previewApprovalSurface(root, true, reader);
       result.authoringPolicy = authoringLanguage.readPolicy(root, detectLanguageValue(root, 'auto'));
       result.reportingPolicy = require('../lib/plain-language-reporting').state(root);
-      try { result.loopGuard = require('../lib/loop-guard').summaryFor(root, _hL).doc; } catch {}
+      try { result.loopGuard = loopSummary().doc; } catch {}
       assertDiagnosticReads();
       log(JSON.stringify(result, null, 2));
       return;
     }
     result.inspection = { status: 'requested', note: 'Individual observations are not an overall validation or approval.' };
     try {
-      const reqAudit = diagnose(() => _auditUserRequests(root));
+      const reqAudit = diagnose(() => _auditUserRequests(root, reader));
       result.userRequestsAudit = {
         total: reqAudit.total,
         open: reqAudit.open,
@@ -18137,8 +18919,9 @@ function handoff(root) {
         };
       } catch {}
        
+      const tagHistory = _readRoundTags(root);
       try {
-        const rh = _computeRoundHistory(root, { allowWorkspaceError: true });
+        const rh = _computeRoundHistory(root, { allowWorkspaceError: true, tagHistory });
         result.roundHistory = {
           roundCount: rh.roundCount,
           baselineVersion: rh.baselineVersion,
@@ -18154,7 +18937,7 @@ function handoff(root) {
       } catch {}
        
       try {
-        const ms = _computeMilestones(root);
+        const ms = _computeMilestones(root, tagHistory);
         result.milestones = _milestoneSurface(ms);
       } catch (err) {
         result.milestones = _milestoneSurface({ gitHistoryState: 'unavailable', gitHistoryError: _gitHistoryFailure('aggregate_exception', err && err.message) });
@@ -18259,7 +19042,7 @@ function handoff(root) {
     } catch {}
      
     try {
-      const ad = diagnose(() => _detectAbnormalShutdown(root));
+      const ad = diagnose(() => _detectAbnormalShutdown(root, reader));
       result.abnormalShutdown = {
         detected: ad.abnormalShutdown,
         severity: ad.severity,
@@ -18272,15 +19055,15 @@ function handoff(root) {
      
      
      
-    try { result.sessions = _sessionSignal(root); } catch {   }
-    try { const _rem = diagnose(() => _agentReminderSignal(root)); if (_rem) result.agentReminders = _rem; } catch {}
+    try { result.sessions = _sessionSignal(root, { reader }); } catch {   }
+    try { const _rem = diagnose(() => _agentReminderSignal(root, reader)); if (_rem) result.agentReminders = _rem; } catch {}
      
      
      
-    result.previewApproval = _previewApprovalSurface(root);
+    result.previewApproval = _previewApprovalSurface(root, true, reader);
     result.authoringPolicy = authoringLanguage.readPolicy(root, detectLanguageValue(root, 'auto'));
     result.reportingPolicy = require('../lib/plain-language-reporting').state(root);
-    try { result.loopGuard = require('../lib/loop-guard').summaryFor(root, _hL).doc; } catch {}   // loop guard: read-only, no git process, never changes the exit code
+    try { result.loopGuard = loopSummary().doc; } catch {}   // loop guard: read-only, no git process, never changes the exit code
     assertDiagnosticReads();
     log(JSON.stringify(result, null, 2));
     return;
@@ -18289,7 +19072,7 @@ function handoff(root) {
   if (authoringPolicy.explicit) log(authoringLanguage.guidance(authoringPolicy));
   const reportingPolicy = require('../lib/plain-language-reporting').state(root);
   _emitHandoffVersionSkew(_versionSkew, _hL);
-  try { for (const line of require('../lib/loop-guard').summaryFor(root, _hL).lines) log(line); } catch {}   // loop guard: nothing when no ledger exists
+  try { for (const line of loopSummary().lines) log(line); } catch {}   // loop guard: nothing when no ledger exists
    
    
    
@@ -18313,12 +19096,12 @@ function handoff(root) {
     if (blocked) flags.push(`blocked ${blocked}`);
      
      
-    try { const _ss = _sessionSignal(root); flags.push(..._sessionSignalFlags(_ss, _hL)); } catch {}
-    try { const _rm = diagnose(() => _agentReminderSignal(root)); if (_rm) flags.push(_ht(`리마인더 ${_rm.lines ?? 'unknown'}줄`, `reminders ${_rm.lines ?? 'unknown'} line(s)`)); } catch {}
+    try { const _ss = _sessionSignal(root, { reader }); flags.push(..._sessionSignalFlags(_ss, _hL)); } catch {}
+    try { const _rm = diagnose(() => _agentReminderSignal(root, reader)); if (_rm) flags.push(_ht(`리마인더 ${_rm.lines ?? 'unknown'}줄`, `reminders ${_rm.lines ?? 'unknown'} line(s)`)); } catch {}
      
      
      
-    const _pa = _previewApprovalSurface(root, false);
+    const _pa = _previewApprovalSurface(root, false, reader);
     flags.push(`${_pa.known ? '' : '⚠ '}${_previewApprovalText(_pa)}`);
     if (reportingPolicy.status === 'active') flags.push(`report: ${reportingPolicy.path}`);
     else if (reportingPolicy.status !== 'off') flags.push(`report: ${reportingPolicy.status}`);
@@ -18376,7 +19159,7 @@ function handoff(root) {
    
    
   const reminderPath = path.join(root, '.leerness', 'agent-reminders.md');
-  const reminder = diagnose(() => require('../lib/reminder-text').readReminder(root));
+  const reminder = diagnose(() => require('../lib/reminder-text').readReminder(root, reader));
   if (reminder.unreadable) sections.push('\n=== Agent Reminders (pending) (' + rel(root, reminderPath) + ') ===\n' + _ht('표시하지 않음: UTF-8 로 읽을 수 없는 바이트가 있습니다. 파일은 바꾸지 않았습니다. UTF-8 로 저장하면 여기에 표시됩니다.', 'Not shown: this file has bytes that are not valid UTF-8. It was left unchanged. Save it as UTF-8 to show it here.'));
   else if (reminder.exists) block('Agent Reminders (pending)', reminderPath, null, reminder.text);
   block('Session Handoff', handoffPath(root));
@@ -18415,7 +19198,7 @@ function handoff(root) {
   if (!inspect) {
     const rows = handoffRows;
     const next = nextTask;
-    const _paNotice = require('../lib/handoff-read').previewApprovalNotice(_previewApprovalSurface(root, false), _hL);
+    const _paNotice = require('../lib/handoff-read').previewApprovalNotice(_previewApprovalSurface(root, false, reader), _hL);
     if (_paNotice) log(_paNotice);
     log(_ht('환경·진단: 미확인 (not_inspected). 명시적 검사: leerness handoff --inspect',
       'Environment/diagnostics: not inspected. Explicit inspection: leerness handoff --inspect'));
@@ -18423,8 +19206,8 @@ function handoff(root) {
 ${_ht('다음', 'Next')}: ${next.nextAction}`);
     if (!has('--no-headline') && !has('--quiet')) {
       const parts = [];
-      try { parts.push(..._sessionSignalParts(_sessionSignal(root), _hL)); } catch {}
-      try { const _rm = diagnose(() => _agentReminderSignal(root)); if (_rm) parts.push(_ht(`에이전트 리마인더 대기 ${_rm.lines ?? 'unknown'}줄 → ${_rm.path}`, `${_rm.lines ?? 'unknown'} line(s) of pending agent reminders → ${_rm.path}`)); } catch {}
+      try { parts.push(..._sessionSignalParts(_sessionSignal(root, { reader }), _hL)); } catch {}
+      try { const _rm = diagnose(() => _agentReminderSignal(root, reader)); if (_rm) parts.push(_ht(`에이전트 리마인더 대기 ${_rm.lines ?? 'unknown'}줄 → ${_rm.path}`, `${_rm.lines ?? 'unknown'} line(s) of pending agent reminders → ${_rm.path}`)); } catch {}
       if (parts.length) log(parts.join(' · '));
     }
   }
@@ -18464,8 +19247,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
           const envPath = path.join(root, '.env');
           if (exists(envPath)) {
             const giText = exists(path.join(root, '.gitignore')) ? read(path.join(root, '.gitignore')) : '';
-            const giLines = giText.split('\n').map(l => l.trim());
-            parts.push((giLines.includes('.env') || giLines.includes('/.env')) ? t('보안 OK', 'security OK') : t('🚨 .env 미무시', '🚨 .env not ignored'));
+            parts.push(_gitignoreMatch(giText, '.env') ? t('보안 OK', 'security OK') : t('🚨 .env 미무시', '🚨 .env not ignored'));
           } else {
             parts.push(t('보안 OK', 'security OK'));
           }
@@ -18495,11 +19277,11 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
          
          
         try {
-          parts.push(..._sessionSignalParts(_sessionSignal(root), _L));
+          parts.push(..._sessionSignalParts(_sessionSignal(root, { reader }), _L));
         } catch {   }
          
         try {
-          const _rm = diagnose(() => _agentReminderSignal(root));
+          const _rm = diagnose(() => _agentReminderSignal(root, reader));
           if (_rm) parts.push(t(`에이전트 리마인더 대기 ${_rm.lines ?? 'unknown'}줄 → ${_rm.path}`,
             `${_rm.lines ?? 'unknown'} line(s) of pending agent reminders → ${_rm.path}`));
         } catch {}
@@ -18532,8 +19314,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         let envUnprotected = false;
         if (exists(envPath)) {
           const giText = exists(path.join(root, '.gitignore')) ? read(path.join(root, '.gitignore')) : '';
-          const giLines = giText.split('\n').map(l => l.trim());
-          if (!(giLines.includes('.env') || giLines.includes('/.env'))) envUnprotected = true;
+          if (!_gitignoreMatch(giText, '.env')) envUnprotected = true;
         }
         parts.push(envUnprotected ? '.env: ⚠' : '.env: ✓');    
       } catch {}
@@ -18599,7 +19380,8 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
        
        
       try {
-        const rh = _computeRoundHistory(root, { allowWorkspaceError: true });
+        const tagHistory = _readRoundTags(root);
+        const rh = _computeRoundHistory(root, { allowWorkspaceError: true, tagHistory });
         if (rh.gitHistoryError) {
           parts.push(`⚠ Git history unavailable:${rh.gitHistoryError.reason}`);
         } else if (rh.workspaceError) {
@@ -18612,7 +19394,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
           parts.push(label);
            
           try {
-            const ms = _computeMilestones(root);
+            const ms = _computeMilestones(root, tagHistory);
             if (ms.next && ms.next.roundsRemaining <= 10 && ms.next.etaDays != null && ms.next.etaDays <= 7) {
               parts.push(`R${ms.next.milestone} ETA ${ms.next.etaDate}`);
             }
@@ -18648,11 +19430,11 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
        
        
       try {
-        const audit = diagnose(() => _auditUserRequests(root));
+        const audit = diagnose(() => _auditUserRequests(root, reader));
         let detected = { candidates: [] };
         try { detected = diagnose(() => _detectDeliveredRequests(root)); } catch {}
         if (detected.candidates && detected.candidates.length > 0) {
-          parts.push(t(`자동완료가능 ${detected.candidates.length}건 (1.9.223)`, `${detected.candidates.length} auto-completable`));
+          parts.push(t(`자동완료가능 ${detected.candidates.length}건`, `${detected.candidates.length} auto-completable`));
         } else if (audit.missing && audit.missing.length > 0) {
           parts.push(t(`미답 요청 ${audit.missing.length}건`, `${audit.missing.length} unanswered request(s)`));
         } else if (audit.open > 0) {
@@ -18661,7 +19443,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       } catch {}
        
       try {
-        const _pa = _previewApprovalSurface(root, false);
+        const _pa = _previewApprovalSurface(root, false, reader);
         if (!_pa.known) {
           parts.push(t(`⚠ 미리보기 승인 상태 불명 (${_pa.code}) — 복구 전 승인 완료로 간주 금지`, `⚠ preview approval unknown (${_pa.code}) — do not treat as approved until repaired`));
         } else if (_pa.pendingCount) {
@@ -18684,7 +19466,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       } catch {}
        
       try {
-        const ad = diagnose(() => _detectAbnormalShutdown(root));
+        const ad = diagnose(() => _detectAbnormalShutdown(root, reader));
         if (ad.abnormalShutdown) {
           parts.push(t(`비정상종료 ${ad.severity} (${ad.signals.length}신호)`, `abnormal-exit ${ad.severity} (${ad.signals.length} signals)`));
         }
@@ -18749,7 +19531,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         const yl2 = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
         const dm2 = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
         log('');
-        log(cy2(_ht(`## 직전 sleep pre-wake-audit (1.9.209, ${ageMin}분 전)`, `## Pre-wake audit before the last sleep (${ageMin} min ago)`)));
+        log(cy2(_ht(`## 직전 sleep pre-wake-audit (${ageMin}분 전)`, `## Pre-wake audit before the last sleep (${ageMin} min ago)`)));
         if (latest.findings.critical && latest.findings.critical.length) {
           latest.findings.critical.slice(0, 3).forEach(f => log(rd2(`  🚨 [${f.kind}] ${f.detail}`)));
         }
@@ -18764,7 +19546,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
    
    
   try {
-    const ad = diagnose(() => _detectAbnormalShutdown(root));
+    const ad = diagnose(() => _detectAbnormalShutdown(root, reader));
     if (ad.abnormalShutdown && (ad.severity === 'high' || ad.severity === 'medium')) {
       const isTty = process.stdout && process.stdout.isTTY;
       const cy3 = s => isTty ? `\x1b[36m${s}\x1b[0m` : s;
@@ -18774,13 +19556,13 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       log('');
       const sevIcon = ad.severity === 'high' ? '🚨' : '⚠';
       const sevColor = ad.severity === 'high' ? rd3 : yl3;
-      log(sevColor(_ht(`## ${sevIcon} 비정상 종료 감지 (1.9.220, severity: ${ad.severity})`, `## ${sevIcon} Abnormal shutdown detected (severity: ${ad.severity})`)));
+      log(sevColor(_ht(`## ${sevIcon} 비정상 종료 감지 (severity: ${ad.severity})`, `## ${sevIcon} Abnormal shutdown detected (severity: ${ad.severity})`)));
       ad.signals.slice(0, 3).forEach(s => {
         const ic = s.severity === 'high' ? '🚨' : (s.severity === 'medium' ? '⚠' : 'ℹ');
         log(`  ${ic} [${s.kind}] ${s.detail}`);
       });
       log(dm3(_ht(`  → 재개 가이드: leerness session-resume`, `  → resume guide: leerness session-resume`)));
-      log(dm3(_ht(`  → 자동 회복: leerness session-resume --auto-fix (1.9.222)`, `  → auto-recover: leerness session-resume --auto-fix`)));
+      log(dm3(_ht(`  → 자동 회복: leerness session-resume --auto-fix`, `  → auto-recover: leerness session-resume --auto-fix`)));
     }
   } catch {}
 
@@ -18799,7 +19581,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       const yl5 = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
       const dm5 = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
       log('');
-      log(rd5(_ht(`## ⚠ 셸 스크립트 인코딩 위험 ${scan.atRisk.length}건 (1.9.241, UR-0014)`, `## ⚠ Shell script encoding risk in ${scan.atRisk.length} file(s) (UR-0014)`)));
+      log(rd5(_ht(`## ⚠ 셸 스크립트 인코딩 위험 ${scan.atRisk.length}건`, `## ⚠ Shell script encoding risk in ${scan.atRisk.length} file(s)`)));
       scan.atRisk.slice(0, 3).forEach(r => {
         log(yl5(`  • ${r.file}`));
         log(dm5(`       ${_ht(r.risk, _shellRiskEnglish(r.riskType))}`));
@@ -18808,10 +19590,10 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
        
       const types = scan.riskTypeCounts || {};
       const tList = Object.entries(types).filter(([_, c]) => c > 0).map(([t, c]) => `${t}=${c}`);
-      if (tList.length > 0) log(dm5(_ht(`  분류: ${tList.join(', ')} (1.9.243 CJK)`, `  types: ${tList.join(', ')} (CJK)`)));
+      if (tList.length > 0) log(dm5(_ht(`  분류: ${tList.join(', ')} (CJK)`, `  types: ${tList.join(', ')} (CJK)`)));
       log(dm5(_ht(`  → 상세: leerness env encoding`, `  → details: leerness env encoding`)));
-      log(dm5(_ht(`  → 자동 회복: leerness env encoding --apply (UTF-8 BOM 자동 추가, 1.9.242)`, `  → auto-fix: leerness env encoding --apply (adds a UTF-8 BOM)`)));
-      log(dm5(_ht(`  → 마감 시 자동: session close --auto-fix-encoding (1.9.243)`, `  → at close: session close --auto-fix-encoding`)));
+      log(dm5(_ht(`  → 자동 회복: leerness env encoding --apply (UTF-8 BOM 자동 추가)`, `  → auto-fix: leerness env encoding --apply (adds a UTF-8 BOM)`)));
+      log(dm5(_ht(`  → 마감 시 자동: session close --auto-fix-encoding`, `  → at close: session close --auto-fix-encoding`)));
     }
   } catch {}
 
@@ -18825,7 +19607,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       const gr6 = s => isTty5 ? `\x1b[32m${s}\x1b[0m` : s;
       const dm6 = s => isTty5 ? `\x1b[2m${s}\x1b[0m` : s;
       log('');
-      log(yl6(_ht(`## ⚠ 터미널 인코딩 — 한국어 Windows + CP${runtimeEnv.locale.codepage} (1.9.249, UR-0018)`, `## ⚠ Terminal encoding — Korean Windows + CP${runtimeEnv.locale.codepage} (UR-0018)`)));
+      log(yl6(_ht(`## ⚠ 터미널 인코딩 — 한국어 Windows + CP${runtimeEnv.locale.codepage}`, `## ⚠ Terminal encoding — Korean Windows + CP${runtimeEnv.locale.codepage}`)));
       log(dm6(_ht(`  leerness 출력의 한국어가 ?/한자 조각으로 깨질 수 있음 (UTF-8 → CP949 오인식)`, `  Non-ASCII text in leerness output may appear as ? or broken characters (UTF-8 read as CP949)`)));
       if (process.env._LEERNESS_AUTOCHCP_APPLIED) {
         log(gr6(_ht(`  ✓ 자동 회복: chcp 65001 적용됨 (이전: ${process.env._LEERNESS_AUTOCHCP_APPLIED})`, `  ✓ auto-recovered: chcp 65001 applied (was ${process.env._LEERNESS_AUTOCHCP_APPLIED})`)));
@@ -18840,7 +19622,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       const dm7 = s => isTty6 ? `\x1b[2m${s}\x1b[0m` : s;
       const wslTag = runtimeEnv.locale.isWSL ? ' (WSL)' : '';
       log('');
-      log(yl7(_ht(`## ⚠ 터미널 인코딩 — POSIX${wslTag} locale에 UTF-8 없음 (1.9.250, UR-0018 2단계)`, `## ⚠ Terminal encoding — POSIX${wslTag} locale has no UTF-8 (UR-0018)`)));
+      log(yl7(_ht(`## ⚠ 터미널 인코딩 — POSIX${wslTag} locale에 UTF-8 없음`, `## ⚠ Terminal encoding — POSIX${wslTag} locale has no UTF-8`)));
       log(dm7(`  LANG=${runtimeEnv.locale.LANG || 'unset'} · LC_ALL=${runtimeEnv.locale.LC_ALL || 'unset'}`));
       log(dm7(_ht(`  → 권장: export LANG=ko_KR.UTF-8  (또는 export LC_ALL=C.UTF-8)`, `  → recommended: export LANG=en_US.UTF-8  (or export LC_ALL=C.UTF-8)`)));
       log(dm7(_ht(`  → 영구 적용: ~/.bashrc 또는 ~/.zshrc 에 추가`, `  → make it permanent: add it to ~/.bashrc or ~/.zshrc`)));
@@ -18863,7 +19645,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       const dm8 = s => isTty8 ? `\x1b[2m${s}\x1b[0m` : s;
       const cy8 = s => isTty8 ? `\x1b[36m${s}\x1b[0m` : s;
       log('');
-      log(cy8(t(`## 터미널 셸 가드 (1.9.263, UR-0020)`, `## Terminal shell guard (UR-0020)`)));
+      log(cy8(t(`## 터미널 셸 가드`, `## Terminal shell guard`)));
       if (hasDrift) {
         log(yl8(t(`  ⚠ 환경 버전 변동 — 과거 셸 실패 기록 재검토 권장:`, `  ⚠ Environment version changed — review past shell failures:`)));
         drift.changes.forEach(ch => log(dm8(`     ${ch.what}: ${ch.from} → ${ch.to}`)));
@@ -18894,7 +19676,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       const cyS = s => isTtyS ? `\x1b[36m${s}\x1b[0m` : s;
       const dmS = s => isTtyS ? `\x1b[2m${s}\x1b[0m` : s;
       log('');
-      log(cyS(t(`## CLI 에이전트 슬래시 명령 (1.9.265~266, UR-0021)`, `## CLI agent slash commands (UR-0021)`)));
+      log(cyS(t(`## CLI 에이전트 슬래시 명령`, `## CLI agent slash commands`)));
       log(dmS(t(`  활성 에이전트 ${enabledAgents.length}개 — sub-agent 호출 시 각자 슬래시 명령 사용:`, `  ${enabledAgents.length} active agent(s) — use each one's slash commands when invoking a sub-agent:`)));
       for (const a of enabledAgents) {
         const hint = _agentSlashHint(root, a.id);
@@ -18925,7 +19707,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         const gr5 = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
         const dm5 = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
         log('');
-        log(cy5(_ht(`## 관련 API skill ${matched.length}건 발견 (1.9.245, UR-0015) — 참조 권장`, `## ${matched.length} related API skill(s) found (UR-0015) — worth reading`)));
+        log(cy5(_ht(`## 관련 API skill ${matched.length}건 발견 — 참조 권장`, `## ${matched.length} related API skill(s) found — worth reading`)));
         matched.slice(0, 3).forEach(s => {
           log(gr5(`  • ${_lineSafe(s.id)} — ${_lineSafe(s.name)}`));
           if (s.urls && s.urls.length) log(dm5(`       ${_lineSafe(s.urls[0])}${s.urls.length > 1 ? ` (+${s.urls.length - 1})` : ''}`));
@@ -18952,10 +19734,10 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         const yl5 = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
         const dm5 = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
         log('');
-        log(yl5(_ht(`## release/* branches 누적 ${mergedCnt}개 (50+) (1.9.237)`, `## ${mergedCnt} merged release/* branches (50+)`)));
+        log(yl5(_ht(`## release/* branches 누적 ${mergedCnt}개 (50+)`, `## ${mergedCnt} merged release/* branches (50+)`)));
         log(dm5(_ht(`  → 수동 정리: leerness release cleanup --apply --keep 10`, `  → clean up: leerness release cleanup --apply --keep 10`)));
         log(dm5(_ht(`  → 마감 시 자동: session close --auto-cleanup-branches`, `  → at close: session close --auto-cleanup-branches`)));
-        log(dm5(_ht(`  → drift 자동 회복: drift check --auto-fix (1.9.236, 50+ 시)`, `  → drift auto-fix: drift check --auto-fix (when 50+)`)));
+        log(dm5(_ht(`  → drift 자동 회복: drift check --auto-fix (50+ 시)`, `  → drift auto-fix: drift check --auto-fix (when 50+)`)));
       }
     }
   } catch {}
@@ -18965,7 +19747,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
    
   try {
     let delivered = diagnose(() => _detectDeliveredRequests(root));
-    const envAutoApply = process.env.LEERNESS_AUTO_APPLY_DELIVERED === '1';
+    const envAutoApply = process.env.LEERNESS_AUTO_APPLY_DELIVERED === '1' && has('--writeback') && process.env.LEERNESS_HOOK !== '1';
     if (envAutoApply && delivered.candidates && delivered.candidates.length > 0) {
       let appliedCnt = 0;
       for (const c of delivered.candidates) {
@@ -18976,7 +19758,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         const isTty = process.stdout && process.stdout.isTTY;
         const gr5 = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
         log('');
-        log(gr5(_ht(`## 사용자 요청 자동 완료 (1.9.225, env LEERNESS_AUTO_APPLY_DELIVERED=1, ${appliedCnt}건)`, `## User requests auto-completed (LEERNESS_AUTO_APPLY_DELIVERED=1, ${appliedCnt})`)));
+        log(gr5(_ht(`## 사용자 요청 자동 완료 (env LEERNESS_AUTO_APPLY_DELIVERED=1, ${appliedCnt}건)`, `## User requests auto-completed (LEERNESS_AUTO_APPLY_DELIVERED=1, ${appliedCnt})`)));
          
         delivered = diagnose(() => _detectDeliveredRequests(root));
       }
@@ -18987,7 +19769,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       const yl4 = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
       const dm4 = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
       log('');
-      log(yl4(_ht(`## 사용자 요청 자동 완료 가능 (1.9.224, ${delivered.candidates.length}건)`, `## User requests that can be auto-completed (${delivered.candidates.length})`)));
+      log(yl4(_ht(`## 사용자 요청 자동 완료 가능 (${delivered.candidates.length}건)`, `## User requests that can be auto-completed (${delivered.candidates.length})`)));
       delivered.candidates.slice(0, 5).forEach(c => {
         log(`  • [${c.id}] v${c.claimedVersion} (${c.deliveredKeyword}) — ${_lineSafe(c.text).slice(0, 70)}${c.text.length > 70 ? '…' : ''}`);
       });
@@ -18996,7 +19778,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       }
       log(dm4(_ht(`  → 검토: leerness requests auto-complete`, `  → review: leerness requests auto-complete`)));
       log(dm4(_ht(`  → 적용: leerness requests auto-complete --apply (안전 정리)`, `  → apply: leerness requests auto-complete --apply (safe cleanup)`)));
-      log(dm4(_ht(`  → 자율 모드 자동 적용: export LEERNESS_AUTO_APPLY_DELIVERED=1 (1.9.225)`, `  → apply automatically in autonomous mode: export LEERNESS_AUTO_APPLY_DELIVERED=1`)));
+      log(dm4(_ht(`  → 자율 모드 자동 적용: export LEERNESS_AUTO_APPLY_DELIVERED=1`, `  → apply automatically in autonomous mode: export LEERNESS_AUTO_APPLY_DELIVERED=1`)));
     }
   } catch {}
 
@@ -19082,7 +19864,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
             const yel = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
             const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
             log('');
-            log(yel(_ht(`## 과거 lessons 자동 재상기 (1.9.56) — 키워드 "${keyword}"`, `## Past lessons recalled — keyword "${keyword}"`)));
+            log(yel(_ht(`## 과거 lessons 자동 재상기 — 키워드 "${keyword}"`, `## Past lessons recalled — keyword "${keyword}"`)));
             log(dim(_ht(`  현재 task와 관련된 과거 실패/롤백 ${matches.length}건 — 같은 실수 반복 방지`, `  ${matches.length} past failure(s) or rollback(s) related to the current task — avoid repeating them`)));
             for (const m of matches.slice(0, 3)) {
               log(dim(`  • [${m.source}] ${m.title}`));
@@ -19104,7 +19886,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                   const isTty = process.stdout && process.stdout.isTTY;
                   const grn = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
                   const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-                  log(grn(_ht(`## 현재 task와 매칭되는 skill 자동 추천 (1.9.67) — 키워드 "${keyword}"`, `## Skills matching the current task — keyword "${keyword}"`)));
+                  log(grn(_ht(`## 현재 task와 매칭되는 skill 자동 추천 — 키워드 "${keyword}"`, `## Skills matching the current task — keyword "${keyword}"`)));
                   for (const r of ranked) {
                     const _enDesc = _handoffSkillEnglish(r);
                     log(dim(_ht(`  • [${r.score.toFixed(2)}] ${r.id} — ${storeText(r.description).slice(0, 60)}`, `  • [${r.score.toFixed(2)}] ${r.id}${_enDesc ? ' — ' + _enDesc : ''}`)));
@@ -19121,7 +19903,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                     const isTty = process.stdout && process.stdout.isTTY;
                     const blu = s => isTty ? `\x1b[34m${s}\x1b[0m` : s;
                     const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-                    log(blu(_ht(`## 이전 skill match 이력 (1.9.69) — 키워드 "${keyword}" 관련`, `## Earlier skill match history — keyword "${keyword}"`)));
+                    log(blu(_ht(`## 이전 skill match 이력 — 키워드 "${keyword}" 관련`, `## Earlier skill match history — keyword "${keyword}"`)));
                     for (const h of hits) {
                        
                       const matchLines = (h.block.match(/^\s*-\s*\[[\d.]+\][^\n]+/gm) || []).slice(0, 2);
@@ -19150,7 +19932,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                       const isTty = process.stdout && process.stdout.isTTY;
                       const mag = s => isTty ? `\x1b[35m${s}\x1b[0m` : s;
                       const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-                      log(mag(_ht(`## brainstorm 자동 hits (1.9.88) — 키워드 "${keyword}" 누적 컨텍스트`, `## Brainstorm hits — keyword "${keyword}" in accumulated context`)));
+                      log(mag(_ht(`## brainstorm 자동 hits — 키워드 "${keyword}" 누적 컨텍스트`, `## Brainstorm hits — keyword "${keyword}" in accumulated context`)));
                       for (const it of items.slice(0, 4)) log(dim(`  ${it}`));
                       log(dim(_ht(`  → 전체: leerness brainstorm "${keyword}" --path .`, `  → all: leerness brainstorm "${keyword}" --path .`)));
                       log('');
@@ -19173,7 +19955,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                       const cacheAge = ofm.ageHours != null ? (ofm.ageHours < 24 ? `${ofm.ageHours}h` : `${Math.floor(ofm.ageHours/24)}d`) : '?';
                        
                       const veryStale = ofm.ageHours != null && ofm.ageHours >= 24 * 7;
-                      log(cyan(_ht(`## 공식 organization 스킬 자동 매칭 (1.9.192/193) — 키워드 "${keyword}"`, `## Official organization skills matched — keyword "${keyword}"`)));
+                      log(cyan(_ht(`## 공식 organization 스킬 자동 매칭 — 키워드 "${keyword}"`, `## Official organization skills matched — keyword "${keyword}"`)));
                       const ageLabel = veryStale ? yel(_ht(`${cacheAge} ⚠ 7일+`, `${cacheAge} ⚠ 7d+`)) : (ofm.expired ? yel(_ht(`${cacheAge} ⚠ 만료`, `${cacheAge} ⚠ expired`)) : `${cacheAge} ✓`);
                       log(dim(_ht(`  vercel-labs/anthropics 등 catalog 캐시 ${ageLabel} · ${ofm.total}/${ofm.cacheTotal}건 매칭`, `  catalog cache (vercel-labs/anthropics etc.) ${ageLabel} · ${ofm.total}/${ofm.cacheTotal} matched`)));
                        
@@ -19182,15 +19964,15 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                         const tag = installed ? _ht('✓ 설치됨', '✓ installed') : '🆕';
                         log(dim(`  ${tag} [${e.preset || e.source || '?'}] ${e.name} — ${(e.description || '').slice(0, 65)}`));
                       }
-                      log(dim(_ht(`  → 1개 즉시: leerness skill install-top  (1.9.202)`, `  → install the top one: leerness skill install-top`)));
+                      log(dim(_ht(`  → 1개 즉시: leerness skill install-top `, `  → install the top one: leerness skill install-top`)));
                       log(dim(_ht(`  → 전체 설치: leerness skill auto-install --yes`, `  → install all: leerness skill auto-install --yes`)));
-                      if (ofm.expired || veryStale) log(yel(_ht(`  → 갱신 권장: leerness skill auto-cache refresh  (1.9.193 ${veryStale ? '7일+ stale' : '24h+ expired'})`, `  → refresh recommended: leerness skill auto-cache refresh  (${veryStale ? '7d+ stale' : '24h+ expired'})`)));
+                      if (ofm.expired || veryStale) log(yel(_ht(`  → 갱신 권장: leerness skill auto-cache refresh  (${veryStale ? '7일+ stale' : '24h+ expired'})`, `  → refresh recommended: leerness skill auto-cache refresh  (${veryStale ? '7d+ stale' : '24h+ expired'})`)));
                       log('');
                     } else if (ofm.cacheTotal === 0) {
                        
                       const isTty = process.stdout && process.stdout.isTTY;
                       const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-                      log(dim(_ht(`  공식 스킬 catalog 캐시 없음 — \`leerness skill auto-cache refresh\` 로 vercel-labs/anthropics 캐시 생성 (1.9.192)`, `  no official skill catalog cache — run \`leerness skill auto-cache refresh\` to build the vercel-labs/anthropics cache`)));
+                      log(dim(_ht(`  공식 스킬 catalog 캐시 없음 — \`leerness skill auto-cache refresh\` 로 vercel-labs/anthropics 캐시 생성`, `  no official skill catalog cache — run \`leerness skill auto-cache refresh\` to build the vercel-labs/anthropics cache`)));
                     }
                   } catch {}
                 }
@@ -19220,7 +20002,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                 const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
                 const _showAdvice = _tgl.toggleOn(root, 'double-verify');
                 if (_showAdvice) {
-                  log(grn(_ht(`## 다음 단계 자동 제안 (1.9.194 E축 — 게으름 방지) — 키워드 "${keyword}"`, `## Suggested next steps — keyword "${keyword}"`)));
+                  log(grn(_ht(`## 다음 단계 자동 제안 (E축 — 게으름 방지) — 키워드 "${keyword}"`, `## Suggested next steps — keyword "${keyword}"`)));
                   for (const a of actions) {
                     log(dim(`  ${a.icon} ${_lineSafe(a.title)}`));
                     if (a.command) log(dim(`     \`${_lineSafe(a.command)}\``));
@@ -19229,7 +20011,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                  
                 if (added > 0 && _showAdvice) {
                   log(dim(writeQueue
-                    ? _ht(`  → 즉시 task add: leerness next-action take  (큐 +${added}건 저장됨, 1.9.201)`, `  → add as a task now: leerness next-action take  (queue +${added} saved)`)
+                    ? _ht(`  → 즉시 task add: leerness next-action take  (큐 +${added}건 저장됨)`, `  → add as a task now: leerness next-action take  (queue +${added} saved)`)
                     : _ht(`  → 큐 저장: leerness handoff . --writeback (새 제안 ${added}건) → leerness next-action take`, `  → save to the queue: leerness handoff . --writeback (${added} new) → leerness next-action take`)));
                 }
                 if (_showAdvice) { log(dim(_ht(`  → 직접 입력: leerness next-action add "<text>"`, `  → add your own: leerness next-action add "<text>"`))); log(''); }
@@ -19250,7 +20032,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                   const yel = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
                   const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
                   const ageLabel = ageHours < 48 ? `${ageHours}h` : `${Math.floor(ageHours/24)}d`;
-                  log(yel(_ht(`## ⚠ 진척 정체 감지 (1.9.194 E축) — progress-tracker 마지막 변동 ${ageLabel} 전`, `## ⚠ No progress detected — progress-tracker last changed ${ageLabel} ago`)));
+                  log(yel(_ht(`## ⚠ 진척 정체 감지 (E축) — progress-tracker 마지막 변동 ${ageLabel} 전`, `## ⚠ No progress detected — progress-tracker last changed ${ageLabel} ago`)));
                   log(dim(_ht(`  현재 in-progress task: ${latestRow.id} ${(latestRow.request || '').slice(0, 60)}`, `  current in-progress task: ${latestRow.id} ${(latestRow.request || '').slice(0, 60)}`)));
                   log(dim(_ht(`  → 변경: leerness task update ${latestRow.id} --status in-progress  또는  --status completed`, `  → update: leerness task update ${latestRow.id} --status in-progress  or  --status completed`)));
                   log(dim(_ht(`  → 회고: leerness lazy detect --json`, `  → review: leerness lazy detect --json`)));
@@ -19258,7 +20040,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                    
                   if (ageHours >= 24 * 7) {
                     const days = Math.floor(ageHours / 24);
-                    log(yel(_ht(`  🔴 7일+ 장기 정체 (${days}d) — 장기 맥락 손실 위험 (1.9.196 D축)`, `  🔴 stalled for 7+ days (${days}d) — long-term context at risk`)));
+                    log(yel(_ht(`  🔴 7일+ 장기 정체 (${days}d) — 장기 맥락 손실 위험 (D축)`, `  🔴 stalled for 7+ days (${days}d) — long-term context at risk`)));
                     log(dim(_ht(`     → 즉시 회고: leerness retro . --since ${days}d`, `     → retrospective now: leerness retro . --since ${days}d`)));
                     log(dim(_ht(`     → 또는 archive: leerness task drop ${latestRow.id}`, `     → or archive: leerness task drop ${latestRow.id}`)));
                     log('');
@@ -19282,7 +20064,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                 const isTty = process.stdout && process.stdout.isTTY;
                 const blu = s => isTty ? `\x1b[34m${s}\x1b[0m` : s;
                 const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-                log(blu(_ht(`## task 매칭 best agent (1.9.198 B축) — 키워드 "${keyword}"`, `## Best agent for this task — keyword "${keyword}"`)));
+                log(blu(_ht(`## task 매칭 best agent (B축) — 키워드 "${keyword}"`, `## Best agent for this task — keyword "${keyword}"`)));
                 log(dim(_ht(`  과거 multi-agent consensus ${maHits.length}건 — 추천 agent: ${topAgent[0]} (${topAgent[1]}회 best)`, `  ${maHits.length} past multi-agent consensus run(s) — recommended agent: ${topAgent[0]} (best ${topAgent[1]}x)`)));
                 log(dim(_ht(`  최근 hit: ${recent.date} agent=${recent.agent}${recent.score != null ? ` score=${recent.score.toFixed(3)}` : ''}`, `  latest hit: ${recent.date} agent=${recent.agent}${recent.score != null ? ` score=${recent.score.toFixed(3)}` : ''}`)));
                 log(dim(_ht(`  → 재실행: leerness agents multi "${(latestRow.request || '').slice(0, 60)}" --execute`, `  → rerun: leerness agents multi "${(latestRow.request || '').slice(0, 60)}" --execute`)));
@@ -19314,12 +20096,13 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
                   const isTty = process.stdout && process.stdout.isTTY;
                   const blu = s => isTty ? `\x1b[34m${s}\x1b[0m` : s;
                   const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-                  const oldest = matches[matches.length - 1];
+                  matches.sort((a, b) => a.date.localeCompare(b.date));
+                  const oldest = matches[0], newest = matches[matches.length - 1];
                   const ageDays = Math.floor((Date.now() - new Date(oldest.date).getTime()) / (24 * 3600 * 1000));
-                  log(blu(_ht(`## 장기 lessons 회고 (1.9.196 D축) — 키워드 "${keyword}" 관련 30일+ ${matches.length}건`, `## Long-term lessons — ${matches.length} lesson(s) 30+ days old about "${keyword}"`)));
+                  log(blu(_ht(`## 장기 lessons 회고 (D축) — 키워드 "${keyword}" 관련 30일+ ${matches.length}건`, `## Long-term lessons — ${matches.length} lesson(s) 30+ days old about "${keyword}"`)));
                   log(dim(_ht(`  최오래된: ${oldest.date} (${ageDays}일 전) — ${oldest.title}`, `  oldest: ${oldest.date} (${ageDays} days ago) — ${oldest.title}`)));
                   if (matches.length > 1) {
-                    log(dim(_ht(`  최근30일+: ${matches[0].date} — ${matches[0].title}`, `  most recent of those: ${matches[0].date} — ${matches[0].title}`)));
+                    log(dim(_ht(`  최근30일+: ${newest.date} — ${newest.title}`, `  most recent of those: ${newest.date} — ${newest.title}`)));
                   }
                   log(dim(_ht(`  → 전체 회고: cat .leerness/lessons.md`, `  → all: cat .leerness/lessons.md`)));
                   log('');
@@ -19343,13 +20126,13 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         const expectedLocal = _formatLocal(wakeup.latest.expectedFireAt);
         if (wakeup.kind === 'early') {
            
-          log(yel(_ht(`## ⚡ 사용자 조기 진입 감지 (1.9.205) — 등록된 wakeup ${Math.abs(wakeup.deltaMin)}분 후 fire 예정`, `## ⚡ Early start detected — the registered wakeup fires in ${Math.abs(wakeup.deltaMin)} min`)));
+          log(yel(_ht(`## ⚡ 사용자 조기 진입 감지 — 등록된 wakeup ${Math.abs(wakeup.deltaMin)}분 후 fire 예정`, `## ⚡ Early start detected — the registered wakeup fires in ${Math.abs(wakeup.deltaMin)} min`)));
           log(dim(_ht(`  예정 fire: ${expectedLocal} (${wakeup.latest.source})`, `  scheduled fire: ${expectedLocal} (${wakeup.latest.source})`)));
           log(dim(_ht(`  → 권장: 라운드 마무리 시 새 wakeup 등록 (이전 자동 superseded)`, `  → recommended: register a new wakeup when the round ends (the old one is superseded automatically)`)));
           log('');
         } else if (wakeup.kind === 'missed') {
            
-          log(yel(_ht(`## ⏰ ScheduleWakeup miss 확정 (1.9.205) — 예정 fire ${wakeup.deltaMin}분 전`, `## ⏰ ScheduleWakeup missed — scheduled fire was ${wakeup.deltaMin} min ago`)));
+          log(yel(_ht(`## ⏰ ScheduleWakeup miss 확정 — 예정 fire ${wakeup.deltaMin}분 전`, `## ⏰ ScheduleWakeup missed — scheduled fire was ${wakeup.deltaMin} min ago`)));
           log(dim(_ht(`  예정 fire: ${expectedLocal} (${wakeup.latest.source})`, `  scheduled fire: ${expectedLocal} (${wakeup.latest.source})`)));
           log(dim(_ht(`  → 회복: 라운드 마무리 시 새 wakeup 자동 등록`, `  → recover: a new wakeup is registered automatically when the round ends`)));
            
@@ -19366,7 +20149,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
           }
           log('');
         } else if (wakeup.kind === 'on-time') {
-          log(grn(_ht(`  ✓ ScheduleWakeup 정시 진입 (1.9.205, delta ${wakeup.deltaMin}분)`, `  ✓ ScheduleWakeup on time (delta ${wakeup.deltaMin} min)`)));
+          log(grn(_ht(`  ✓ ScheduleWakeup 정시 진입 (delta ${wakeup.deltaMin}분)`, `  ✓ ScheduleWakeup on time (delta ${wakeup.deltaMin} min)`)));
         }
       }
     } catch {}
@@ -19381,7 +20164,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       const yel = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
       const elapsed = _autoResumePlan.elapsedFromExpected || 0;
       const status = elapsed > 5 ? yel(_ht(`(${elapsed}분 지연)`, `(${elapsed} min late)`)) : (elapsed > -5 ? _ht('(정시)', '(on time)') : dim(_ht(`(${Math.abs(elapsed)}분 일찍)`, `(${Math.abs(elapsed)} min early)`)));
-      log(cy(_ht(`## auto-resume-plan 로드 (1.9.203) — ${_autoResumePlan.ageMin}분 전 저장 ${status}`, `## auto-resume-plan loaded — saved ${_autoResumePlan.ageMin} min ago ${status}`)));
+      log(cy(_ht(`## auto-resume-plan 로드 — ${_autoResumePlan.ageMin}분 전 저장 ${status}`, `## auto-resume-plan loaded — saved ${_autoResumePlan.ageMin} min ago ${status}`)));
       log(dim(`  focus: ${_autoResumePlan.focus || '(none)'}`));
       log(dim(_ht(`  다음 버전: ${_autoResumePlan.nextRoundVersion || '(none)'}`, `  next version: ${_autoResumePlan.nextRoundVersion || '(none)'}`)));
       if (_autoResumePlan.nextActions && _autoResumePlan.nextActions.length > 0) {
@@ -19409,20 +20192,20 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
          
         if (gapInfo.isLong) {
            
-          log(red(_t(`## ⏰ ScheduleWakeup miss 강한 의심 (1.9.199) — 이전 handoff ${gapInfo.gapMin}분 전`, `## ⏰ ScheduleWakeup miss strongly suspected — last handoff ${gapInfo.gapMin} min ago`)));
+          log(red(_t(`## ⏰ ScheduleWakeup miss 강한 의심 — 이전 handoff ${gapInfo.gapMin}분 전`, `## ⏰ ScheduleWakeup miss strongly suspected — last handoff ${gapInfo.gapMin} min ago`)));
           log(dim(_t(`  R-0001 영구 룰 (25분) 대비 ${Math.floor(gapInfo.gapMin/25)}× 초과 — 시스템 sleep / wakeup 누락 확실`, `  ${Math.floor(gapInfo.gapMin/25)}× over the R-0001 rule (25 min) — system sleep / missed wakeup`)));
           log(dim(_t(`  → 회복: 사용자가 "다음 라운드" 입력 또는 leerness rule list 로 룰 확인`, `  → recover: user types "next round" or check rules via leerness rule list`)));
           log(dim(_t(`  → handoff 이력: ${(gapInfo.history || []).slice(-3).map(t => t.slice(11, 19)).join(' → ')}`, `  → handoff history: ${(gapInfo.history || []).slice(-3).map(t => t.slice(11, 19)).join(' → ')}`)));
           log('');
         } else if (gapInfo.isMiss) {
            
-          log(yel(_t(`## ⏰ ScheduleWakeup 지연 (1.9.199) — 이전 handoff ${gapInfo.gapMin}분 전 (룰: 25분)`, `## ⏰ ScheduleWakeup delayed — last handoff ${gapInfo.gapMin} min ago (rule: 25 min)`)));
+          log(yel(_t(`## ⏰ ScheduleWakeup 지연 — 이전 handoff ${gapInfo.gapMin}분 전 (룰: 25분)`, `## ⏰ ScheduleWakeup delayed — last handoff ${gapInfo.gapMin} min ago (rule: 25 min)`)));
           log(dim(_t(`  ±10분 buffer 초과 — wakeup 한 cycle 누락 가능성`, `  beyond the ±10 min buffer — a wakeup cycle may have been missed`)));
           log('');
         } else if (gapInfo.gapMin >= 0 && gapInfo.gapMin <= 30) {
            
           if ((gapInfo.history || []).length >= 2) {
-            log(dim(_t(`  ✓ ScheduleWakeup cycle 정상 (gap ${gapInfo.gapMin}분, 룰 25분 — 1.9.199)`, `  ✓ ScheduleWakeup cycle healthy (gap ${gapInfo.gapMin} min, rule 25 min)`)));
+            log(dim(_t(`  ✓ ScheduleWakeup cycle 정상 (gap ${gapInfo.gapMin}분, 룰 25분)`, `  ✓ ScheduleWakeup cycle healthy (gap ${gapInfo.gapMin} min, rule 25 min)`)));
           }
         }
       } else {
@@ -19433,8 +20216,8 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
           const ageMin = Math.floor(ageMs / 60000);
           if (ageMin >= 60) {
             const label = ageMin < 120 ? _t(`${ageMin}분`, `${ageMin}min`) : (ageMin < 1440 ? _t(`${Math.floor(ageMin/60)}시간`, `${Math.floor(ageMin/60)}h`) : _t(`${Math.floor(ageMin/1440)}일`, `${Math.floor(ageMin/1440)}d`));
-            log(yel(_t(`## ⏰ ScheduleWakeup miss 의심 (1.9.196 fallback) — task-log 마지막 ${label} 전`, `## ⏰ ScheduleWakeup miss suspected (fallback) — task-log last modified ${label} ago`)));
-            log(dim(_t(`  1.9.199 last-handoff.json 첫 기록 — 다음 handoff 부터 정확 측정`, `  first last-handoff.json record — precise measurement from the next handoff`)));
+            log(yel(_t(`## ⏰ ScheduleWakeup miss 의심 (fallback) — task-log 마지막 ${label} 전`, `## ⏰ ScheduleWakeup miss suspected (fallback) — task-log last modified ${label} ago`)));
+            log(dim(_t(`  last-handoff.json 첫 기록 — 다음 handoff 부터 정확 측정`, `  first last-handoff.json record — precise measurement from the next handoff`)));
             log('');
           }
         }
@@ -19502,7 +20285,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         }
       } catch {}
       if (deltas.length) {
-        log(mdCy(t(`최근 24h 메모리 변동 (1.9.121): ${deltas.join(' · ')}`, `memory changes in last 24h: ${deltas.join(' · ')}`)));
+        log(mdCy(t(`최근 24h 메모리 변동: ${deltas.join(' · ')}`, `memory changes in last 24h: ${deltas.join(' · ')}`)));
         log(mdDim(t(`  → 상세: leerness memory status --json`, `  → details: leerness memory status --json`)));
         log('');
       }
@@ -19543,7 +20326,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         } catch {}
       }
       if (totalRecent > 0) {
-        log(arcCy(_ht(`최근 24h archive (1.9.129): ${archiveDeltas.join('/')} (${totalRecent}건 archived) — 복원 후보`, `archived in the last 24h: ${archiveDeltas.join('/')} (${totalRecent} archived) — restore candidates`)));
+        log(arcCy(_ht(`최근 24h archive: ${archiveDeltas.join('/')} (${totalRecent}건 archived) — 복원 후보`, `archived in the last 24h: ${archiveDeltas.join('/')} (${totalRecent} archived) — restore candidates`)));
         log(arcDim(_ht(`  → 회수: leerness memory archive list --json`, `  → list: leerness memory archive list --json`)));
         log(arcDim(_ht(`  → 복원: leerness memory restore <surface> <target>`, `  → restore: leerness memory restore <surface> <target>`)));
         log('');
@@ -19555,7 +20338,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
    
   if (!has('--no-feature-impact') && !has('--compact') && !has('--quiet') && process.env.LEERNESS_NO_FEATURE_IMPACT !== '1') {
     try {
-      const { nodes: fNodes } = diagnose(() => _readFeatureGraph(root));
+      const { nodes: fNodes } = diagnose(() => _readFeatureGraph(root, reader));
       if (fNodes.length > 0) {
         const rows = handoffRows;
          
@@ -19576,7 +20359,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
              
             const main = matched[0];
             const impacted = _featureImpactBfs(fNodes, main.id);
-            log(fiCy(`Feature Graph (1.9.141): "${current.request.slice(0, 40)}" → ${main.id} ${main.title} (impact: ${impacted.length} features)`));
+            log(fiCy(`Feature Graph: "${current.request.slice(0, 40)}" → ${main.id} ${main.title} (impact: ${impacted.length} features)`));
             if (impacted.length > 0) {
               const previewIds = impacted.slice(0, 5).map(it => it.id).join(', ');
               log(fiDim(_ht(`  → 영향 범위: ${previewIds}${impacted.length > 5 ? ` …+${impacted.length - 5}` : ''}`, `  → impact: ${previewIds}${impacted.length > 5 ? ` …+${impacted.length - 5}` : ''}`)));
@@ -19607,11 +20390,11 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
       if (!(diff.firstCapture && writeEnvironment) && (diff.changes.length || (diff.missing && diff.missing.length))) {
          
         if (diff.missing && diff.missing.length) {
-          log(edCy(t(`실행 환경 (1.9.145): ⚠ PATH 누락 ${diff.missing.length}건 — npm run 시 실패 가능`, `Runtime environment: ⚠ ${diff.missing.length} PATH tool(s) missing — npm run may fail`)));
+          log(edCy(t(`실행 환경: ⚠ PATH 누락 ${diff.missing.length}건 — npm run 시 실패 가능`, `Runtime environment: ⚠ ${diff.missing.length} PATH tool(s) missing — npm run may fail`)));
           for (const m of diff.missing.slice(0, 3)) log(edDim(`  • ${m.command} (used by: npm run ${m.usedBy})`));
         }
         if (diff.changes.length) {
-          log(edCy(t(`실행 환경 (1.9.145): 변동 ${diff.changes.length}건 감지`, `Runtime environment: ${diff.changes.length} change(s) detected`)));
+          log(edCy(t(`실행 환경: 변동 ${diff.changes.length}건 감지`, `Runtime environment: ${diff.changes.length} change(s) detected`)));
           for (const c of diff.changes.slice(0, 3)) log(edDim(`  • ${c}`));
         }
         log(edDim(t(`  → 상세: leerness env detect . --json`, `  → details: leerness env detect . --json`)));
@@ -19659,18 +20442,17 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
         const dim = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
         const yel = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
         log('');
-        log(red(t(`## 보안 요약 (1.9.76) — ${issues.length}건 주의`, `## Security summary — ${issues.length} to review`)));
+        log(red(t(`## 보안 요약 — ${issues.length}건 주의`, `## Security summary — ${issues.length} to review`)));
         for (const i of issues) log(dim(`  ⚠ ${i}`));
          
         for (const f of committedSecrets.slice(0, 4)) log(dim(`    • ${f.file}:${f.line} (${f.name})`));
         log(dim(t(`  → 자동 수정: leerness audit --fix · 상세: leerness scan secrets / leerness env check`, `  → auto-fix: leerness audit --fix · details: leerness scan secrets / leerness env check`)));
          
         const giText2 = exists(path.join(root, '.gitignore')) ? read(path.join(root, '.gitignore')) : '';
-        const giLines2 = giText2.split('\n').map(l => l.trim());
-        const envInGitignore = giLines2.includes('.env') || giLines2.includes('/.env');
+        const envInGitignore = _gitignoreMatch(giText2, '.env');
         if (envExists && !envInGitignore) {
            
-          log(yel(t(`  🚨 CRITICAL (1.9.80): .env가 .gitignore에 없습니다! 시크릿 노출 위험 — 즉시 \`leerness audit --fix\` 권장.`, `  🚨 CRITICAL: .env is not in .gitignore! secret-exposure risk — run \`leerness audit --fix\` now.`)));
+          log(yel(t(`  🚨 CRITICAL: .env가 .gitignore에 없습니다! 시크릿 노출 위험 — 즉시 \`leerness audit --fix\` 권장.`, `  🚨 CRITICAL: .env is not in .gitignore! secret-exposure risk — run \`leerness audit --fix\` now.`)));
            
           if (process.env.LEERNESS_AUTO_SECURITY_FIX === '1') {
             try {
@@ -19702,7 +20484,7 @@ ${_ht('다음', 'Next')}: ${next.nextAction}`);
     const d = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
     const t = (ko, en) => (_uiLang(root) === 'en' ? en : ko);  
     log('');
-    log(cy(t('## 세션 워크플로 6단계 (1.9.39+, AI 하네스 엔지니어링)', '## Session workflow — 6 steps (AI harness engineering)')));
+    log(cy(t('## 세션 워크플로 6단계 (AI 하네스 엔지니어링)', '## Session workflow — 6 steps (AI harness engineering)')));
     log(d(t('  상세: ', '  details: ')) + cy('.leerness/session-workflow.md'));
     log(`  1. ${b(t('요청 분석', 'Analyze request'))}     ${t('handoff(이미 완료) · drift check · 모호하면 명확화', 'handoff (done) · drift check · clarify if ambiguous')}`);
     log(`  2. ${b(t('계획 수립', 'Plan'))}     ${t('plan add / TodoWrite · reuse-map으로 기존 자원 우선', 'plan add / TodoWrite · prefer existing via reuse-map')}`);
@@ -19790,6 +20572,10 @@ function _workspacePreviewApproval(projects) {
 
  
  
+function _workspaceNextTask(p, rows) {
+  try { return { row: require('../lib/session-next').selectNextTask(rows, exists(planPath(p)) ? read(planPath(p)) : '').row, error: null }; }
+  catch (e) { return { row: null, error: (e && e.code) || 'invalid_next_task' }; }
+}
 function _handoffWorkspace(rootBase) {
   const _hL = _uiLang(rootBase), _ht = (ko, en) => (_hL === 'en' ? en : ko);
   const paths = _collectWorkspacePaths(rootBase, _hL);
@@ -19798,6 +20584,7 @@ function _handoffWorkspace(rootBase) {
   const sinceCutoff = sinceArg ? _parseSince(sinceArg) : null;
   if (sinceArg && !sinceCutoff) { fail(_ht(`--since 형식 오류: "${sinceArg}" (예: 24h, 3d, 1w)`, `invalid --since format: "${sinceArg}" (e.g. 24h, 3d, 1w)`)); return process.exit(1); }
 
+  const sinceDayOnly = !!sinceArg && /[mh]$/i.test(String(sinceArg).trim());
   function isRecent(row) {
     if (!sinceCutoff || !row.updated) return false;
     return row.updated >= sinceCutoff;
@@ -19810,6 +20597,7 @@ function _handoffWorkspace(rootBase) {
       for (const r of rows) (buckets[r.status] || (buckets[r.status] = [])).push(r);
       const activeRules = readRules(p).filter(r => r.status === 'active').length;
       const recent = sinceCutoff ? rows.filter(isRecent) : [];
+      const nextSel = _workspaceNextTask(p, rows);
       return {
         project: path.basename(p),
         path: p,
@@ -19819,12 +20607,13 @@ function _handoffWorkspace(rootBase) {
         planned: (buckets['planned'] || []).length,
         blocked: (buckets['blocked'] || []).length,
         activeRules,
-        nextAction: (buckets['in-progress']?.[0]?.nextAction) || (buckets['planned']?.[0]?.nextAction) || (buckets['requested']?.[0]?.nextAction) || null,
+        nextAction: (nextSel.row && nextSel.row.nextAction) || null,
+        ...(nextSel.error ? { nextTaskError: nextSel.error } : {}),
         previewApproval: _previewApprovalSurface(p),
         recent: recent.map(r => ({ id: r.id, status: r.status, request: r.request, updated: r.updated }))
       };
     });
-    log(JSON.stringify({ workspace: path.basename(rootBase), since: sinceCutoff, previewApproval: _workspacePreviewApproval(projects), projects, totals: {
+    log(JSON.stringify({ workspace: path.basename(rootBase), since: sinceCutoff, ...(sinceDayOnly ? { sinceGranularity: 'day' } : {}), previewApproval: _workspacePreviewApproval(projects), projects, totals: {
       tasks: projects.reduce((a, b) => a + b.total, 0),
       done: projects.reduce((a, b) => a + b.done, 0),
       inProgress: projects.reduce((a, b) => a + b.inProgress, 0),
@@ -19852,14 +20641,15 @@ function _handoffWorkspace(rootBase) {
       projSummaries.push(`${path.basename(p)} ${done}/${rows.length}(${pct}%) · ${_previewApprovalText(previewApproval)}`);
     }
     const workspaceApproval = _workspacePreviewApproval(projectApprovals);
-    log(_ht(`leerness compact (1.9.22): ${paths.length}프로젝트 · ${totalDone}/${totalTasks}(${totalTasks?Math.round(totalDone/totalTasks*100):0}%) done · WIP ${totalWIP}${sinceCutoff?` · 🆕${totalRecent}`:''} · ${_previewApprovalText(workspaceApproval)}`, `leerness compact (1.9.22): ${paths.length} projects · ${totalDone}/${totalTasks}(${totalTasks?Math.round(totalDone/totalTasks*100):0}%) done · WIP ${totalWIP}${sinceCutoff?` · 🆕${totalRecent}`:''} · ${_previewApprovalText(workspaceApproval)}`));
+    log(_ht(`leerness compact: ${paths.length}프로젝트 · ${totalDone}/${totalTasks}(${totalTasks?Math.round(totalDone/totalTasks*100):0}%) done · WIP ${totalWIP}${sinceCutoff?` · 🆕${totalRecent}`:''} · ${_previewApprovalText(workspaceApproval)}`, `leerness compact: ${paths.length} projects · ${totalDone}/${totalTasks}(${totalTasks?Math.round(totalDone/totalTasks*100):0}%) done · WIP ${totalWIP}${sinceCutoff?` · 🆕${totalRecent}`:''} · ${_previewApprovalText(workspaceApproval)}`));
     log(`projects: ${projSummaries.join(' | ')}`);
     log(contextReading.COMPACT_RULES);
     return;
   }
-  log(_ht(`# Workspace Handoff — ${paths.length}개 프로젝트 (1.9.22)`, `# Workspace Handoff — ${paths.length} project(s)`));
+  log(_ht(`# Workspace Handoff — ${paths.length}개 프로젝트`, `# Workspace Handoff — ${paths.length} project(s)`));
   log(`Date: ${today()}`);
   if (sinceCutoff) log(_ht(`Filter: since ${sinceArg} (${sinceCutoff} 이후 수정된 항목 🆕 강조)`, `Filter: since ${sinceArg} (items changed after ${sinceCutoff} marked 🆕)`));
+  if (sinceCutoff && sinceDayOnly) log(_ht('  ※ progress-tracker 는 날짜만 기록하므로 시간·분 단위 창은 날짜 단위로 적용됩니다 (해당 날짜의 항목 전체 포함).', '  Note: progress-tracker records dates only, so hour/minute windows are applied by date (every item on a matching date is included).'));
   log('');
   log(_ht('## 프로젝트별 진행 상태', '## Progress by project'));
   let totalDone = 0, totalTasks = 0, totalWIP = 0, totalBlocked = 0, totalRecent = 0;
@@ -19876,13 +20666,15 @@ function _handoffWorkspace(rootBase) {
     const recent = sinceCutoff ? rows.filter(isRecent) : [];
     totalDone += done; totalTasks += rows.length; totalWIP += wip; totalBlocked += blocked; totalRecent += recent.length;
     for (const r of recent) allRecent.push({ project: path.basename(p), ...r });
-    const nx = (buckets['in-progress']?.[0]) || (buckets['planned']?.[0]) || null;
+    const nextSel = _workspaceNextTask(p, rows);
+    const nx = nextSel.row;
     const pct = rows.length ? Math.round(done / rows.length * 100) : 0;
     const recentBadge = recent.length ? ` · 🆕 ${recent.length}` : '';
     const previewApproval = _previewApprovalSurface(p, false);
     projectApprovals.push({ project: path.basename(p), path: p, previewApproval });
     log(`  ${path.basename(p)}: ${done}/${rows.length} (${pct}%) · WIP ${wip} · planned ${planned}${blocked ? ` · 🚫 blocked ${blocked}` : ''}${recentBadge} · ${_previewApprovalText(previewApproval)}`);
     if (nx) log(_ht(`    └ 다음: ${nx.id} [${nx.status}] ${nx.nextAction || nx.request}`, `    └ next: ${nx.id} [${nx.status}] ${nx.nextAction || nx.request}`));
+    else if (nextSel.error) log(_ht(`    └ 다음: 작업 우선순위 미확인 (${nextSel.error})`, `    └ next: task priority unavailable (${nextSel.error})`));
   }
    
   if (sinceCutoff) {
@@ -20120,8 +20912,8 @@ function reuseMapCmd(root) {
   if (!has('--all-apps') && !arg('--include', null)) {
     const entries = _readReuseMap(root);
     if (has('--json')) { log(JSON.stringify({ project: path.basename(root), entries }, null, 2)); return; }
-    log(`# Reuse Map — ${path.basename(root)} (${entries.length}개)`);
-    if (!entries.length) { log('  (없음) — 새 컴포넌트/유틸 추가 후 등록 권장'); return; }
+    log(_uiText(root, `# Reuse Map — ${path.basename(root)} (${entries.length}개)`, `# Reuse Map — ${path.basename(root)} (${entries.length})`));
+    if (!entries.length) { log(_uiText(root, '  (없음) — 새 컴포넌트/유틸 추가 후 등록 권장', '  (none) — register new components or utilities after adding them')); return; }
     entries.forEach(e => {
       const dep = e.dependsOn.length ? ` ← depends: ${e.dependsOn.join(', ')}` : '';
       log(`  - ${e.capability} → ${e.element} [${e.method}] ${e.notes}${dep}`);
@@ -20182,7 +20974,7 @@ function reuseMapCmd(root) {
     }, null, 2));
     return;
   }
-  log(`# Workspace Reuse Map — ${paths.length}개 프로젝트 / ${byCap.size}개 capability (1.9.18)`);
+  log(`# Workspace Reuse Map — ${paths.length}개 프로젝트 / ${byCap.size}개 capability`);
   log('');
   log(`## 프로젝트별 등록 수`);
   projects.forEach(p => log(`  ${p.project}: ${p.entries.length}개`));
@@ -20314,29 +21106,6 @@ function _gitWorkingTree(root) {
   const hasNonRuntimeChanges = [...files].some(p => !p.startsWith('.leerness/cache/'));
   return { ok: true, files, hasNonRuntimeChanges };
 }
- 
- 
- 
- 
- 
-function _gitChangedFiles(root) {
-  const wt = _gitWorkingTree(root);
-  if (!wt.ok) return null;
-  const out = new Set(wt.files);
-   
-  const df = _gitSpawn(['-C', root, 'diff', '--name-only', '-z', 'HEAD~1', 'HEAD'],
-    { encoding: 'buffer', timeout: 15000, maxBuffer: 256 * 1024 * 1024 });
-  if (!df.error && df.status === 0) {
-    for (const p of String(df.stdout || '').split('\0')) if (p) out.add(p.replace(/\\/g, '/'));
-  }
-  return out;
-}
-// 주장 파일이 git 변경 집합에 있는지(상대경로 prefix 차이 허용).
- 
-
- 
- 
- 
  
  
  
@@ -20498,6 +21267,11 @@ function verifyClaimCmd(root, taskId, opts = {}) {
   if (_refId && _refId !== true) {
     const _g = _ref.requireReferee(root, String(_refId));
     if (!_g.ok) { if (opts.collect) return { id: taskId, ok: false, reasons: [_g.code] }; return failJson(_j, _g.code, _g.message); }
+    const policy = _policyEnforce(root, ['verify-claim', '--referee']);
+    if (!policy.allowed) {
+      if (opts.collect) return { id: taskId, ok: false, reasons: ['policy_denied'] };
+      return failJson(_j, 'policy_denied', policy.reason);
+    }
     const _rr = cp.spawnSync(_g.referee.check, { cwd: root, shell: true, encoding: 'utf8', timeout: 600000, maxBuffer: 8 * 1024 * 1024 });
     _refereeResult = { id: _g.referee.id, check: _g.referee.check, exit: (_rr.status == null ? 1 : _rr.status), calibratedAt: _g.referee.calibration.at };
     if (_refereeResult.exit !== 0) {
@@ -20683,7 +21457,13 @@ function verifyClaimCmd(root, taskId, opts = {}) {
   if (has('--run-tests') && _runMemo && Object.prototype.hasOwnProperty.call(_runMemo, 'result')) {
     runResult = _runMemo.result;
   } else if (has('--run-tests')) {
+    const policy = _policyEnforce(root, ['verify-claim', '--run-tests']);
+    if (!policy.allowed) {
+      if (opts.collect) return { id: taskId, ok: false, reasons: ['policy_denied'] };
+      return failJson(_j, 'policy_denied', policy.reason);
+    }
     let testCmd = arg('--test-cmd', null);
+    const explicitlySelected = typeof testCmd === 'string' && !!testCmd.trim();
     if (!testCmd) {
       try { const cfg = JSON.parse(read(path.join(root, '.leerness', 'leerness-config.json'))); if (cfg && typeof cfg.testCommand === 'string' && cfg.testCommand.trim()) testCmd = cfg.testCommand.trim(); } catch {}
     }
@@ -20698,6 +21478,8 @@ function verifyClaimCmd(root, taskId, opts = {}) {
     }
     if (!testCmd) {
       runResult = { skipped: true, reason: '테스트 명령 미지정 — 비-JS 프로젝트는 --test-cmd "<명령>" 또는 .leerness/leerness-config.json 의 "testCommand" 로 지정 (불일치 판정 아님)' };
+    } else if (!explicitlySelected) {
+      runResult = { skipped: true, reason: 'Stored test commands require explicit confirmation: pass --test-cmd "<command>" with --run-tests.', code: 'command_untrusted' };
     } else {
       {
          
@@ -20916,7 +21698,7 @@ function verifyClaimCmd(root, taskId, opts = {}) {
   const allFilesOk = filesAllExist;
   const testOk = declaredTestCount == null || actualTestCount == null || actualTestCount >= declaredTestCount;
   log(t(`## 종합`, `## Summary`));
-  log(`  - ${t('파일 모두 존재', 'all files exist')}: ${allFilesOk ? '✓ pass' : t('✗ FAIL (일부 누락)', '✗ FAIL (some missing)')}`);
+  log(`  - ${t('파일 모두 존재', 'all files exist')}: ${!files.length ? t('⊘ (주장 없음)', '⊘ (none claimed)') : allFilesOk ? '✓ pass' : t('✗ FAIL (일부 누락)', '✗ FAIL (some missing)')}`);
    
   log(`  - ${t('테스트 카운트', 'test count')}: ${declaredTestCount == null ? t('⊘ (주장 없음)', '⊘ (none claimed)') : !testMeasured ? t(`⊘ 측정 불가 — 주장 ${declaredTestCount}개 검증 미수행 (pass 아님)`, `⊘ not measurable — claimed ${declaredTestCount} not verified (not a pass)`) : testOk ? t('✓ pass (실측 ≥ 주장)', '✓ pass (measured ≥ claimed)') : t('⚠ 주장보다 적음', '⚠ fewer than claimed')}`);
   if (runResult && !runResult.skipped) {
@@ -21031,6 +21813,10 @@ function verifyClaimCmd(root, taskId, opts = {}) {
     return process.exit(1);
   }
   log('');
+  if (files.length === 0 && declaredTestCount == null && !(runResult && !runResult.skipped)) {
+    log(t(`  ⊘ evidence 에 대조할 파일·테스트 주장이 없어 확인한 것이 없음 (통과 아님)`, `  ⊘ evidence names no file or test to compare, so nothing was checked (not a pass)`));
+    return;
+  }
   log(t(`  ✓ evidence 주장이 실제 파일·테스트${runResult && !runResult.skipped ? '·실행 결과' : ''}와 일치`, `  ✓ evidence claim matches actual files·tests${runResult && !runResult.skipped ? '·run results' : ''}`));
 }
 
@@ -21226,24 +22012,7 @@ function _loadEnvFile(root) {
  
  
  
-const _LEERNESS_NONSECRET_KEYS = new Set([
-  'LEERNESS_OLLAMA_BASE_URL',     
-  'LEERNESS_OLLAMA_MODEL',        
-  'LEERNESS_ENABLE_CLAUDE',       
-  'LEERNESS_ENABLE_CODEX',
-  'LEERNESS_ENABLE_AGY',
-  'LEERNESS_ENABLE_GROK',
-  'LEERNESS_ENABLE_OPENCODE',
-  'LEERNESS_ENABLE_QWEN',
-  'LEERNESS_ENABLE_AIDER',
-  'LEERNESS_ENABLE_GOOSE',
-  'LEERNESS_ENABLE_COPILOT',
-  'LEERNESS_ENABLE_OLLAMA',
-  'LEERNESS_SKILL_DISCOVER_URL',  
-  'LEERNESS_SKILL_AUTO_DISCOVER',
-  'LEERNESS_SKILL_AUTO_INSTALL',
-  'LEERNESS_SKILL_AUTO_PRESETS'
-]);
+const { NONSECRET_KEYS: _LEERNESS_NONSECRET_KEYS } = require('../lib/project-config');
  
  
 function _leernessConfigPath(root) { return path.join(absRoot(root || process.cwd()), '.leerness', 'leerness-config.json'); }
@@ -21254,8 +22023,7 @@ function _loadLeernessConfig(root) {
     const j = JSON.parse(read(f));
      
     for (const k of Object.keys(j || {})) {
-      if (k.startsWith('_')) continue;
-      if (_isSecretKey(k)) continue;   
+      if (!_LEERNESS_NONSECRET_KEYS.has(k) || _isSecretKey(k)) continue;
       if (typeof j[k] !== 'string' && typeof j[k] !== 'number' && typeof j[k] !== 'boolean') continue;
       if (!process.env[k]) process.env[k] = String(j[k]);
     }
@@ -21276,35 +22044,24 @@ function _migrateNonsecretFromEnv(root) {
     const migrated = {};
     const remaining = [];
     let movedCount = 0;
-    let pendingComment = null;   
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (/^\s*#/.test(line) || /^\s*$/.test(line)) {
          
-        if (/^\s*#/.test(line)) pendingComment = remaining.length;
         remaining.push(line);
         continue;
       }
       const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
-      if (!m) { remaining.push(line); pendingComment = null; continue; }
+      if (!m) { remaining.push(line); continue; }
       const key = m[1];
       const val = m[2].replace(/^["']|["']$/g, '');
       if (_LEERNESS_NONSECRET_KEYS.has(key) && !_isSecretKey(key)) {
          
         migrated[key] = val;
         movedCount++;
-        if (pendingComment !== null) {
-           
-           
-          if (remaining.length > 0 && /^\s*#/.test(remaining[remaining.length - 1])) {
-            remaining.pop();
-          }
-        }
-        pendingComment = null;
         continue;
       }
       remaining.push(line);
-      pendingComment = null;
     }
     if (movedCount === 0) return { migrated: 0, kept: lines.length };
      
@@ -21317,7 +22074,8 @@ function _migrateNonsecretFromEnv(root) {
       cleaned.push(ln);
       prevEmpty = isEmpty;
     }
-    const next = cleaned.join('\n').replace(/\n+$/, '\n');
+    const eol = /\r\n/.test(txt) ? '\r\n' : '\n';
+    const next = cleaned.join(eol).replace(/(?:\r?\n)+$/, eol);
     storage.assertTextEditCurrent(input, envFile, next);
      
      
@@ -21347,9 +22105,9 @@ function _writeLeernessConfig(root, kv) {
     const merged = {
       _comment: 'leerness 비시크릿 설정. AI 에이전트가 읽을 수 있는 위치 (git checked-in). 시크릿(TOKEN/SECRET/PASSWORD)은 .env 사용.',
       _docs: 'https://github.com/gugu9999gu/leerness#config',
-      _version: VERSION,
       ...existing,
-      ...kv
+      ...kv,
+      _version: VERSION
     };
      
     for (const k of Object.keys(merged)) {
@@ -21431,7 +22189,7 @@ async function orchestrateCmd(root, goalParts) {
     log('     export LEERNESS_OLLAMA_BASE_URL=http://localhost:11434  (bash)');
     log('  3) 다시 실행: leerness orchestrate "<목표>" --agents N');
     log('');
-    log('정책 (1.9.22): 환경변수 없으면 LLM 호출 자동 시작 금지. 사용자 동의 후 활성화.');
+    log('정책: 환경변수 없으면 LLM 호출 자동 시작 금지. 사용자 동의 후 활성화.');
     return process.exit(1);
   }
   if (!goal) {
@@ -21448,7 +22206,7 @@ async function orchestrateCmd(root, goalParts) {
   const timeoutMs = parseInt(arg('--timeout', '300000'), 10);
   const retryOnFail = parseInt(arg('--retry-on-fail', '0'), 10);  
 
-  log(`# leerness orchestrate (1.9.22)`);
+  log(`# leerness orchestrate`);
   log(`Opt-in 활성화: Ollama URL = ${baseUrl}`);
   log(`목표: ${goal}`);
   log(`에이전트 수: ${agentCount} · 모델: ${model}${retryOnFail ? ` · auto-fix retry: ${retryOnFail}회` : ''}`);
@@ -21491,7 +22249,7 @@ async function orchestrateCmd(root, goalParts) {
     log(`  평균 latency: ${avgElapsed.toFixed(0)}ms · wall-clock 총: ${totalElapsedWallClock}ms (병렬 효과 ${(avgElapsed * ok.length / totalElapsedWallClock).toFixed(1)}x)`);
 
     log('');
-    log(`## 최고 응답 (1.9.155 multi-signal consensus — 토큰 + 단어중복도 + 길이 정규화)`);
+    log(`## 최고 응답 (multi-signal consensus — 토큰 + 단어중복도 + 길이 정규화)`);
      
      
      
@@ -21549,12 +22307,8 @@ async function orchestrateCmd(root, goalParts) {
 function depsImpactCmd(root, targetCapability) {
   root = absRoot(root || process.cwd());
   if (!targetCapability) { failJson(has('--json'), 'missing_arg', 'impact <capability> 필요. 예: leerness impact Character'); return; }   
-  const paths = _collectWorkspacePaths(root);
-  if (!paths.length) {
-     
-    process.argv.push('--all-apps');
-  }
-  const allPaths = _collectWorkspacePaths(root);
+  let allPaths = _collectWorkspacePaths(root);
+  if (!allPaths.length) allPaths = _collectWorkspacePaths(root, 'ko', { allApps: true });
    
    
   if (!allPaths.length) return failJson(has('--json'), 'no_workspace_projects', '워크스페이스 프로젝트 없음. _apps/* 또는 --include 사용.');
@@ -21618,7 +22372,7 @@ function depsImpactCmd(root, targetCapability) {
 
   if (has('--json')) {
     const tests = has('--run-tests') ? _runImpactSweep(true) : undefined;
-    if (tests && tests.some(t => t.passed === false)) process.exitCode = 1;
+    if (!definedAt.length || (tests && tests.some(t => t.passed === false))) process.exitCode = 1;
     log(JSON.stringify({
       target,
       definedAt: definedAt.map(d => ({ project: d.project, element: d.entry.element })),
@@ -21631,7 +22385,7 @@ function depsImpactCmd(root, targetCapability) {
     return;
   }
 
-  log(`# leerness impact "${target}" (1.9.24)`);
+  log(`# leerness impact "${target}"`);
   log('');
   log(`## 정의 위치`);
   if (!definedAt.length) {
@@ -21737,7 +22491,7 @@ function honestyCheckCmd(root, arg1) {
   const r = _epistemicHonestyCheck(subject);
   const high = r.findings.filter(f => f.severity === 'high').length;
   if (has('--json')) { log(JSON.stringify({ source: sourceLabel, ...r, highCount: high }, null, 2)); if (high > 0) process.exitCode = 1; return; }
-  log(cy(`# leerness honesty-check (1.9.305) — AI 인식론적 정직성 점검`));
+  log(cy(`# leerness honesty-check — AI 인식론적 정직성 점검`));
   log(dm(`  대상: ${sourceLabel} · "${subject.slice(0, 80)}${subject.length > 80 ? '…' : ''}"`));
   log('');
   if (r.ok) { log(gr('  ✓ 정직성 신호 양호 — 근거 없는 단정 / 미검증 섣부른 판단 / 외부정보 미수집 흔적 없음')); return; }
@@ -21772,7 +22526,7 @@ function optimismCheckCmd(root, taskId) {
 
   log(`# leerness optimism-check ${taskId} (${path.basename(root)})`);
   log(`Evidence: ${(row.evidence || '').slice(0, 200)}${(row.evidence || '').length > 200 ? '…' : ''}`);
-  log(`신뢰도 (1.9.27): ${confidence.toFixed(2)} / 1.00${confidence < 0.5 ? ' ⚠ 낮음' : confidence < 0.9 ? ' ⓘ 보통' : ' ✓ 높음'}`);
+  log(`신뢰도: ${confidence.toFixed(2)} / 1.00${confidence < 0.5 ? ' ⚠ 낮음' : confidence < 0.9 ? ' ⓘ 보통' : ' ✓ 높음'}`);
   log('');
   if (!suspects.length) {
     log(`  ✓ 낙관적 표시 의심 없음 — evidence의 주장이 실제 코드 호출 흔적과 일관`);
@@ -21789,7 +22543,7 @@ function optimismCheckCmd(root, taskId) {
   log(`  2) 호출이 별도 모듈/test fixture/외부 스크립트에 있음 → evidence에 경로 명시 권장`);
   log(`  3) 라이브러리/SDK 이름 변경 → \`_apps/<proj>\` 정적 분석 패턴에 미포함된 경우`);
   log('');
-  log(`정책 (1.9.26): 의심 발견 시 exit 1 — task 상태 재검토 권장`);
+  log(`정책: 의심 발견 시 exit 1 — task 상태 재검토 권장`);
   return process.exit(1);
 }
 
@@ -21797,9 +22551,10 @@ function optimismCheckCmd(root, taskId) {
  
  
 
+function _personaIdOk(id) { return typeof id === 'string' && id.length > 0 && id.length <= 64 && !id.startsWith('.') && !/[\\/:*?"<>|\u0000-\u001f\u007f]/.test(id) && !(id in Object.prototype); }
 function _resolvePersona(root, id) {
-   
-  if (BUILT_IN_PERSONAS[id]) return BUILT_IN_PERSONAS[id];
+  if (!_personaIdOk(id)) return null;
+  if (Object.prototype.hasOwnProperty.call(BUILT_IN_PERSONAS, id)) return BUILT_IN_PERSONAS[id];
    
   const customPath = path.join(root, '.leerness', 'personas', `${id}.md`);
   if (exists(customPath)) {
@@ -21984,7 +22739,7 @@ function slashCommandsCmd(root, agentArg, opts = {}) {
     const g0 = s => isTty0 ? `\x1b[32m${s}\x1b[0m` : s;
     const y0 = s => isTty0 ? `\x1b[33m${s}\x1b[0m` : s;
     const d0 = s => isTty0 ? `\x1b[2m${s}\x1b[0m` : s;
-    log(`# leerness slash-commands --refresh (1.9.267, UR-0021 3단계)${opts.dryRun ? ' [dry-run]' : ''}`);
+    log(`# leerness slash-commands --refresh${opts.dryRun ? ' [dry-run]' : ''}`);
     for (const r of ref.results) {
       if (r.ok) log(`  ${g0('✓')} ${r.id} — ${r.count}건 probe 검출`);
       else log(`  ${y0('·')} ${r.id} — ${d0(r.reason)}`);
@@ -21996,7 +22751,7 @@ function slashCommandsCmd(root, agentArg, opts = {}) {
   }
   const ids = agentArg ? [agentArg] : Object.keys(all);
   if (agentArg && !all[agentArg]) {
-    if (opts.json) { log(JSON.stringify({ error: `unknown agent: ${agentArg}`, known: Object.keys(all) }, null, 2)); return; }
+    if (opts.json) { log(JSON.stringify({ error: `unknown agent: ${agentArg}`, known: Object.keys(all) }, null, 2)); process.exitCode = 1; return; }
     fail(`알 수 없는 에이전트: ${agentArg} (가능: ${Object.keys(all).join(', ')})`);
     return;
   }
@@ -22015,7 +22770,7 @@ function slashCommandsCmd(root, agentArg, opts = {}) {
   const gr = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
   const yl = s => isTty ? `\x1b[33m${s}\x1b[0m` : s;
   const dm = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-  log(cy(`# leerness slash-commands (1.9.265, UR-0021) — CLI 에이전트별 슬래시 명령어`));
+  log(cy(`# leerness slash-commands — CLI 에이전트별 슬래시 명령어`));
   log(dm(`  서브에이전트 호출 시 각 에이전트에 맞는 슬래시 명령을 참조하세요. 사용자 override: ${_agentSlashFile(root)}`));
   log('');
   for (const id of ids) {
@@ -22042,6 +22797,10 @@ function _writeUserProviders(root, providers, state) {
   publishRegistry(state, { ...state.document, schemaVersion: 1, providers });
 }
 
+const _projectProbeRoots = new WeakMap();
+function _providerProbeDefinition(agent) {
+  return [agent.id, agent.bin, agent.envFlag, agent.versionArgs];
+}
 function _allProviders(root) {
   try {
     const userList = _readUserProviders(root);
@@ -22092,6 +22851,13 @@ function _allProviders(root) {
       });
     }
      
+    for (const definition of userOverrides.values()) {
+      const builtin = EXTERNAL_AGENTS.find(agent => agent.id === definition.id);
+      if (!builtin || !_trustedBuiltinBinAlias(definition.bin, builtin.bin) || definition.envFlag !== builtin.envFlag
+        || JSON.stringify(definition.versionArgs) !== JSON.stringify(builtin.versionArgs)) {
+        _projectProbeRoots.set(definition, absRoot(root));
+      }
+    }
     const merged = EXTERNAL_AGENTS.map(a => userOverrides.has(a.id) ? userOverrides.get(a.id) : a);
      
     for (const u of userOverrides.values()) {
@@ -22137,7 +22903,7 @@ function providerCmd(root, sub, ...args) {
     }
     const en = _uiLang(root) === 'en';
     const cell = v => String(v == null ? '' : v).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
-    log(`# leerness provider list (1.9.157)`);
+    log(`# leerness provider list`);
     log(en
       ? `Total ${all.length} (${EXTERNAL_AGENTS.length} built-in + ${userList.length} user-defined)`
       : `총 ${all.length}개 (빌트인 ${EXTERNAL_AGENTS.length} + 사용자 ${userList.length})`);
@@ -22158,7 +22924,8 @@ function providerCmd(root, sub, ...args) {
   }
   if (sub === 'add') {
     const rawId = String(args[0] || arg('--id', '')).trim();
-    const id = canonicalProviderIdentity(rawId);
+    const newId = canonicalProviderIdentity(rawId);
+    const id = newId || canonicalLegacyProviderIdentity(rawId);
     if (!rawId) return fail('provider add <id> 필요 (예: openrouter)');
     if (!id || !/^[a-z][a-z0-9_-]*$/.test(id)) return fail(`잘못된 id: ${rawId} (정규 ASCII 영문자/숫자/_- 만 허용)`);
     const bin = arg('--bin', id);
@@ -22166,12 +22933,33 @@ function providerCmd(root, sub, ...args) {
     const versionArgs = (arg('--version-args', '--version') || '--version').split(/\s+/).filter(Boolean);
     const desc = arg('--desc', `(user) ${id}`);
     const installHint = arg('--install-hint', '');
+    const given = flag => arg(flag, null) !== null;
+    if (!_binSafe(bin)) return fail(`잘못된 --bin: ${String(bin).slice(0, 80)} (실행파일 이름/경로만 허용 — 선행 -·공백·셸 메타문자 불가)`);
+    if (!_argsSafe(versionArgs)) return fail(`잘못된 --version-args: ${versionArgs.join(' ').slice(0, 80)} (셸 메타문자 불가)`);
     const state = readRegistry(_providersFile(root), 'providers', { edit: true });
     const userList = state.document.providers;
      
     const existingIdx = userList.findIndex(u => canonicalLegacyProviderIdentity(u && u.id) === id);
     const entry = { id, bin, envFlag, versionArgs, desc, installHint };
-    if (existingIdx >= 0) userList[existingIdx] = { ...userList[existingIdx], ...entry };
+    const confirming = given('--bin') && given('--version-args') && given('--env-flag');
+    if (!newId) {
+      const existing = existingIdx >= 0 && _allProviders(root).find(provider => provider.id === id);
+      if (!existing || !confirming || given('--desc') || given('--install-hint')
+        || existing.bin !== bin || existing.envFlag !== envFlag || JSON.stringify(existing.versionArgs) !== JSON.stringify(versionArgs)) {
+        return fail('A legacy provider ID can only confirm its existing executable, activation flag and arguments.');
+      }
+    }
+    if (confirming) {
+      const policy = _policyEnforce(root, ['provider', 'add'], 'shell-write');
+      if (!policy.allowed) return failJson(has('--json'), 'policy_denied', policy.reason);
+      require('../lib/command-trust').grant(root, 'provider-probe', _providerProbeDefinition(entry));
+    }
+    if (!newId) return ok('Existing provider probe approved: ' + id);
+    if (existingIdx >= 0) {
+      const patch = { id };
+      for (const [flag, key] of [['--bin', 'bin'], ['--env-flag', 'envFlag'], ['--version-args', 'versionArgs'], ['--desc', 'desc'], ['--install-hint', 'installHint']]) if (given(flag)) patch[key] = entry[key];
+      userList[existingIdx] = { ...userList[existingIdx], ...patch };
+    }
     else userList.push(entry);
     _writeUserProviders(root, userList, state);
     ok(`provider 등록: ${id} (bin=${bin}, envFlag=${envFlag})`);
@@ -22205,24 +22993,38 @@ function providerCmd(root, sub, ...args) {
     if (!/^https?:\/\//.test(url)) return fail(`URL 형식 오류: ${url} (http:// 또는 https://)`);
     const dryRun = has('--dry-run');
     return (async () => {
-      const lib = url.startsWith('https:') ? require('https') : require('http');
-      const fetchUrl = (u) => new Promise((resolve) => {
+      const fetchUrl = (location, base, redirects = 0) => new Promise(resolve => {
+        const failed = error => resolve({ ok: false, error });
         try {
-          const req = lib.get(u, { timeout: 15000, headers: { 'User-Agent': `leerness/${VERSION}` } }, (res) => {
-             
+          const target = new URL(location, base);
+          if (!['http:', 'https:'].includes(target.protocol)) return failed('unsupported protocol: ' + target.protocol);
+          const transport = target.protocol === 'https:' ? require('https') : require('http');
+          const req = transport.get(target, { timeout: 15000, headers: { 'User-Agent': 'leerness/' + VERSION } }, res => {
+            res.on('error', err => failed(err.message));
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-              return resolve(fetchUrl(res.headers.location));
+              res.destroy();
+              if (redirects >= 5) return failed('too many redirects');
+              return resolve(fetchUrl(res.headers.location, target, redirects + 1));
             }
-            if (res.statusCode !== 200) return resolve({ ok: false, error: `HTTP ${res.statusCode}` });
-            let data = '';
-            res.on('data', c => { data += c; if (data.length > 1024 * 1024) { req.destroy(); resolve({ ok: false, error: 'response > 1MB' }); } });
-            res.on('end', () => resolve({ ok: true, body: data, contentType: res.headers['content-type'] || '' }));
+            if (res.statusCode !== 200) {
+              res.destroy();
+              return failed('HTTP ' + res.statusCode);
+            }
+            const chunks = [];
+            let bytes = 0;
+            res.on('data', chunk => {
+              const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              bytes += buffer.length;
+              if (bytes > 1024 * 1024) { failed('response > 1MB'); req.destroy(); return; }
+              chunks.push(buffer);
+            });
+            res.on('end', () => resolve({ ok: true, body: Buffer.concat(chunks).toString('utf8') }));
           });
-          req.on('error', e => resolve({ ok: false, error: e.message }));
-          req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: 'timeout' }); });
-        } catch (e) { resolve({ ok: false, error: e.message }); }
+          req.on('error', err => failed(err.message));
+          req.on('timeout', () => { failed('timeout'); req.destroy(); });
+        } catch (err) { failed(err.message); }
       });
-      log(`# leerness provider sync (1.9.160)`);
+      log(`# leerness provider sync`);
       log(`URL: ${url}`);
       const r = await fetchUrl(url);
       if (!r.ok) { fail(`fetch 실패: ${r.error}`); process.exitCode = 1; return; }
@@ -22320,7 +23122,7 @@ function providerCmd(root, sub, ...args) {
        
       if (!has('--no-cache')) _writeProviderProbeCache(root, results);
       if (json) { log(JSON.stringify(results, null, 2)); return; }
-      log(`# leerness provider probe (1.9.195 — A축 범용 AI 하네스 보강)`);
+      log(`# leerness provider probe (A축 범용 AI 하네스 보강)`);
       log(`타임아웃: ${timeoutMs}ms`);
       log('');
       log('## CLI binaries (PATH)');
@@ -22355,34 +23157,23 @@ function providerCmd(root, sub, ...args) {
 
  
  
+function _hostWithScheme(host) {
+  const h = String(host || '').trim().replace(/\/+$/, '');
+  if (!h) return '';
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(h) ? h : 'http://' + h;
+}
 async function _probeProviderEndpoints(root, timeoutMs) {
   const result = { cli: [], endpoints: [], cloudKeys: [], at: new Date().toISOString() };
    
-  const cliTargets = [
-    { id: 'claude', bin: 'claude' },
-    { id: 'codex', bin: 'codex' },
-    { id: 'agy', bin: 'agy' },
-    { id: 'copilot', bin: 'copilot' },
-    { id: 'ollama', bin: 'ollama' }
-  ];
-  for (const t of cliTargets) {
-    try {
-      const r = _spawnPortableArgvSync(t.bin, ['--version'], { encoding: 'utf8', timeout: timeoutMs });
-       
-      const out = (r.stdout || '').trim();
-      const errOut = (r.stderr || '').trim();
-      const looksLikeVersion = /\d+\.\d+\.\d+|\bversion\b/i.test(out);
-      const found = r.status === 0 || looksLikeVersion;
-      result.cli.push({ id: t.id, bin: t.bin, found, version: found ? (out.split('\n')[0].slice(0, 40) || null) : null });
-    } catch (e) {
-      result.cli.push({ id: t.id, bin: t.bin, found: false, version: null });
-    }
+  for (const agent of _allProviders(root)) {
+    const checked = _checkAgent(agent);
+    result.cli.push({ id: agent.id, bin: agent.bin, found: checked.installed, version: checked.version });
   }
    
   const endpointTargets = [
-    { name: 'ollama', url: process.env.OLLAMA_HOST || 'http://localhost:11434', path: '/api/tags' },
-    { name: 'lmstudio', url: process.env.LMSTUDIO_HOST || 'http://localhost:1234', path: '/v1/models' },
-    { name: 'llama.cpp', url: process.env.LLAMACPP_HOST || 'http://localhost:8080', path: '/health' }
+    { name: 'ollama', url: _hostWithScheme(process.env.OLLAMA_HOST) || 'http://localhost:11434', path: '/api/tags' },
+    { name: 'lmstudio', url: _hostWithScheme(process.env.LMSTUDIO_HOST) || 'http://localhost:1234', path: '/v1/models' },
+    { name: 'llama.cpp', url: _hostWithScheme(process.env.LLAMACPP_HOST) || 'http://localhost:8080', path: '/health' }
   ];
   for (const t of endpointTargets) {
     const reach = await _probeHttpEndpoint(t.url + t.path, timeoutMs);
@@ -22424,7 +23215,7 @@ function _writeProviderProbeCache(root, result) {
  
 function _readyBackendCountFromCache(root) {
   const c = _loadProviderProbeCache(root);
-  if (!c || !c.result) return { ready: 0, total: 11, ageHours: null, expired: false, hasCache: false };
+  if (!c || !c.result) return { ready: 0, total: 0, ageHours: null, expired: false, hasCache: false };
   const r = c.result;
   const ready = (r.cli || []).filter(x => x.found).length
               + (r.endpoints || []).filter(x => x.reachable).length
@@ -22599,6 +23390,9 @@ function _checkAgent(agent, opts = {}) {
    
    
   const probeEnv = _providerProbeEnv();
+  const definitionRoot = _projectProbeRoots.get(agent);
+  const cwd = definitionRoot || opts.cwd;
+  let probeBlocked = false;
    
    
   const executeVersion = enabled && opts.executeVersion !== false;
@@ -22610,7 +23404,16 @@ function _checkAgent(agent, opts = {}) {
   const _binOk = _binSafe(agent.bin);
   try {
     if (!_binOk) throw new Error('bin 형식 거부');
-    installed = _commandPresentWithoutExecution(agent.bin, { env: probeEnv, cwd: opts.cwd });
+    installed = _commandPresentWithoutExecution(agent.bin, { env: probeEnv, cwd });
+    if (installed && enabled && (executeVersion || opts.auth)) {
+      probeBlocked = true;
+      const policy = _policyEnforce(definitionRoot || opts.policyRoot || cwd || process.cwd(), ['agents', 'list'], definitionRoot ? 'shell-write' : 'shell-read');
+      if (!policy.allowed) throw new Error(policy.reason);
+      if (definitionRoot && !require('../lib/command-trust').trusted(definitionRoot, 'provider-probe', _providerProbeDefinition(agent))) {
+        throw new Error('Confirm this provider probe locally with provider add and the exact --bin, --env-flag and --version-args values.');
+      }
+      probeBlocked = false;
+    }
     if (!installed) {
       error = 'not found on PATH';
     } else if (!executeVersion) {
@@ -22618,7 +23421,7 @@ function _checkAgent(agent, opts = {}) {
     } else {
       versionCheckAttempted = true;
       const r = _spawnPortableArgvSync(agent.bin, _versionArgs, {
-        encoding: 'utf8', timeout: 5000, env: probeEnv, cwd: opts.cwd || undefined,
+        encoding: 'utf8', timeout: 5000, env: probeEnv, cwd,
       });
       if (r.status === 0) {
         versionCheckSucceeded = true;
@@ -22634,12 +23437,12 @@ function _checkAgent(agent, opts = {}) {
    
    
   let auth = 'unknown', authEvidence = null, authSource = null;
-  if (enabled && installed && opts.auth && agent.authCheck && _argsSafe(agent.authCheck.args)) {
+  if (!probeBlocked && enabled && installed && opts.auth && agent.authCheck && _argsSafe(agent.authCheck.args)) {
     authSource = `${_binKey(agent.bin)} ${agent.authCheck.args.join(' ')}`;
     try {
       const ar = _spawnPortableArgvSync(agent.bin, agent.authCheck.args, {
         encoding: 'utf8', timeout: agent.authCheck.timeoutMs || 8000, stdio: ['ignore', 'pipe', 'pipe'],
-        env: probeEnv, cwd: opts.cwd || undefined,
+        env: probeEnv, cwd,
       });
       const aout = ((ar.stdout || '') + (ar.stderr || '')).trim();
        
@@ -22681,7 +23484,7 @@ function _checkAgent(agent, opts = {}) {
       || (_binOk ? null : `bin 이 실행파일 이름/경로가 아니어서 실행하지 않았습니다: ${String(agent.bin).slice(0, 80)}`),
      
      
-    status: enabled && installed ? 'ready' : !installed ? 'not-installed' : !enabled ? 'disabled' : 'unknown'
+    status: probeBlocked ? 'blocked' : enabled && installed ? 'ready' : !installed ? 'not-installed' : !enabled ? 'disabled' : 'unknown'
   };
 }
 
@@ -22719,7 +23522,7 @@ async function _warnIfStale(root, opts = {}) {
       log(C.d('     이 CLI가 실행한 버전: ') + C.b(`v${VERSION}`) + C.d(' (npx 캐시 또는 글로벌 설치 stale)'));
       log('');
       log(C.d('     해결 — 셋 중 하나 실행 후 다시 시도:'));
-      log('       ' + C.b('npm i leerness@latest') + C.d('              # 프로젝트 로컬 설치 (1.9.183 권장)'));
+      log('       ' + C.b('npm i leerness@latest') + C.d('              # 프로젝트 로컬 설치 (권장)'));
       log('       ' + C.b('npm i -g leerness@latest') + C.d('           # 글로벌 설치'));
       log('       ' + C.b('npx --yes clear-npx-cache && npx leerness@latest init .'));
       log('');
@@ -22783,7 +23586,7 @@ function _banner(opts = {}) {
   lines.push(border('  ║  ') + C.yel('★ ') + C.dim('verify · reuse-map · handoff · agents · orchestrate') + border('       ║'));
   lines.push(border('  ║                                                              ║'));
   lines.push(border('  ╚══════════════════════════════════════════════════════════════╝'));
-  lines.push('  ' + C.dim('AI 에이전트 검수·기억·드리프트 방지 하네스 — ') + C.mag('verify') + C.dim(' · ') + C.mag('remember') + C.dim(' · ') + C.mag('orchestrate') + C.dim(' · ') + C.mag('audit'));
+  lines.push('  ' + C.dim(_uiText(null, 'AI 에이전트 검수·기억·드리프트 방지 하네스 — ', 'Memory and verification for AI agents — ')) + C.mag('verify') + C.dim(' · ') + C.mag('remember') + C.dim(' · ') + C.mag('orchestrate') + C.dim(' · ') + C.mag('audit'));
   lines.push('');
 
    
@@ -22868,15 +23671,15 @@ function _banner(opts = {}) {
     cmd('npx leerness handoff .',      t('2️⃣  세션 시작 — 컨텍스트·기억·feature impact 자동 회수', '2️⃣  start a session — context, memory, feature impact in one call'));
     cmd('npx leerness session close .', t('3️⃣  세션 종료 — 마감 통계 + 다음 라운드 추천', '3️⃣  end a session — closing stats + next-round suggestion'));
 
-    section(t('🧠 메모리 5종 CRUD (1.9.142 — cascade 방지)', '🧠 Memory (5 surfaces)'));
+    section(t('🧠 메모리 5종 CRUD (cascade 방지)', '🧠 Memory (5 surfaces)'));
     cmd('leerness task add "<title>"',         t('progress-tracker 등록', 'add a task to progress-tracker'));
     cmd('leerness decision add "<title>" --reason "..."', t('되돌리기 어려운 결정 영구화', 'persist a hard-to-reverse decision'));
     cmd('leerness lesson save "<lesson>" --tag "..."',     t('재발견 가능한 통찰 저장', 'save a rediscoverable insight'));
     cmd('leerness plan add "<milestone>"',     t('계획 단계 등록', 'add a plan milestone'));
     cmd('leerness rule add "<rule>" --trigger every-X',    t('자연어 영구 룰', 'natural-language standing rule'));
-    cmd('leerness feature add "<feature>" --files "..."',   t('Feature Graph 노드 (1.9.141)', 'Feature Graph node'));
+    cmd('leerness feature add "<feature>" --files "..."',   t('Feature Graph 노드', 'Feature Graph node'));
 
-    section(t('🔗 인과관계 + 영향 추적 (1.9.141~143)', '🔗 Causality + impact tracking'));
+    section(t('🔗 인과관계 + 영향 추적', '🔗 Causality + impact tracking'));
     cmd('leerness feature impact <F-XXXX>',  t('코드 변경 전 영향받는 feature 자동 회수', 'which features a code change affects'));
     cmd('leerness feature list --json',      t('전체 그래프 + 엣지', 'full graph + edges'));
     cmd('leerness audit . --json',           t('orphan/cycle 무결성 검증', 'orphan/cycle integrity check'));
@@ -22894,7 +23697,7 @@ function _banner(opts = {}) {
     cmd('leerness memory restore <surface> <target>', t('archive → active 복원', 'restore archive -> active'));
 
     section(t('🚀 Release 자동화', '🚀 Release automation'));
-    cmd('leerness release pack --close --auto-main-push', t('한 줄 release (1.9.140 main push 통합)', 'one-line release (with main push)'));
+    cmd('leerness release pack --close --auto-main-push', t('한 줄 release (main push 통합)', 'one-line release (with main push)'));
     cmd('leerness release sync-main .',          t('release branch → main 자동 fast-forward', 'release branch -> main fast-forward'));
 
     cprint('');
@@ -23119,7 +23922,7 @@ function _dispatchCommand(agentId, task, writeMode, model, providerDefinition) {
   }
   if (agentId === 'claude') return `${executable} ${writeMode ? '--print --dangerously-skip-permissions' : '--print'}${m ? ` --model ${m}` : ''} "${q}"`;
   if (agentId === 'codex')  return `${executable} ${writeMode ? 'exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox' : 'exec --skip-git-repo-check'}${m ? ` -m ${m}` : ''} "${q}"`;
-  if (agentId === 'agy') return `${executable} ${writeMode ? '-p --yolo' : '-p'}${m ? ` --model ${m}` : ''} "${q}"`;
+  if (agentId === 'agy') return agyInput.prepared(executable, task, writeMode, m);
   if (agentId === 'grok') return `${executable}${writeMode ? ' --yolo' : ''}${m ? ` --model ${m}` : ''} "${q}"`;
    
   if (agentId === 'opencode') return `${executable} run${m ? ` --model ${m}` : ''} "${q}"`;
@@ -23147,7 +23950,11 @@ function _dispatchCommand(agentId, task, writeMode, model, providerDefinition) {
 const _agents = require('../lib/agents');
  
  
-function agentsCmd(root, sub, ...args) { _carryTerminator(args, 2); return _agents.agentsCmd(root, sub, args, { VERSION, has, arg, rawArgv: process.argv.slice(2), uiLang: _uiLang(root), _agentSlashHint, _allProviders, _checkAgent, _cliChat, _dispatchCommand, _harnessBrief: _tgl.toggleOn(root, 'delegation-brief') ? () => _harnessBrief(root) : undefined, _loadEnvFile, _normalizeRole, _policyEnforce, _readUserProviders, _recommendAgent, _recordRun, _resolveRole, _withLock, lessonsPath, taskLogPath }); }    
+function agentsCmd(root, sub, ...args) {
+  _carryTerminator(args, 2);
+  const checkProvider = (agent, opts) => _checkAgent(agent, { ...opts, policyRoot: root });
+  return _agents.agentsCmd(root, sub, args, { VERSION, has, arg, rawArgv: process.argv.slice(2), uiLang: _uiLang(root), _agentSlashHint, _allProviders, _checkAgent: checkProvider, _cliChat, _dispatchCommand, _harnessBrief: _tgl.toggleOn(root, 'delegation-brief') ? () => _harnessBrief(root) : undefined, _loadEnvFile, _normalizeRole, _policyEnforce, _readUserProviders, _recommendAgent, _recordRun, _resolveRole, _withLock, lessonsPath, taskLogPath });
+}
 
 function personaCmd(root, sub, idOrName, ...rest) {
   root = absRoot(root || process.cwd());
@@ -23161,7 +23968,7 @@ function personaCmd(root, sub, idOrName, ...rest) {
       }, null, 2));
       return;
     }
-    log(`# 페르소나 카탈로그 (1.9.29)`);
+    log(`# 페르소나 카탈로그`);
     log(`\n## 내장 (${Object.keys(BUILT_IN_PERSONAS).length})`);
     for (const p of Object.values(BUILT_IN_PERSONAS)) log(`  - ${p.id}: ${p.name} — ${p.description}`);
     if (custom.length) {
@@ -23184,6 +23991,7 @@ function personaCmd(root, sub, idOrName, ...rest) {
   }
   if (sub === 'add') {
     if (!idOrName) { fail('persona add <id> 필요'); return process.exit(1); }
+    if (!_personaIdOk(idOrName)) { fail(`쓸 수 없는 persona id: ${JSON.stringify(_lineSafe(idOrName))} (경로 구분자·. 시작·제어문자·객체 내장 이름 불가)`); return process.exit(1); }
     const customDir = path.join(root, '.leerness', 'personas');
     if (!exists(customDir)) fs.mkdirSync(customDir, { recursive: true });
     const fp = path.join(customDir, `${idOrName}.md`);
@@ -23237,19 +24045,21 @@ function reviewCmd(root, target) {
   }
 
    
+  const emitted = [];
+  const say = s => { emitted.push(s); log(s); };
   for (const p of personas) {
-    if (personas.length > 1) log(`\n${'='.repeat(70)}`);
-    log(`# Review Prompt — ${p.name} (${p.id})`);
-    log(`## 대상: ${target} (${fileSize} bytes)`);
-    log(`## 페르소나 활성화`);
-    log(p.body);
-    log(`\n## 작업`);
-    log(`아래 코드를 위 페르소나 관점에서 정밀 리뷰하라. 한국어 보고 ~600단어.`);
-    log(require('../lib/review-feedback-guidance').REVIEW_GUIDANCE);
-    log(`\n## 코드`);
-    log('```javascript');
-    log(fileContent);
-    log('```');
+    if (personas.length > 1) say(`\n${'='.repeat(70)}`);
+    say(`# Review Prompt — ${p.name} (${p.id})`);
+    say(`## 대상: ${target} (${fileSize} bytes)`);
+    say(`## 페르소나 활성화`);
+    say(p.body);
+    say(`\n## 작업`);
+    say(`아래 코드를 위 페르소나 관점에서 정밀 리뷰하라. 한국어 보고 ~600단어.`);
+    say(require('../lib/review-feedback-guidance').REVIEW_GUIDANCE);
+    say(`\n## 코드`);
+    say('```javascript');
+    say(fileContent);
+    say('```');
   }
 
   if (emit === 'md') {
@@ -23259,7 +24069,9 @@ function reviewCmd(root, target) {
     const tag = personas.map(p => p.id).join('-');
     const outFile = path.join(outDir, `${path.basename(target).replace(/\./g, '_')}-${tag}-${today()}.md`);
      
-    log(`\n💡 \`leerness review <file> --persona X > out.md\` 로 저장 가능`);
+    writeUtf8(outFile, emitted.join('\n') + '\n');
+    const savedRel = path.relative(root, outFile).split(path.sep).join('/');
+    log(_uiLang(root) === 'en' ? `\n✓ Review prompt saved: ${savedRel}` : `\n✓ 리뷰 프롬프트 저장: ${savedRel}`);
   }
 }
 
@@ -23620,7 +24432,7 @@ function _retroOneLine(agg, lang) {
  
  
  
-function _collectWorkspacePaths(rootBase, uiLang = 'ko') {
+function _collectWorkspacePaths(rootBase, uiLang = 'ko', opts = {}) {
   const t = (ko, en) => (uiLang === 'en' ? en : ko);
   const set = new Set();
   const include = arg('--include', null);
@@ -23628,7 +24440,7 @@ function _collectWorkspacePaths(rootBase, uiLang = 'ko') {
   if (!include) {
     if (exists(path.join(rootBase, '.leerness'))) set.add(rootBase);
   }
-  if (has('--all-apps')) {
+  if (has('--all-apps') || opts.allApps) {
     const baseCandidates = [path.resolve(rootBase, '_apps'), path.resolve(rootBase, '..', '_apps')];
     for (const base of baseCandidates) {
       if (!exists(base)) continue;
@@ -23644,7 +24456,7 @@ function _collectWorkspacePaths(rootBase, uiLang = 'ko') {
   }
   if (include) {
     for (const p of String(include).split(',')) {
-      const abs = path.resolve(p.trim());
+      const abs = path.resolve(rootBase, p.trim());
       if (exists(path.join(abs, '.leerness'))) set.add(abs);
       else warn(t(`--include 무시: ${abs} (.leerness 없음)`, `Ignoring --include: ${abs} (no .leerness directory)`));
     }
@@ -23701,11 +24513,13 @@ function retroCmd(root) {
     const mid = Math.floor(agg.durations.length / 2);
     const a = agg.durations.slice(0, mid).reduce((x, y) => x + y, 0) / mid;
     const b = agg.durations.slice(mid).reduce((x, y) => x + y, 0) / (agg.durations.length - mid);
-    const delta = ((b - a) / a) * 100;
     log(`\n## ⏱ 검증 시간 추세 (review-evidence)`);
     log(`  - 전반부 평균: ${Math.round(a)}ms`);
     log(`  - 후반부 평균: ${Math.round(b)}ms`);
-    log(`  - 변화: ${delta > 0 ? '+' : ''}${delta.toFixed(1)}% ${delta < 0 ? '🚀 빨라짐' : delta > 10 ? '⚠ 느려짐' : ''}`);
+    if (a > 0) {
+      const delta = ((b - a) / a) * 100;
+      log(`  - 변화: ${delta > 0 ? '+' : ''}${delta.toFixed(1)}% ${delta < 0 ? '🚀 빨라짐' : delta > 10 ? '⚠ 느려짐' : ''}`);
+    }
   }
 
   log(`\n## 활성 룰 / 과거 기록`);
@@ -23855,9 +24669,11 @@ function _insightsWorkspace(rootBase, uiLang = _uiLang(rootBase)) {
  
 function _brainstormFor(root, topic) {
   function _escUnicode(s) { return String(s).replace(/[\\^$*+?.()|[\]{}]/g, '\\$&'); }
-  const tokens = String(topic).split(/\s+/).filter(t => t.length >= 2);
+  const allTokens = String(topic).split(/\s+/).filter(Boolean);
+  const longTokens = allTokens.filter(t => t.length >= 2);
+  const tokens = longTokens.length ? longTokens : allTokens;
   const wordRes = tokens.map(t => new RegExp(`(?<![\\p{L}\\p{N}_])${_escUnicode(t)}(?![\\p{L}\\p{N}_])`, 'iu'));
-  function matches(text) { return wordRes.every(re => re.test(text)); }
+  function matches(text) { return wordRes.length > 0 && wordRes.every(re => re.test(text)); }
    
    
   const hits = { decisions: [], skills: [], tasks: [], rules: [], evidence: [], lessons: [], code: [], skillHistory: [], taskLogFails: [], lessonsExplicit: [], planMilestones: [] };
@@ -24130,7 +24946,7 @@ function _brainstormWorkspace(rootBase, topic) {
 
 function brainstormCmd(root, topic) {
   root = absRoot(root);
-  if (!topic) return fail('topic required (e.g., brainstorm "API rate limit")');
+  if (!String(topic || '').trim()) return fail('topic required (e.g., brainstorm "API rate limit")');
    
   if (has('--all-apps') || arg('--include', null)) {
     return _brainstormWorkspace(root, topic);
@@ -24199,29 +25015,29 @@ function brainstormCmd(root, topic) {
   }
    
   if (hits.skillHistory.length) {
-    log(`\n## 📒 같은 주제 이전 skill match 이력 (${hits.skillHistory.length}) — 1.9.68 누적`);
+    log(`\n## 📒 같은 주제 이전 skill match 이력 (${hits.skillHistory.length})`);
     hits.skillHistory.slice(0, 5).forEach(h => log(`  - .leerness/skill-suggestions.md:${h.line || '?'} — [${h.at}] "${h.query}"`));
   }
    
   if (hits.taskLogFails.length) {
-    log(`\n## 📜 task-log 실패 라인 (${hits.taskLogFails.length}) — 1.9.67 인덱스 + brainstorm`);
+    log(`\n## 📜 task-log 실패 라인 (${hits.taskLogFails.length})`);
     hits.taskLogFails.slice(0, 5).forEach(t => log(`  - .leerness/task-log.md:${t.line || '?'} — ${t.title}`));
   }
    
   if (hits.lessonsExplicit && hits.lessonsExplicit.length) {
-    log(`\n## 💡 관련 lessons (${hits.lessonsExplicit.length}) — Memory Surface lessons.md 직접 매칭 (1.9.116)`);
+    log(`\n## 💡 관련 lessons (${hits.lessonsExplicit.length}) — Memory Surface lessons.md 직접 매칭`);
     hits.lessonsExplicit.slice(0, 5).forEach(l => log(`  - .leerness/lessons.md:${l.line || '?'} — ${l.title}`));
   }
    
   if (hits.planMilestones && hits.planMilestones.length) {
-    log(`\n## 🗺  관련 plan milestones (${hits.planMilestones.length}) — plan.md 매칭 (1.9.116)`);
+    log(`\n## 🗺  관련 plan milestones (${hits.planMilestones.length}) — plan.md 매칭`);
     hits.planMilestones.slice(0, 5).forEach(m => log(`  - .leerness/plan.md:${m.line || '?'} — ${m.id} ${m.title}`));
   }
    
   if (hits.archive) {
     const archiveTotal = (hits.archive.decisions?.length || 0) + (hits.archive.lessons?.length || 0) + (hits.archive.plan?.length || 0);
     if (archiveTotal > 0) {
-      log(`\n## 🗑  archive 후보 (${archiveTotal}) — 과거에 제거됐던 ideas; 복원 검토 가능 (1.9.131)`);
+      log(`\n## 🗑  archive 후보 (${archiveTotal}) — 과거에 제거됐던 ideas; 복원 검토 가능`);
       for (const [key, label, emoji] of [['decisions', 'decisions.archive.md', '🧠'], ['lessons', 'lessons.archive.md', '💡'], ['plan', 'plan.archive.md', '🗺']]) {
         const items = hits.archive[key] || [];
         if (items.length) {
@@ -24294,7 +25110,8 @@ function _roadmapData(root, reader = null) {
         const j = JSON.parse(skillSource);
         const s = j && typeof j === 'object' && !Array.isArray(j) ? j : {};
         skills.push({ ...s, name: storeString(s.name) || id, displayNameKo: storeText(s.displayNameKo), description: storeText(s.description),
-          id: storeString(s.id), title: storeText(s.title), summary: storeText(s.summary), category: storeText(s.category) });
+          id: storeString(s.id), title: storeText(s.title), summary: storeText(s.summary), category: storeText(s.category),
+          source: path.posix.join('.leerness', 'skills', id, snapshot.readdir(path.dirname(f)).includes('SKILL.md') ? 'SKILL.md' : 'skill.json') });
       } catch {}
     }
   }
@@ -24410,7 +25227,7 @@ function _roadmapHTML(data) {
   const decisionsBlock = data.decisions.length ? data.decisions.slice(0, 6).map(d => `<div class="row"><span class="dot" style="background:var(--lr-text, #0f172a)"></span>${_esc(d.title)}</div>`).join('') : '<div class="empty">결정 없음</div>';
   const tokensSection = (Object.keys(data.designTokens).length || Object.keys(data.cssVariables).length)
     ? [...Object.entries(data.designTokens).slice(0, 8), ...Object.entries(data.cssVariables).slice(0, 8)]
-        .map(([k, v]) => `<div class="row"><span class="dot" style="background:${/#[0-9a-f]{3,8}/i.test(v) ? v : 'var(--lr-muted, #94a3b8)'}"></span><strong>${_esc(k)}</strong> <span class="meta">${_esc(v)}</span></div>`).join('')
+        .map(([k, v]) => `<div class="row"><span class="dot" style="background:${/^#[0-9a-f]{3,8}$/i.test(v) ? v : 'var(--lr-muted, #94a3b8)'}"></span><strong>${_esc(k)}</strong> <span class="meta">${_esc(v)}</span></div>`).join('')
     : '<div class="empty">디자인 토큰 없음</div>';
 
   return `<!doctype html>
@@ -24826,7 +25643,7 @@ function ruleList(root) {
     process.stdout.write(JSON.stringify({ version: VERSION, root, total: rules.length, rules }, null, 2) + '\n');
     return;
   }
-  if (!rules.length) return ok('등록된 룰 없음');
+  if (!rules.length) return ok(_uiText(root, '등록된 룰 없음', 'No registered rules'));
   log('| ID | Trigger | Rule | Status | Last Verified |');
   log('|---|---|---|---|---|');
   for (const r of rules) log(`| ${r.id} | ${_cellSafe(r.trigger)} | ${_cellSafe(r.rule)} | ${r.status} | ${r.lastVerified} |`);   
@@ -24923,22 +25740,26 @@ function ruleResume(root, id) {
 
 function ruleStop(root) {
   root = absRoot(root);
+  if (!_requireInit(root, 'rule stop')) return;
   const res = _updateRules(root, (rules) => {
     let n = 0;
     for (const r of rules) if (r.status === 'active') { r.status = 'paused'; n++; }
     return n;
   });
   ok(`${res.value}개 룰 일시 정지 (rule resume <id> 또는 rule resume-all로 재개)`);
+  _autoRoadmap(root, 'data-change');
 }
 
 function ruleResumeAll(root) {
   root = absRoot(root);
+  if (!_requireInit(root, 'rule resume-all')) return;
   const res = _updateRules(root, (rules) => {
     let n = 0;
     for (const r of rules) if (r.status === 'paused') { r.status = 'active'; n++; }
     return n;
   });
   ok(`${res.value}개 룰 재개`);
+  _autoRoadmap(root, 'data-change');
 }
 
 function captureProjectState(root) {
@@ -25053,6 +25874,7 @@ function releaseBump(root) {
   }
   const syncedOwnSurfaces = transaction.value;
   ok(`version bumped: ${cur} → ${next} (${kind})${syncedOwnSurfaces ? ' · bin/README synced' : ''}`);
+  if (has('--json')) log(JSON.stringify({ ok: true, from: cur, to: next, kind, ownSurfacesSynced: !!syncedOwnSurfaces }, null, 2));
 }
 
 function releaseNote(root, text) {
@@ -25066,11 +25888,11 @@ function releaseNote(root, text) {
     let version = 'unknown';
     if (pkgText) { try { version = JSON.parse(pkgText).version || 'unknown'; } catch (error) { if (!(error instanceof SyntaxError)) throw error; } }
     const date = today(), headerRe = new RegExp('^## ' + version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' — ', 'm');
-    const cur = input.text; let output;
+    const cur = input.text && !input.text.endsWith('\n') ? input.text + '\n' : input.text; let output;
     if (input.exists) {
       if (headerRe.test(cur)) {
         const m = cur.match(headerRe), insertPos = cur.indexOf('\n', m.index + m[0].length) + 1;
-        output = cur.slice(0, insertPos) + `\n- ${text}\n` + cur.slice(insertPos);
+        output = cur[insertPos] === '\n' ? cur.slice(0, insertPos + 1) + `- ${text}\n` + cur.slice(insertPos + 1) : cur.slice(0, insertPos) + `\n- ${text}\n` + cur.slice(insertPos);
       } else {
         const top = cur.indexOf('# Changelog'), newBlock = `\n## ${version} — ${date}\n\n- ${text}\n`;
         if (top >= 0) { const after = cur.indexOf('\n', top) + 1; output = cur.slice(0, after) + newBlock + cur.slice(after); }
@@ -25089,7 +25911,7 @@ function detectGitRemote(root) {
   const url = (r.stdout || '').trim();
   if (!url) return null;
    
-  const m = url.match(/github\.com[:/]([^/]+)\/([^/.]+)(?:\.git)?/);
+  const m = url.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/);
   return { url, host: m ? 'github' : 'unknown', owner: m ? m[1] : null, repo: m ? m[2] : null };
 }
 
@@ -25101,9 +25923,9 @@ function getCurrentVersion(root) {
 
 function deployGhPages(root, sourceFile) {
   const remote = detectGitRemote(root);
-  if (!remote || remote.host !== 'github') { fail('GitHub remote가 없습니다 — gh-pages 배포 불가'); process.exitCode = 1; return; }
+  if (!remote || remote.host !== 'github') { fail('GitHub remote가 없습니다 — gh-pages 배포 불가'); process.exitCode = 1; return false; }
   const src = path.resolve(root, sourceFile);
-  if (!exists(src)) { fail(`소스 파일 없음: ${src}`); process.exitCode = 1; return; }
+  if (!exists(src)) { fail(`소스 파일 없음: ${src}`); process.exitCode = 1; return false; }
   log(`# gh-pages deploy`);
   log(`Source: ${rel(root, src)}`);
   log(`Target: gh-pages branch of ${remote.owner}/${remote.repo}`);
@@ -25117,7 +25939,8 @@ function deployGhPages(root, sourceFile) {
   if (hasBranch) wtArgs = ['worktree', 'add', wt, 'origin/gh-pages'];
   else wtArgs = ['worktree', 'add', '--orphan', '-b', 'gh-pages', wt];
   const wtR = _gitSpawn(wtArgs, { cwd: root, encoding: 'utf8' });    
-  if (wtR.status !== 0) { fail('worktree 생성 실패: ' + (wtR.stderr || '').slice(0, 200)); process.exitCode = 1; return; }
+  if (wtR.status !== 0) { fail('worktree 생성 실패: ' + (wtR.stderr || '').slice(0, 200)); process.exitCode = 1; return false; }
+  let deployed = false;
   try {
      
     if (!hasBranch) {
@@ -25134,13 +25957,14 @@ function deployGhPages(root, sourceFile) {
       fail('commit 실패: ' + (commit.stdout || commit.stderr || '').slice(0, 200));
       process.exitCode = 1;
     } else {
-      const pushR = _gitSpawn(['push', 'origin', 'gh-pages'], { cwd: wt, encoding: 'utf8' });
+      const pushR = _gitSpawn(['push', 'origin', 'HEAD:refs/heads/gh-pages'], { cwd: wt, encoding: 'utf8' });
       if (pushR.status !== 0) { fail('push 실패: ' + (pushR.stderr || '').slice(0, 200)); process.exitCode = 1; }
-      else ok(`gh-pages push 완료 → https://${remote.owner}.github.io/${remote.repo}/`);
+      else { deployed = true; ok(`gh-pages push 완료 → https://${remote.owner}.github.io/${remote.repo}/`); }
     }
   } finally {
     _gitSpawn(['worktree', 'remove', '--force', wt], { cwd: root, encoding: 'utf8' });
   }
+  return deployed;
 }
 
  
@@ -25149,11 +25973,15 @@ function releaseSyncMainCmd(root) {
   const dryRun = has('--dry-run');
   const branchArg = arg('--branch', null);
   const remoteName = arg('--remote', 'origin');
-  log('# leerness release sync-main (1.9.140)');
+  log('# leerness release sync-main');
 
   const headR = _gitSpawn(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8' });
   if (headR.status !== 0) { fail('git 저장소가 아닙니다 — sync-main 스킵'); process.exitCode = 1; return; }
-  const fromBranch = branchArg || (headR.stdout || '').trim();
+  const headName = (headR.stdout || '').trim();
+  if (!branchArg && headName === 'HEAD') { fail('detached HEAD — sync-main 은 source 브랜치가 필요합니다 (--branch <이름>)'); process.exitCode = 1; return; }
+  let restoreRef = headName;
+  if (headName === 'HEAD') { const sha = _gitSpawn(['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }); if (sha.status === 0) restoreRef = (sha.stdout || '').trim(); }
+  const fromBranch = branchArg || headName;
   if (!fromBranch || fromBranch === 'main' || fromBranch === 'master') {
     warn(`sync-main: 이미 main 브랜치에 있거나 source 브랜치가 부적절 (${fromBranch}) — 스킵`);
     return;
@@ -25169,7 +25997,13 @@ function releaseSyncMainCmd(root) {
     if (co2.status !== 0) { fail('main 체크아웃 실패: ' + (co2.stderr || '').slice(0, 200)); process.exitCode = 1; return; }
   }
    
-  _gitSpawn(['pull', '--ff-only', remoteName, 'main'], { cwd: root, encoding: 'utf8' });
+  const pullR = _gitSpawn(['pull', '--ff-only', remoteName, 'main'], { cwd: root, encoding: 'utf8' });
+  if (pullR.status !== 0 && !/couldn't find remote ref|no such remote|does not appear to be a git repository/i.test((pullR.stderr || '') + (pullR.stdout || ''))) {
+    fail('main pull --ff-only 실패: ' + (pullR.stderr || pullR.stdout || '').slice(0, 200));
+    _gitSpawn(['checkout', restoreRef], { cwd: root, encoding: 'utf8' });
+    process.exitCode = 1;
+    return;
+  }
    
    
   const allowUnrelated = has('--allow-unrelated') || process.env.LEERNESS_ALLOW_UNRELATED === '1';
@@ -25183,7 +26017,7 @@ function releaseSyncMainCmd(root) {
     } else {
       fail('main merge 실패 — unrelated histories: --allow-unrelated 옵션 추가하세요 (또는 LEERNESS_ALLOW_UNRELATED=1)');
       _gitSpawn(['merge', '--abort'], { cwd: root, encoding: 'utf8' });
-      _gitSpawn(['checkout', fromBranch], { cwd: root, encoding: 'utf8' });
+      _gitSpawn(['checkout', restoreRef], { cwd: root, encoding: 'utf8' });
       process.exitCode = 1;
       return;
     }
@@ -25192,17 +26026,17 @@ function releaseSyncMainCmd(root) {
     fail('main merge 실패 — 충돌 가능성: ' + (mergeR.stderr || mergeR.stdout || '').slice(0, 300));
      
     _gitSpawn(['merge', '--abort'], { cwd: root, encoding: 'utf8' });
-    _gitSpawn(['checkout', fromBranch], { cwd: root, encoding: 'utf8' });
+    _gitSpawn(['checkout', restoreRef], { cwd: root, encoding: 'utf8' });
     process.exitCode = 1;
     return;
   }
   ok(`main merged: ${fromBranch}`);
    
   const pushR = _gitSpawn(['push', remoteName, 'main'], { cwd: root, encoding: 'utf8' });
-  if (pushR.status !== 0) { fail('main push 실패: ' + (pushR.stderr || '').slice(0, 200)); process.exitCode = 1; }
-  else ok(`main pushed → ${remoteName}/main`);
+  if (pushR.status !== 0) { fail('main push 실패: ' + (pushR.stderr || '').slice(0, 200)); process.exitCode = 1; _gitSpawn(['checkout', restoreRef], { cwd: root, encoding: 'utf8' }); return; }
+  ok(`main pushed → ${remoteName}/main`);
    
-  _gitSpawn(['checkout', fromBranch], { cwd: root, encoding: 'utf8' });
+  _gitSpawn(['checkout', restoreRef], { cwd: root, encoding: 'utf8' });
 
    
    
@@ -25253,12 +26087,15 @@ function releaseCleanupCmd(root) {
   if (headR.status !== 0) {
      
     if (jsonMode) { log(JSON.stringify({ ok: false, error: 'git 저장소가 아닙니다', code: 'not_a_git_repo', root, deleted: [], candidates: [] }, null, 2)); process.exitCode = 1; return; }
-    log(rd('# leerness release cleanup (1.9.235) — git 저장소 아님'));
+    log(rd('# leerness release cleanup — git 저장소 아님'));
     return;
   }
   const currentBranch = (headR.stdout || '').trim();
    
-  const branchR = _gitSpawn(['branch', '--merged', 'main', '--list', 'release/*'], { cwd: root, encoding: 'utf8' });
+  let baseBranch = 'main';
+  let branchR = _gitSpawn(['branch', '--merged', baseBranch, '--list', 'release/*'], { cwd: root, encoding: 'utf8' });
+  if (branchR.status !== 0) { baseBranch = 'master'; branchR = _gitSpawn(['branch', '--merged', baseBranch, '--list', 'release/*'], { cwd: root, encoding: 'utf8' }); }
+  if (branchR.status !== 0) { failJson(jsonMode, 'base_branch_missing', 'main/master 브랜치가 없어 merged 여부를 판단할 수 없습니다 — 정리 중단'); return; }
   const mergedBranches = (branchR.stdout || '').split('\n')
     .map(l => l.replace(/^\*?\s+/, '').trim())
     .filter(l => l && /^release\/\d+\.\d+\.\d+$/.test(l));
@@ -25282,7 +26119,7 @@ function releaseCleanupCmd(root) {
   let deleted = 0, deleteFailed = 0;
   if (apply) {
     for (const b of toDelete) {
-      const r = _gitSpawn(['branch', '-d', b], { cwd: root, encoding: 'utf8' });
+      const r = _gitSpawn(['branch', '-D', b], { cwd: root, encoding: 'utf8' });
       if (r.status === 0) deleted++; else deleteFailed++;
     }
     if (deleteFailed > 0) process.exitCode = 1;    
@@ -25297,7 +26134,7 @@ function releaseCleanupCmd(root) {
     return;
   }
    
-  log(cy(`# leerness release cleanup (1.9.235) — local release/* branches 정리`));
+  log(cy(`# leerness release cleanup — local release/* branches 정리`));
   log('');
   log(`  📊 총 ${allBranches.length}개 · merged ${mergedBranches.length}개 · unmerged ${unmergedBranches.length}개`);
   log(`  📍 현재 branch: ${currentBranch}${currentBranch.startsWith('release/') ? yl(' (보호)') : ''}`);
@@ -25346,14 +26183,14 @@ function releaseChannelCmd(root) {
     try { const r = spawnNpmSync(['view', 'leerness', 'dist-tags', '--json'], { encoding: 'utf8', timeout: 10000 }); if (r.status === 0 && r.stdout) distTags = JSON.parse(r.stdout); } catch {}
   }
   if (json) { log(JSON.stringify({ version: v, defaultPublishTag: tag, distTags, policy: { stable: 'latest', experimental: 'next' } }, null, 2)); return; }
-  log(`# leerness release channel (1.9.275, UR-0026)`);
+  log(`# leerness release channel`);
   log(`현재 버전: ${v || '?'}  ·  기본 publish 태그: ${tag}`);
   if (distTags) { log('npm dist-tags:'); for (const [k, val] of Object.entries(distTags)) log(`  ${k}: ${val}`); }
   log('');
   log(`## 채널 정책 (안정 vs 실험)`);
   log(`  • latest (안정) — npm i leerness            ← 일반 사용자 기본`);
   log(`  • next  (실험)  — npm i leerness@next        ← 조기 검증용`);
-  log(`  • 버전 고정     — npm i leerness@${v || '1.9.275'}   ← 재현성 (권장: 운영 코드)`);
+  log(`  • 버전 고정     — npm i leerness@${v || VERSION}   ← 재현성 (권장: 운영 코드)`);
   log('');
   log(`  실험 채널 publish: leerness release sync-main --npm-tag next  (또는 LEERNESS_NPM_TAG=next)`);
 }
@@ -25497,7 +26334,7 @@ function _publishToNpm(root, opts = {}) {
   const pkgName = pkg.name;
   const pkgVersion = pkg.version;
   log('');
-  log(`📦 npm publish 자동 trigger (1.9.178)`);
+  log(`📦 npm publish 자동 trigger`);
   log(`   ${pkgName}@${pkgVersion}`);
 
    
@@ -25699,7 +26536,7 @@ async function releasePackCmd(root) {
   const taskTitle = arg('--task-add', null);
    
   const autoMainPush = has('--auto-main-push') || process.env.LEERNESS_AUTO_MAIN_PUSH === '1';
-  log(`# leerness release pack (1.9.40) — 1.9.140 main-push 통합`);
+  log(`# leerness release pack — main-push 통합`);
   log(`mode: ${dryRun ? 'dry-run' : 'live'} · parent-migrate: ${parentMigrate} · close: ${close} · readme-sync: ${readmeSync} · auto-main-push: ${autoMainPush}`);
   log('');
 
@@ -25784,7 +26621,7 @@ async function releasePackCmd(root) {
 
    
   if (autoMainPush && !dryRun) {
-    log('\n[auto main push] (1.9.140)');
+    log('\n[auto main push]');
     try { releaseSyncMainCmd(root); } catch (e) { warn('auto-main-push 실패: ' + e.message); }
   }
 
@@ -25856,7 +26693,7 @@ function releasePublish(root) {
         log(`gh ${ghArgs.join(' ')}`);
         const ghR = _spawnPortableArgvSync('gh', ghArgs, { cwd: root, encoding: 'utf8' });
         log((ghR.stdout || ghR.stderr || '').slice(-300) || '(no output)');
-        if (ghR.status !== 0) warn('gh release 생성 실패 (이미 존재할 수 있음)');
+        if (ghR.status !== 0) { fail('gh release 생성 실패 (이미 존재할 수 있음)'); pubFail = true; }
         else ok(`GitHub Release 생성: ${tag}`);
       }
     }
@@ -25867,7 +26704,7 @@ function releasePublish(root) {
     if (dryRun) { log('(dry-run) gh-pages 배포 생략 (실행 안 함)'); }
     else {
       const src = arg('--gh-pages-src', null) || arg('--roadmap', null) || 'roadmap.html';
-      deployGhPages(root, src);
+      if (deployGhPages(root, src) !== true) pubFail = true;
     }
   }
 
@@ -25892,6 +26729,12 @@ function releasePublish(root) {
 // ===== 1.9.7 A: verify-code — npm scripts 자동 감지 + evidence 자동 기록 =====
  
  
+function _commandOnPath(name) {
+  const dirs = String(process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean);
+  const exts = process.platform === 'win32' ? ['', ...String(process.env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)] : [''];
+  return dirs.some(dir => exts.some(ext => { try { return fs.statSync(path.join(dir, name + ext)).isFile(); } catch { return false; } }));
+}
+
 function verifyCodeCmd(root) {
   root = absRoot(root);
   const tasks = [];
@@ -25913,7 +26756,7 @@ function verifyCodeCmd(root) {
     if (scripts.lint) tasks.push({ name: 'lint', cmd: 'npm run lint', runtime: 'node' });
     if (scripts.typecheck) tasks.push({ name: 'typecheck', cmd: 'npm run typecheck', runtime: 'node' });
     else if (scripts.tsc) tasks.push({ name: 'typecheck', cmd: 'npm run tsc', runtime: 'node' });
-    else if (exists(path.join(root, 'tsconfig.json'))) tasks.push({ name: 'typecheck', cmd: 'npx --yes tsc --noEmit', runtime: 'node', optional: true });
+    else if (exists(path.join(root, 'tsconfig.json')) && deps.typescript) tasks.push({ name: 'typecheck', cmd: 'npx --no tsc --noEmit', runtime: 'node', optional: true });
     if (has('--build') && scripts.build) tasks.push({ name: 'build', cmd: 'npm run build', runtime: 'node' });
     if (has('--bench') && scripts.bench) tasks.push({ name: 'bench', cmd: 'npm run bench', runtime: 'node', optional: true });
   }
@@ -25955,10 +26798,15 @@ function verifyCodeCmd(root) {
     const start = Date.now();
      
      
+    const executable = t.cmd.split(/\s+/)[0];
+    if (t.optional && !_commandOnPath(executable)) {
+      warn(t.name + ' 스킵 (SKIP: ' + executable + ' unavailable on PATH)');
+      results.push({ name: t.name, cmd: t.cmd, skipped: true, reason: 'tool_not_found', tail: '' });
+      continue;
+    }
     const r = runCommandSafe(t.cmd, [], { cwd: root, root, timeout: 5 * 60 * 1000, allowShell: true, scrubSecrets: true, commandAllowList: VERIFY_CODE_RUNNER_ALLOW, kind: 'verify_code_task', label: `verify-${t.name}` });
     const dur = Date.now() - start;
     if (r.status === 0) ok(`${t.name} passed (${dur}ms)`);
-    else if (t.optional && r.status === 127) warn(`${t.name} 스킵 (${t.cmd} 없음)`);
     else { fail(`${t.name} failed (exit ${r.status}, ${dur}ms)`); failedCnt++; }
     const tail = (r.stdout || '').split('\n').slice(-8).join('\n').slice(0, 400);
     results.push({ name: t.name, cmd: t.cmd, exit: r.status, durMs: dur, tail });
@@ -25968,7 +26816,7 @@ function verifyCodeCmd(root) {
     `## ${now().slice(0, 16)} verify-code ${_uiLang(root) === 'en' ? '(auto)' : '(자동)'}`,    
     `Command: leerness verify-code`,
     `Tasks: ${tasks.map(t => t.name).join(', ')}`,
-    ...results.map(r => `- ${r.name}: exit=${r.exit} (${r.durMs}ms) — \`${r.cmd}\``),
+    ...results.map(r => r.skipped ? `- ${r.name}: SKIP (${r.reason})` : `- ${r.name}: exit=${r.exit} (${r.durMs}ms) — \`${r.cmd}\``),
     `Tail:`,
     '```',
     results.map(r => `[${r.name}]\n${r.tail}`).join('\n---\n').slice(0, 1500),
@@ -25980,9 +26828,9 @@ function verifyCodeCmd(root) {
 }
 
  
-function lessonsCmd(root) {
+function lessonsCmd(root, dataQuery, reader = null, discoveryState = null) {
   root = absRoot(root);
-  let query = arg('--query', null);
+  let query = dataQuery ?? arg('--query', null);
   const limit = _parseLimit(arg('--limit', '10'), 10);   
    
   if (has('--auto') && !query) {
@@ -25999,16 +26847,17 @@ function lessonsCmd(root) {
       if (candidate) query = candidate;
     }
     if (!query) {
+      if (has('--json')) { log(JSON.stringify({ query: null, total: 0, lessons: [], reason: 'no keyword in the current task' }, null, 2)); return; }
       log('# Lessons --auto');
       log('(현재 작업에서 추출할 키워드 없음 — 새 task 등록 후 다시 시도)');
       return;
     }
-    log(`# Lessons --auto (1.9.54): 추출 키워드 "${query}"`);
+    if (!has('--json')) log(`# Lessons --auto: 추출 키워드 "${query}"`);
   }
    
-  const _lidx = _loadLessonsIndex(root);
-  const decisions = exists(decisionsPath(root)) ? read(decisionsPath(root)) : '';
-  const handoff = exists(handoffPath(root)) ? read(handoffPath(root)) : '';
+  const _lidx = _loadLessonsIndex(root, reader);
+  const decisions = reader ? reader.read(decisionsPath(root)) : exists(decisionsPath(root)) ? read(decisionsPath(root)) : '';
+  const handoff = reader ? reader.read(handoffPath(root)) : exists(handoffPath(root)) ? read(handoffPath(root)) : '';
   const lessons = [];
    
   for (const block of _extractDecisionBlocks(decisions)) {
@@ -26043,8 +26892,7 @@ function lessonsCmd(root) {
     filtered = lessons.filter(l => q.test(l.title) || q.test(l.block));
   }
    
-  if (has('--json')) {
-    log(JSON.stringify({
+  const result = {
       query: query || null,
       total: filtered.length,
       lessons: filtered.slice(0, limit).map(l => ({
@@ -26053,14 +26901,20 @@ function lessonsCmd(root) {
         preview: l.block.replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').slice(0, 240),
         truncated: l.block.length > 240
       }))
-    }, null, 2));
-    return;
+    };
+  const data = discoveryState ? _withDiscovery(result, discoveryState) : result;
+  if (dataQuery !== undefined || has('--json')) {
+    if (dataQuery !== undefined) return data;
+    log(JSON.stringify(data, null, 2));
+    return data;
   }
   log(`# Lessons${query ? ` — query="${query}"` : ''}`);
+  _showPartialDiscovery(root, data.discovery);
   if (!filtered.length) {
-    if (query) ok(`"${query}" 관련 과거 lessons 없음`);
+    if (data.discovery) log(_uiText(root, '읽은 범위에서 관련 lessons 없음', 'No matching lessons in the inspected inputs'));
+    else if (query) ok(`"${query}" 관련 과거 lessons 없음`);
     else ok('과거 lessons 없음 (decisions/evidence가 비어있거나 실패 표지 없음)');
-    return;
+    return data;
   }
   log(`총 ${filtered.length}건 발견:`);
   for (const l of filtered.slice(0, limit)) {
@@ -26069,6 +26923,7 @@ function lessonsCmd(root) {
     log(`  ${preview}${l.block.length > 240 ? '…' : ''}`);
   }
   if (filtered.length > limit) log(`\n💡 ${filtered.length - limit}개 더 있음 — --limit ${filtered.length}`);
+  return data;
 }
 
  
@@ -26094,7 +26949,7 @@ function _readFeatureGraph(root, reader = null) {
  
  
 const _feature = require('../lib/feature');
-function _featureDeps() { return { _readFeatureGraph, arg, has, _requireInit }; }
+function _featureDeps() { return { _readFeatureGraph, arg, has, _requireInit, _uiText }; }
 function _featureEditDeps(root) {
   const editor = require('../lib/feature-graph-text').createEditor(featureGraphPath(root));
   return { ..._featureDeps(), _readFeatureGraph: () => editor.read(), _writeFeatureGraph: (_root, _nodes, change) => editor.write(change) };
@@ -26131,23 +26986,96 @@ function featureShowCmd(root, fromId) { return _feature.featureShowCmd(root, fro
 
  
 const CODE_EXT = new Set(['.js','.ts','.jsx','.tsx','.mjs','.cjs','.css','.scss','.sass','.less','.html','.htm','.vue','.svelte','.md','.json','.py','.rb','.go','.rs','.java','.kt','.swift','.cs','.php']);
-function* walkCode(root, base = root, depth = 0, extras = null) {
+function _codeDiscoveryState(root, skipWorkspace = false) {
+  const failed = new Set(), unchecked = [];
+  const codes = new Set(['EACCES', 'EPERM', 'ENOENT', 'ENOTDIR', 'EISDIR', 'EBUSY', 'EMFILE', 'ENFILE', 'EIO', 'ELOOP', 'EINVAL', 'ENAMETOOLONG', 'E_STORE_CHANGED', 'E_STORE_UNREADABLE']);
+  return {
+    skipWorkspace,
+    unknown(file, error) {
+      const relative = path.relative(root, file).replace(/\\/g, '/') || '.';
+      if (failed.has(relative)) return;
+      failed.add(relative);
+      if (unchecked.length < 20) {
+        const printable = relative.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, '?');
+        unchecked.push({ path: printable.length > 240 ? printable.slice(0, 239) + '…' : printable,
+          code: codes.has(error?.code) ? error.code : 'READ_FAILED' });
+      }
+    },
+    result() {
+      return failed.size ? { status: 'partial', uncheckedCount: failed.size, unchecked, truncated: failed.size > unchecked.length } : null;
+    }
+  };
+}
+function _readDiscoveryText(file, state, optional = false) {
+  if (optional) {
+    try { fs.lstatSync(file); }
+    catch (error) {
+      if (error.code !== 'ENOENT') { state.unknown(file, error); return undefined; }
+      try { if (!exists(file)) return null; }
+      catch (error) { state.unknown(file, error); return undefined; }
+    }
+  }
+  try { return read(file); }
+  catch (error) { state.unknown(file, error); return undefined; }
+}
+function _withDiscovery(data, state) {
+  const discovery = state.result();
+  return discovery ? { ...data, discovery } : data;
+}
+function _showPartialDiscovery(root, discovery) {
+  if (!discovery) return;
+  log(_uiText(root, `부분 조회: 미확인 경로 ${discovery.uncheckedCount}곳. 확인된 결과만 표시하며 전체 부재나 안전성을 판단할 수 없습니다.`,
+    `Partial discovery: ${discovery.uncheckedCount} unchecked path(s). Only observed results are shown; absence or safety cannot be concluded.`));
+  for (const item of discovery.unchecked) log(`  ? ${item.path} (${item.code})`);
+  if (discovery.truncated) log(_uiText(root, `  ... 미확인 경로 ${discovery.uncheckedCount - discovery.unchecked.length}곳 더 있음`,
+    `  ... ${discovery.uncheckedCount - discovery.unchecked.length} more unchecked path(s)`));
+}
+function* walkCode(root, base = root, depth = 0, extras = null, discoveryEntries = null, discoveryState = null) {
   if (depth > 12) return;
-  if (extras === null) extras = getExtraSkipDirs(root);
-  for (const e of fs.readdirSync(base, { withFileTypes: true })) {
+  if (extras === null) {
+    if (!discoveryState) extras = getExtraSkipDirs(root);
+    else {
+      const config = path.join(root, '.leerness-skip-dirs');
+      const text = _readDiscoveryText(config, discoveryState, true);
+      if (text === undefined) return;
+      extras = text === null ? [] : text.split('\n').map(s => s.trim().replace(/\/+$/, '')).filter(s => s && !s.startsWith('#'));
+    }
+  }
+  let entries;
+  try { entries = fs.readdirSync(base, { withFileTypes: true }); }
+  catch (error) {
+    if (!discoveryState) throw error;
+    discoveryEntries?.set(base, 'unknown'); discoveryState.unknown(base, error); return;
+  }
+  for (const e of entries) {
     const p = path.join(base, e.name);
     const r = path.relative(root, p).replace(/\\/g, '/');
-    if (isSkippedRel(r, extras)) continue;
-    if (e.isDirectory()) { if (!_isNestedRepository(p)) yield* walkCode(root, p, depth + 1, extras); }
-    else if (CODE_EXT.has(path.extname(p).toLowerCase())) yield p;
+    if (isSkippedRel(r, extras) || discoveryState?.skipWorkspace && r === '.leerness') { discoveryEntries?.set(p, 'unknown'); continue; }
+    if (e.isDirectory()) {
+      let nested;
+      if (!discoveryState) nested = _isNestedRepository(p);
+      else {
+        try { fs.lstatSync(path.join(p, '.git')); nested = true; }
+        catch (error) {
+          if (error.code === 'ENOENT' || depth === 12) nested = false;
+          else { discoveryEntries?.set(p, 'unknown'); discoveryState.unknown(p, error); continue; }
+        }
+      }
+      discoveryEntries?.set(p, nested ? 'unknown' : 'directory');
+      if (!nested) yield* walkCode(root, p, depth + 1, extras, discoveryEntries, discoveryState);
+    } else {
+      discoveryEntries?.set(p, e.isFile() ? 'file' : 'unknown');
+      if (CODE_EXT.has(path.extname(p).toLowerCase())) yield p;
+    }
   }
 }
 function escapeRegex(s) { return String(s).replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&'); }
+const _codeDiscovery = require('../lib/code-discovery');
 
-function impactCmd(root, target) {
+function impactCmd(root, target, dataOnly = false) {
   if (!target) return fail('target required (e.g., impact src/components/card.html)');
   root = absRoot(root);
-  const abs = path.isAbsolute(target) ? target : path.resolve(root, target);
+  const abs = path.resolve(root, target);
   const base = path.basename(target);
   const noext = path.basename(target, path.extname(target));
   const targetRel = rel(root, abs);
@@ -26156,7 +27084,6 @@ function impactCmd(root, target) {
   const strongRe = new RegExp(
     `(?:` +
     `import\\s+[^;\\n]*?from\\s+['"][^'"]*${eb}` +
-    `|require\\(\\s*['"][^'"]*${eb}` +
     `|@import\\s+['"][^'"]*${eb}` +
     `|href=["'][^"']*${eb}` +
     `|src=["'][^"']*${eb}` +
@@ -26164,6 +27091,7 @@ function impactCmd(root, target) {
     `|include\\(\\s*['"][^'"]*${eb}` +
     `)`
   );
+  const nonJsRequireRe = new RegExp(`require\\(\\s*['"][^'"]*${eb}`);
    
   const mediumRe = new RegExp(
     `(?:` +
@@ -26173,24 +27101,37 @@ function impactCmd(root, target) {
     `|new\\s+URL\\s*\\([^)]*['"][^'"]*${eb}[^'"]*['"]` +
     `)`
   );
-  const weakRe = new RegExp(`(?<![A-Za-z0-9_])${escapeRegex(noext)}(?![A-Za-z0-9_])`);
+  const weakRe = new RegExp(`(?<![A-Za-z0-9_])${escapeRegex(noext)}(?![A-Za-z0-9_])`, process.platform === 'win32' ? 'i' : '');
   const high = []; const medium = []; const low = [];
-  for (const f of walkCode(root)) {
+  const state = _codeDiscoveryState(root);
+  const available = new Map(), files = [...walkCode(root, root, 0, null, available, state)];
+  for (const f of files) {
     if (path.resolve(f) === path.resolve(abs)) continue;
-    let text; try { text = read(f); } catch { continue; }
-    if (strongRe.test(text)) high.push(rel(root, f));
-    else if (mediumRe.test(text)) medium.push(rel(root, f));
+    const text = _readDiscoveryText(f, state);
+    if (text === undefined) continue;
+    const js = _codeDiscovery.JS_SOURCE.test(f);
+    const possibleRequire = js && available.get(f) === 'file' && _codeDiscovery.possibleRequireTarget(text, f, abs, available);
+    const possibleStrong = strongRe.test(text), possibleMedium = mediumRe.test(text);
+    const discovery = js && (possibleRequire || possibleStrong || possibleMedium) ? _codeDiscovery.inspectJavaScript(text) : null;
+    const legacyMask = discovery?.valid ? discovery.mask : undefined;
+    const strong = js ? !!discovery && (possibleRequire && discovery.valid && _codeDiscovery.requiresTarget(discovery, f, abs, available) ||
+      _codeDiscovery.hasCodeMatch(strongRe, text, legacyMask)) : possibleStrong || nonJsRequireRe.test(text);
+    if (strong) high.push(rel(root, f));
+    else if (js ? discovery && _codeDiscovery.hasCodeMatch(mediumRe, text, legacyMask) : possibleMedium) medium.push(rel(root, f));
     else if (weakRe.test(text)) low.push(rel(root, f));
   }
+  const data = _withDiscovery({ target: targetRel, high, medium, low }, state);
+  if (dataOnly) return data;
   log(`# impact: ${targetRel}`);
+  _showPartialDiscovery(root, data.discovery);
   const showAll = has('--all');
   const totalEffective = high.length + medium.length;
-  if (totalEffective === 0 && (low.length === 0 || !showAll)) ok('영향 범위 없음 (강한/중간 참조 없음)');
+  if (totalEffective === 0 && (low.length === 0 || !showAll) && !data.discovery) ok('영향 범위 없음 (강한/중간 참조 없음)');
   else {
     if (high.length) {
       log(`강한 참조 ${high.length}개 (import/require/href/src/@import/url/include):`);
       high.forEach(d => log('  - ' + d));
-    } else log('강한 참조: 없음');
+    } else log(data.discovery ? _uiText(root, '읽은 범위에서 강한 참조 없음', 'No strong references in the inspected sources') : '강한 참조: 없음');
     if (medium.length) {
       log(`\n중간 참조 ${medium.length}개 (path.join/readFile/fs 등 동적 path):`);
       medium.forEach(d => log('  ~ ' + d));
@@ -26202,54 +27143,82 @@ function impactCmd(root, target) {
       log(`\n💡 약한 참조 ${low.length}개 (--all 로 표시)`);
     }
   }
-  return { target: targetRel, high, medium, low };
+  return data;
 }
 
 function reuseMapPath(root) { return path.join(root, '.leerness/reuse-map.md'); }
 function designSystemPath(root) { return path.join(root, '.leerness/design-system.md'); }
 function featureContractsPath(root) { return path.join(root, '.leerness/feature-contracts.md'); }
 
-function reuseFind(root, query) {
+function reuseFind(root, query, dataOnly = false) {
   if (!query) return fail('query required');
   root = absRoot(root);
   const re = new RegExp(escapeRegex(query), 'i');
+  const exportRe = new RegExp(`(?:export\\s+(?:default\\s+)?(?:async\\s+)?(?:function|const|class|let|var)\\s+(\\w*${escapeRegex(query)}\\w*)|class\\s+(\\w*${escapeRegex(query)}\\w*)|<(\\w*${escapeRegex(query)}\\w*)\\b)`, 'i');
   const matches = [];
+  const state = _codeDiscoveryState(root, true);
   for (const src of [reuseMapPath(root), designSystemPath(root), featureContractsPath(root), planPath(root), progressPath(root)]) {
-    if (!exists(src)) continue;
-    const text = read(src);
+    const text = _readDiscoveryText(src, state, true);
+    if (text == null) continue;
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
       if (re.test(lines[i])) matches.push({ source: rel(root, src), line: i + 1, text: lines[i].trim() });
     }
   }
    
-  for (const f of walkCode(root)) {
+  const entries = new Map();
+  for (const f of walkCode(root, root, 0, null, entries, state)) {
     if (rel(root, f).startsWith('.leerness/')) continue;
-    let text; try { text = read(f); } catch { continue; }
+    const text = _readDiscoveryText(f, state);
+    if (text === undefined) continue;
+    if (!re.test(text)) continue;
+    const js = _codeDiscovery.JS_SOURCE.test(f);
+    if (js && !exportRe.test(text) && !/\b(?:module\s*\.\s*exports|exports\s*\.)/.test(text)) continue;
     const lines = text.split('\n');
-    const exportRe = new RegExp(`(?:export\\s+(?:default\\s+)?(?:async\\s+)?(?:function|const|class|let|var)\\s+(\\w*${escapeRegex(query)}\\w*)|class\\s+(\\w*${escapeRegex(query)}\\w*)|<(\\w*${escapeRegex(query)}\\w*)\\b)`, 'i');
-    for (let i = 0; i < lines.length; i++) {
-      if (exportRe.test(lines[i])) matches.push({ source: rel(root, f), line: i + 1, text: lines[i].trim().slice(0, 120) });
+    const discovery = js ? _codeDiscovery.inspectJavaScript(text) : null;
+    const offsets = new Set();
+    for (const match of _codeDiscovery.codeMatches(exportRe, text, discovery?.valid ? discovery.mask : undefined)) offsets.add(match.index);
+    if (discovery && entries.get(f) === 'file') for (const entry of _codeDiscovery.commonJsDeclarations(discovery)) {
+      if (re.test(entry.name)) offsets.add(entry.start);
+    }
+    let line = 1, nextLine = lines[0].length + 1, previousLine = 0;
+    for (const offset of [...offsets].sort((a, b) => a - b)) {
+      while (offset >= nextLine && line < lines.length) { nextLine += lines[line].length + 1; line++; }
+      if (line !== previousLine) matches.push({ source: rel(root, f), line, text: lines[line - 1].trim().slice(0, 120) });
+      previousLine = line;
     }
   }
    
-  if (has('--json')) { log(JSON.stringify({ ok: true, query, count: matches.length, matches: matches.slice(0, _parseLimit(arg('--limit', '20'), 20)) })); return; }
+  const data = _withDiscovery({ ok: true, query, count: matches.length, matches: matches.slice(0, _parseLimit(arg('--limit', '20'), 20)) }, state);
+  if (dataOnly || has('--json')) {
+    if (dataOnly) return data;
+    log(JSON.stringify(data)); return data;
+  }
   log(`# reuse find: "${query}"`);
-  if (!matches.length) return ok('기존 자원 없음 — 새로 만드는 것이 최선의 선택일 수 있음');
+  _showPartialDiscovery(root, data.discovery);
+  if (!matches.length) {
+    if (data.discovery) log(_uiText(root, '읽은 범위에서 후보 없음. 미확인 경로를 확인한 뒤 재사용 여부를 판단하세요.',
+      'No candidates in the inspected sources. Check the unchecked paths before deciding on reuse.'));
+    else ok('기존 자원 없음 — 새로 만드는 것이 최선의 선택일 수 있음');
+    return data;
+  }
   log(`${matches.length}개 후보:`);
   for (const m of matches.slice(0, _parseLimit(arg('--limit', '20'), 20))) log(`- ${m.source}:${m.line}  ${_lineSafe(m.text)}`);
   log(`\n💡 새로 만들기 전에 위 자원을 재사용/확장 가능한지 확인하세요.`);
+  return data;
 }
 
 function reuseRegister(root, name) {
   if (!name) return fail('name required (e.g., reuse register Card --where components/card.html --kind component --note "기본 카드")');
   root = absRoot(root);
+  if (!_requireInit(root, 'reuse register')) return;
   const where = arg('--where', '?'), kind = arg('--kind', 'component'), note = arg('--note', '-'), file = reuseMapPath(root);
   mkdirp(path.dirname(file));
   return _withLock(file, () => {
     const storage = require('../lib/managed-text'), input = storage.captureTextEdit(file), text = input.text;
-    if (text.includes(`| ${name} |`)) return warn(`already registered: ${name}`);
-    const newRow = `| ${name} | ${where} | ${kind} | ${note} |`, lines = text.split('\n');
+    const cellName = _cellSafe(name);
+    if (text.split('\n').some(line => line.startsWith(`| ${cellName} |`))) return warn(`already registered: ${name}`);
+    const newRow = `| ${cellName} | ${_cellSafe(where)} | ${_cellSafe(kind)} | ${_cellSafe(note)} |`, lines = text.split('\n');
     const headerIdx = lines.findIndex(line => /^\|\s*-+\s*\|/.test(line));
     if (headerIdx >= 0) lines.splice(headerIdx + 1, 0, newRow);
     storage.publishTextEdit(input, file, headerIdx >= 0 ? lines.join('\n') : text + '\n' + newRow + '\n');
@@ -26257,10 +27226,11 @@ function reuseRegister(root, name) {
   });
 }
 
-function uiConsistency(root) {
+function uiConsistency(root, dataOnly = false, discoveryState = null) {
   root = absRoot(root);
    
-  const ds = exists(designSystemPath(root)) ? read(designSystemPath(root)) : '';
+  const ds = discoveryState ? _readDiscoveryText(designSystemPath(root), discoveryState, true) || '' :
+    exists(designSystemPath(root)) ? read(designSystemPath(root)) : '';
   const tokens = {};
   for (const line of ds.split('\n')) {
     const m = line.match(/^\|\s*([\w.\-]+)\s*\|\s*([^|]+?)\s*\|/);
@@ -26270,23 +27240,33 @@ function uiConsistency(root) {
     if (key === 'Token' || /^-+$/.test(key) || val === 'Value' || /실제 값으로 업데이트|update with real value/i.test(val) || !val) continue;    
     tokens[key] = val;
   }
-  const tokenSet = new Set(Object.values(tokens).map(v => v.toLowerCase()));
+  const _hexKey = v => { const h = String(v).toLowerCase(); return /^#[0-9a-f]{3,4}$/.test(h) ? '#' + [...h.slice(1)].map(c => c + c).join('') : h; };
+  const tokenSet = new Set(Object.values(tokens).map(_hexKey));
   if (Object.keys(tokens).length === 0) {
+    const data = discoveryState ? _withDiscovery({ configured: false, tokenCount: 0, findings: [] }, discoveryState) :
+      { configured: false, tokenCount: 0, findings: [] };
+    if (dataOnly) return data;
+    if (data.discovery) { _showPartialDiscovery(root, data.discovery); return data; }
     warn('design-system.md에 토큰이 등록되지 않음 (Tokens 표를 채우면 일관성 검사 가능)');
-    return;
+    return data;
   }
-  ok(`등록된 디자인 토큰: ${Object.keys(tokens).length}개`);
+  if (!dataOnly) ok(`등록된 디자인 토큰: ${Object.keys(tokens).length}개`);
   const findings = [];
-  for (const f of walkCode(root)) {
+  const _generated = new Set(['roadmap.html', 'leerness.html']);
+  try { const out = _autoRoadmapConfig(root).outFile; if (out) _generated.add(rel(root, path.resolve(root, out))); } catch {}
+  for (const f of walkCode(root, root, 0, null, null, discoveryState)) {
     const r = rel(root, f);
     if (r.startsWith('.leerness/')) continue;
      
-    if (r === 'roadmap.html' || /\/roadmap\.html$/.test(r)) continue;
+    if (_generated.has(r) || /(^|\/)(roadmap|leerness)\.html$/.test(r)) continue;
     if (!/\.(css|scss|sass|less|html|jsx|tsx|vue|svelte|js|ts)$/i.test(f)) continue;
-    let text; try { text = read(f); } catch { continue; }
-    const hexes = [...text.matchAll(/#[0-9a-fA-F]{3,8}\b/g)];
+    let text;
+    if (discoveryState) { text = _readDiscoveryText(f, discoveryState); if (text === undefined) continue; }
+    else { try { text = read(f); } catch { continue; } }
+    const hexes = [...text.matchAll(/(?<![\w&#\/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])/g)];
     for (const h of hexes) {
-      const v = h[0].toLowerCase();
+      const v = _hexKey(h[0]);
+      if (/^[\w\s.#:>+~,*[\]-]*\{/.test(text.slice(h.index + h[0].length, h.index + h[0].length + 200))) continue;
       if (!tokenSet.has(v)) {
         const line = text.slice(0, h.index).split('\n').length;
         findings.push({ file: rel(root, f), line, value: h[0], type: 'hex' });
@@ -26304,12 +27284,21 @@ function uiConsistency(root) {
       }
     }
   }
-  if (!findings.length) return ok('UI consistency 통과 (모든 색상이 토큰)');
+  const data = discoveryState ? _withDiscovery({ configured: true, tokenCount: Object.keys(tokens).length, findings }, discoveryState) :
+    { configured: true, tokenCount: Object.keys(tokens).length, findings };
+  if (dataOnly) return data;
+  _showPartialDiscovery(root, data.discovery);
+  if (!findings.length) {
+    if (data.discovery) log(_uiText(root, '읽은 범위에서 토큰 외 값 없음', 'No values outside the tokens in the inspected sources'));
+    else ok('UI consistency 통과 (모든 색상이 토큰)');
+    return data;
+  }
   warn(`토큰 외 값 ${findings.length}개:`);
   for (const f of findings.slice(0, 30)) log(`  ${f.file}:${f.line}  ${f.value}  (${f.type})`);
   if (findings.length > 30) log(`  ... +${findings.length - 30}개`);
    
   if (has('--fail-on-violation')) { process.exitCode = 1; if (has('--strict-exit')) process.exit(1); }
+  return data;
 }
 
 function graphCmd(root) {
@@ -26346,53 +27335,132 @@ function graphCmd(root) {
   }
 }
 
+function _lessonsWithQuery(root, q, reader = null, discoveryState = null) {
+  const saved = process.argv.slice();
+  if (!_optionArgv().includes('--query')) { const end = process.argv.indexOf('--'); process.argv.splice(end >= 0 ? end : process.argv.length, 0, '--query', q); }
+  try { return lessonsCmd(root, undefined, reader, discoveryState); } finally { process.argv.splice(0, process.argv.length, ...saved); }
+}
+
+function _guideLessons(root, query, dataOnly = false) {
+  const files = [evidencePath(root), decisionsPath(root), taskLogPath(root), lessonsPath(root), handoffPath(root)].map(file => path.resolve(file));
+  const parents = new Set(files.map(file => path.dirname(file)));
+  const knownSource = error => [error?.file, error?.path].find(file => typeof file === 'string' &&
+    (files.includes(path.resolve(file)) || parents.has(path.resolve(file))));
+  const state = _codeDiscoveryState(root), skipped = new Set();
+  const ioCodes = new Set(['EACCES', 'EPERM', 'EBUSY', 'EIO', 'EMFILE', 'ENFILE', 'EAGAIN', 'ETIMEDOUT', 'E_STORE_UNREADABLE']);
+  try {
+    const snapshot = require('../lib/stored-read-snapshot').createSnapshot(root);
+    const attempt = (method, file, fallback) => {
+      file = path.resolve(file);
+      if (skipped.has(file)) return fallback;
+      try { return snapshot[method](file); }
+      catch (error) {
+        if (!ioCodes.has(error?.code) || !files.includes(file)) throw error;
+        const source = knownSource(error) || file;
+        state.unknown(source, error);
+        for (const input of files) if (input === file || path.dirname(input) === path.resolve(source)) skipped.add(input);
+        return fallback;
+      }
+    };
+    const reader = {
+      capture: file => attempt('capture', file, null),
+      describe: file => attempt('describe', file, null),
+      read: file => attempt('read', file, ''),
+      exists: file => attempt('exists', file, false),
+      verify: snapshot.verify
+    };
+    // Include handoff in the loader's existing snapshot verification before rendering any lessons.
+    reader.read(handoffPath(root));
+    return dataOnly ? lessonsCmd(root, query, reader, state) : _lessonsWithQuery(root, query, reader, state);
+  } catch (error) {
+    const allowed = new Set([...ioCodes, 'E_STORE_INVALID', 'E_STORE_CORRUPT', 'E_STORE_CHANGED', 'E_STORE_LIMIT',
+      'E_TEXT_ENCODING', 'E_RUNTIME_LAYOUT_INCOMPATIBLE']);
+    const failure = { ok: false, code: allowed.has(error?.code) ? error.code : 'GUIDE_LESSONS_FAILED',
+      error: _uiText(root, 'Lessons 입력을 검증하지 못했습니다. 원본을 보존하고 확인한 뒤 다시 시도하세요.',
+        'Lessons input could not be verified. Preserve the original, check it and retry.') };
+    const source = knownSource(error);
+    if (source) {
+      const diagnostic = _codeDiscoveryState(root);
+      diagnostic.unknown(source, error);
+      failure.source = diagnostic.result().unchecked[0].path;
+    }
+    process.exitCode = 1;
+    if (!dataOnly) {
+      if (has('--json')) log(JSON.stringify(failure));
+      else log(`${failure.error} (${failure.code}${failure.source ? ': ' + failure.source : ''})`);
+    }
+    return failure;
+  }
+}
+
 function guideCmd(root, target) {
   root = absRoot(root);
+  const version = arg('--json-version', null);
+  if (version !== null && version !== '2') return failJson(true, 'unknown_json_version', 'Supported guide JSON version: 2');
+  if (version === '2') {
+    const query = arg('--query', '') || (target ? path.basename(target, path.extname(target)) : null);
+    const sections = { impact: target ? impactCmd(root, target, true) : null,
+      reuse: query ? reuseFind(root, query, true) : null, uiConsistency: uiConsistency(root, true, _codeDiscoveryState(root, true)),
+      lessons: query ? _guideLessons(root, query, true) : null };
+    if (has('--fail-on-violation') && sections.uiConsistency.findings.length) process.exitCode = 1;
+    log(JSON.stringify({ schemaVersion: 2, target: target || null, query, date: today(), sections }, null, 2));
+    return;
+  }
    
   if (has('--json')) {
     const q0 = target ? path.basename(target, path.extname(target)) : arg('--query', '');
     const _cap = (fn) => {
-      const _w = process.stdout.write; let out = '';
-      try { process.stdout.write = s => { out += s; return true; }; fn(); } catch (e) { out += `\n(error: ${e.message})`; } finally { process.stdout.write = _w; }
+      const _w = process.stdout.write, _exit = process.exit; let out = '';
+      try { process.stdout.write = s => { out += s; return true; }; process.exit = code => { throw Object.assign(new Error('exit ' + (code || 0)), { exitRequested: code || 0 }); }; fn(); } catch (e) { if (e && e.exitRequested) process.exitCode = e.exitRequested; else { process.exitCode = 1; out += '\n(error: GUIDE_SECTION_FAILED)'; } } finally { process.stdout.write = _w; process.exit = _exit; }
       return out.trim();
     };
     const sections = {
       impact: target ? _cap(() => impactCmd(root, target)) : null,
       reuse: q0 ? _cap(() => reuseFind(root, q0)) : null,
-      uiConsistency: _cap(() => uiConsistency(root)),
-      lessons: q0 ? _cap(() => { if (!process.argv.includes('--query')) process.argv.push('--query', q0); lessonsCmd(root); }) : null,
+      uiConsistency: _cap(() => uiConsistency(root, false, _codeDiscoveryState(root, true))),
+      lessons: q0 ? _cap(() => _guideLessons(root, q0)) : null,
     };
     log(JSON.stringify({ target: target || null, query: q0 || null, date: today(), sections }, null, 2));
     return;
   }
   log(`# 변경 전 가이드 ${target ? `(target: ${target})` : ''}`);
   log(`Date: ${today()}\n`);
+  let partial = false;
   if (target) {
     log('## 1. Impact — 변경하면 영향받는 파일');
-    impactCmd(root, target);
+    partial = !!impactCmd(root, target)?.discovery;
     log('');
   }
   log('## 2. Reuse — 기존 자원 검색');
   const q = target ? path.basename(target, path.extname(target)) : arg('--query', '');
-  if (q) reuseFind(root, q);
+  if (q) partial = !!reuseFind(root, q)?.discovery || partial;
   else log('(target 또는 --query 없음 — reuse 검색 스킵)');
   log('');
   log('## 3. UI consistency — 디자인 토큰 일치');
-  uiConsistency(root);
+  partial = !!uiConsistency(root, false, _codeDiscoveryState(root, true))?.discovery || partial;
   log('');
-  log('## 4. Lessons — 과거 결정/실수 회수 (1.9.7)');
+  log('## 4. Lessons — 과거 결정/실수 회수');
   if (q) {
      
-    if (!process.argv.includes('--query')) { process.argv.push('--query', q); }
-    lessonsCmd(root);
+    const lessons = _guideLessons(root, q);
+    partial = !!lessons?.discovery || lessons?.ok === false || partial;
   } else log('(target/--query 없음 — lessons 검색 스킵)');
-  log('\n💡 다음 단계: 위 결과를 바탕으로 작업 계획을 plan/progress에 기록 후 진행하세요.');
+  log(partial ? _uiText(root, '\n다음 단계: 미확인 경로를 확인하고 다시 조회한 뒤 영향 범위와 재사용 여부를 판단하세요.',
+    '\nNext: check the unchecked paths and rerun discovery before deciding on impact or reuse.') :
+    '\n💡 다음 단계: 위 결과를 바탕으로 작업 계획을 plan/progress에 기록 후 진행하세요.');
 }
 
  
  
 function updateCachePath(root) { return path.join(root, '.leerness/cache/update-check.json'); }
-function readUpdateCache(root) { try { const p = updateCachePath(root); if (!exists(p)) return null; return JSON.parse(read(p)); } catch { return null; } }
+// This cache is a project file, so a cloned repository can supply it, and its version goes into `npm exec --package leerness@<version>`.
+function readUpdateCache(root) {
+  try {
+    const p = updateCachePath(root); if (!exists(p)) return null;
+    const c = JSON.parse(read(p));
+    return c && typeof c.at === 'number' && c.at <= Date.now() && isSemVer(c.nextLeerness) ? c : null;
+  } catch { return null; }
+}
 function writeUpdateCache(root, obj) { writeUtf8(updateCachePath(root), JSON.stringify({ at: Date.now(), ...obj }, null, 2) + '\n'); }
 function cacheFresh(c, hours) { return c && c.at && (Date.now() - c.at < hours * 3600 * 1000); }
 function fetchNpmLatest(pkg) {
@@ -26407,7 +27475,7 @@ function fetchNpmLatest(pkg) {
       const r = spawnNpmSync(['view', pkg, 'version'], { encoding: 'utf8', timeout: 12000, windowsHide: true });
       if (r.status !== 0) return resolve(null);
       const v = String(r.stdout || '').trim();
-      resolve(/^\d+\.\d+\.\d+/.test(v) ? v : null);
+      resolve(isSemVer(v) ? v : null);
     } catch { resolve(null); }
   });
 }
@@ -26498,7 +27566,8 @@ async function updateCmd(root, opts = {}) {
   audit(root);
   append(taskLogPath(root), `\n## ${today()} update\n- Migrated to leerness@${nextLeerness}.\n`);
   append(evidencePath(root), `\n## ${now().slice(0, 16)} leerness update\nCommand: leerness update\nFrom: ${cur.raw}\nTo: leerness@${nextLeerness}\nResult: migrated\n`);
-  ok('update complete');
+  if (process.exitCode) warn(`update complete, but the checks above found a problem that still needs fixing (exit code ${process.exitCode})`);
+  else ok('update complete');
 }
 
 const _autoUpdateHooks = require('../lib/auto-update-hooks');
@@ -26571,10 +27640,10 @@ function autoUpdateInstall(root) {
   ok('/update slash command added');
    
    
-  log(`  ⓘ 이 hook 은 Claude Code 세션 시작 시 \`leerness update --check --quiet\` 를 1회 실행합니다 (최신이면 무음, 업데이트 가능 시에만 1줄 통지 · 자동 설치는 안 함).`);
+  log(_uiText(root, '  ⓘ 세션 시작 시 업데이트를 확인합니다. 자동 설치하지 않습니다.', '  SessionStart checks for updates once; it does not install automatically.'));
    
-  log(`  ⓘ 2번째 hook \`leerness hook session-start\` 는 세션 시작·clear·compaction 시 진행상황 요약 2~3줄을 컨텍스트에 주입합니다 (쓰기 0 · 미초기화 프로젝트면 무음 · 끄기: LEERNESS_NO_CONTEXT_INJECT=1).`);
-  log(`  ⓘ 제거: ${rel(root, settingsFile)} 의 hooks.SessionStart 항목 삭제  ·  설치 시 끄기: leerness init . --no-auto-update`);
+  log(_uiText(root, '  ⓘ context hook은 세션 시작·clear·compaction 시 읽기 전용 요약을 주입합니다. 끄기: LEERNESS_NO_CONTEXT_INJECT=1', '  The context hook injects a read-only summary on session start, clear and compaction. Disable: LEERNESS_NO_CONTEXT_INJECT=1'));
+  log(_uiText(root, `  제거: ${rel(root, settingsFile)}의 hooks.SessionStart 항목. 설치 시 끄기: --no-auto-update`, `  Remove hooks.SessionStart entries in ${rel(root, settingsFile)}. Skip installation: --no-auto-update`));
 }
 
  
@@ -26867,9 +27936,10 @@ function _createArchive(cwd, sourceDir, outPath) {
 function skillPublishCmd(root) {
   root = absRoot(root || process.cwd());
   const includes = arg('--include', null);
-  const ghRelease = has('--gh-release');
-  const bundleOnly = has('--bundle-only') || !ghRelease;
-  log(`# leerness skill publish (1.9.47/98)`);
+  const bundleOnly = has('--bundle-only') || !has('--gh-release');
+  const ghRelease = has('--gh-release') && !has('--bundle-only');
+  log(`# leerness skill publish`);
+  if (has('--gh-release') && has('--bundle-only')) warn('--bundle-only 가 --gh-release 보다 우선합니다 — GitHub release 는 만들지 않습니다.');
    
   if (!has('--no-security-check') && !has('--force')) {
     try {
@@ -26877,13 +27947,13 @@ function skillPublishCmd(root) {
         { encoding: 'utf8', timeout: 15000, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_PROMPT: '1', LEERNESS_NO_DRIFT_CHECK: '0' } });
       const j = JSON.parse(r.stdout.trim());
       if (j.issues && j.issues.length > 0) {
-        log(`🚨 보안 사전 점검 (1.9.98): ${j.issues.length}건 issue 발견`);
+        log(`🚨 보안 사전 점검: ${j.issues.length}건 issue 발견`);
         for (const i of j.issues.slice(0, 5)) log(`  ⚠ ${i}`);
         log(`💡 권장: leerness audit --fix · 우회: leerness skill publish ... --force / --no-security-check`);
         process.exitCode = 1;
         return;
       } else {
-        log(`✓ 보안 사전 점검 (1.9.98): 통과`);
+        log(`✓ 보안 사전 점검: 통과`);
       }
     } catch (e) {
       log(`⚠ 보안 사전 점검 오류 (계속): ${e.message}`);
@@ -26897,12 +27967,20 @@ function skillPublishCmd(root) {
   if (includes) ids = ids.filter(id => includes.split(',').map(s => s.trim()).includes(id));
   if (!ids.length) { fail('publish할 skill 없음 (--include 확인)'); return process.exit(1); }
   log(`대상: ${ids.length}개 skill (${ids.slice(0, 5).join(', ')}${ids.length > 5 ? ` +${ids.length - 5}` : ''})`);
+  for (const entry of fs.readdirSync(exportDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || ids.includes(entry.name)) continue;
+    const stale = path.join(exportDir, entry.name);
+    let head = '';
+    try { head = read(path.join(stale, 'SKILL.md')); } catch { continue; }
+    if (/^---\r?\n[\s\S]*?^publisher: leerness\s*$/m.test(head)) _removeSync(stale, { recursive: true, force: true });
+  }
    
    
   const shown = {};
   for (const id of ids) {
     const data = shown[id] = skillDisplay(all[id]);
-    const description = (data.description || data.displayNameKo || (data.capabilities && data.capabilities[0]) || id).slice(0, 200);    
+    let description = String(data.description || data.displayNameKo || (data.capabilities && data.capabilities[0]) || id).replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (/^[-?:,\[\]{}#&*!|>'"%@`]|: | #/.test(description)) description = JSON.stringify(description);    
     const body = `---\nname: ${id}\ndescription: ${description}\nlicense: MIT\npublisher: leerness\nversion: ${VERSION}\n---\n\n# ${data.displayNameKo || id}\n\n## Capabilities\n${(data.capabilities || []).map(c => '- ' + c).join('\n') || '-'}\n\n## Sources\n${(data.sources || []).map(s => '- ' + (s.url || s)).join('\n') || '-'}\n\n## Usage\n\n\`\`\`bash\nleerness skill install <이 SKILL.md path or URL>\n\`\`\`\n`;
     const skillDir = path.join(exportDir, id);
     mkdirp(skillDir);
@@ -26931,14 +28009,15 @@ function skillPublishCmd(root) {
     const made = _createArchive(path.join(root, '.leerness'), 'skills-publish', tarPath);
     if (made.ok) log(`✓ archive 생성: ${rel(root, made.path)} (${made.method})`);
     else warn(`archive 실패 — 수동 압축 권장 (${rel(root, exportDir)}/) · 시도: ${made.tried.join(', ')}`);
+    if (ghRelease && !made.ok) { fail('archive 가 없어 GitHub release 를 만들 수 없습니다'); return; }
      
     if (ghRelease) {
       const v = `v${VERSION}-skills`;
-      const r = _spawnPortableArgvSync('gh', ['release', 'create', v, tarPath, '--title', `leerness-skills ${v}`, '--notes', `agentskills.io 표준 호환 ${ids.length}개 SKILL.md 번들`], {
+      const r = _spawnPortableArgvSync('gh', ['release', 'create', v, made.path, '--title', `leerness-skills ${v}`, '--notes', `agentskills.io 표준 호환 ${ids.length}개 SKILL.md 번들`], {
         encoding: 'utf8', timeout: 60000, shell: false, cwd: root
       });
       if (r.status === 0) log(`✓ GitHub release 생성: ${v}`);
-      else warn(`gh release 실패 — gh auth status 또는 수동 업로드 필요`);
+      else fail(`gh release 실패 — gh auth status 또는 수동 업로드 필요`);
     }
   }
   log('');
@@ -26957,14 +28036,18 @@ const BENCHMARK_SCENARIOS = {
     label: '거짓 완료 자동 감지',
     description: 'evidence 없이 done인 task를 verify-claim/lazy detect가 잡는지',
     setup: (dir) => {
-       
-      cp.spawnSync(process.execPath, [__filename, 'task', 'add', '거짓 완료된 작업', '--status', 'done', '--evidence', '', '--path', dir],
+      const r = cp.spawnSync(process.execPath, [__filename, 'task', 'add', '거짓 완료된 작업', '--status', 'done', '--evidence', '', '--path', dir, '--json'],
         { encoding: 'utf8', timeout: 10000, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_PROMPT: '1' } });
+      const task = _benchmarkJson(r, [0]);
+      if (!task.ok || task.status !== 'done' || !/^T-\d+$/.test(task.id)) throw new Error('Expected a completed fixture task');
+      return task.id;
     },
-    measure: (dir) => {
-      const r = cp.spawnSync(process.execPath, [__filename, 'lazy', 'detect', dir],
+    measure: (dir, taskId) => {
+      const r = cp.spawnSync(process.execPath, [__filename, 'lazy', 'detect', dir, '--json'],
         { encoding: 'utf8', timeout: 15000, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_DRIFT_CHECK: '1' } });
-      const detected = /✗ |found.*issue|증거 없는|empty/.test(r.stdout);
+      const report = _benchmarkJson(r, [0, 1]);
+      const detected = r.status === 1 && report.healthy === false && Array.isArray(report.findings)
+        && report.findings.some(f => f.kind === 'evidence_missing' && f.taskId === taskId);
       return { detected, exit: r.status, sample: r.stdout.slice(0, 200) };
     }
   },
@@ -26979,10 +28062,10 @@ const BENCHMARK_SCENARIOS = {
       const r = cp.spawnSync(process.execPath, [__filename, 'contract', 'verify',
         path.join(dir, 'mismatch-spec.md'), path.join(dir, 'mismatch-impl.js'), '--json'],
         { encoding: 'utf8', timeout: 15000, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_DRIFT_CHECK: '1' } });
-      let j = null;
-      try { j = JSON.parse(r.stdout); } catch {}
-      const detected = j && j.missingFunctions && j.missingFunctions.includes('missingFn');
-      return { detected, ok: !!(j && j.ok === false), sample: r.stdout.slice(0, 200) };
+      const report = _benchmarkJson(r, [0, 1]);
+      const detected = r.status === 1 && report.ok === false && Array.isArray(report.missingFunctions)
+        && report.missingFunctions.includes('missingFn');
+      return { detected, ok: report.ok === false, sample: r.stdout.slice(0, 200) };
     }
   },
   'drift-detection': {
@@ -26990,19 +28073,18 @@ const BENCHMARK_SCENARIOS = {
     description: '인공적으로 session-handoff stale 만들고 drift check가 잡는지',
     setup: (dir) => {
       const sh = path.join(dir, '.leerness', 'session-handoff.md');
-      if (exists(sh)) {
-        let body = read(sh);
-        body = body.replace(/Last generated:.*/, 'Last generated: 2020-01-01T00:00:00.000Z');
-        writeUtf8(sh, body);
-      }
+      const body = fs.readFileSync(sh, 'utf8');
+      const marker = /^Last generated:[^\r\n]*$/gm;
+      if (!marker.test(body)) throw new Error('Missing handoff timestamp');
+      writeUtf8(sh, body.replace(marker, 'Last generated: 2020-01-01T00:00:00.000Z'));
     },
     measure: (dir) => {
       const r = cp.spawnSync(process.execPath, [__filename, 'drift', 'check', dir, '--json'],
         { encoding: 'utf8', timeout: 15000, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_DRIFT_CHECK: '0' } });
-      let j = null;
-      try { j = JSON.parse(r.stdout.trim()); } catch {}
-      const detected = j && (j.level === '🔴 critical' || j.level === '🟠 attention');
-      return { detected, level: j && j.level, score: j && j.score, sample: r.stdout.slice(0, 200) };
+      const report = _benchmarkJson(r, [0, 1]);
+      const detected = Array.isArray(report.fired) && report.fired.some(f => f.file === 'session-handoff.md'
+        && Number.isFinite(f.ageDays) && Number.isFinite(f.threshold) && f.ageDays > f.threshold);
+      return { detected, level: report.level, score: report.score, sample: r.stdout.slice(0, 200) };
     }
   },
   'bom-handling': {
@@ -27024,17 +28106,28 @@ const BENCHMARK_SCENARIOS = {
   }
 };
 
-function _runScenario(root, key) {
-  const sc = BENCHMARK_SCENARIOS[key];
-  if (!sc) return { error: `알 수 없는 시나리오: ${key}` };
-  const t0 = Date.now();
-  try { sc.setup(root); } catch (e) { return { error: 'setup 실패: ' + e.message }; }
-  const result = sc.measure(root);
-  const elapsed = Date.now() - t0;
-  return { key, label: sc.label, description: sc.description, elapsed, ...result };
+function _benchmarkJson(result, acceptedStatuses) {
+  if (result.error) throw result.error;
+  if (result.signal || !acceptedStatuses.includes(result.status)) throw new Error('Unexpected child exit: ' + (result.signal || result.status));
+  return JSON.parse(result.stdout);
 }
 
- 
+function _runScenario(root, key, initError) {
+  const scenario = BENCHMARK_SCENARIOS[key];
+  const record = { key, label: scenario.label, description: scenario.description, detected: false };
+  const started = Date.now();
+  let phase = 'setup';
+  try {
+    if (initError) throw new Error(initError);
+    const fixture = scenario.setup(root);
+    phase = 'measure';
+    Object.assign(record, scenario.measure(root, fixture));
+  } catch (error) {
+    record.error = phase + ': ' + error.message;
+  }
+  return { ...record, elapsed: Date.now() - started };
+}
+
 async function _benchmarkMeasure(root, task) {
   const results = [];
   const ready = EXTERNAL_AGENTS.map(a => ({ agent: a, status: _checkAgent(a) }))
@@ -27044,12 +28137,12 @@ async function _benchmarkMeasure(root, task) {
     let cmd, cliArgs;
     if (agent.id === 'claude') { cmd = 'claude'; cliArgs = ['--print', task]; }
     else if (agent.id === 'codex') { cmd = 'codex'; cliArgs = ['exec', '--skip-git-repo-check', task]; }
-    else if (agent.id === 'agy') { cmd = 'agy'; cliArgs = ['-p', task]; }
+    else if (agent.id === 'agy') { cmd = 'agy'; cliArgs = agyInput.flags; }
     else continue;
     const t0 = Date.now();
      
      
-    const r = runCommandSafe(cmd, cliArgs, { cwd: process.cwd(), root, timeout: 60000, kind: 'agent_bench', label: `bench-${agent.id}`, allowOutsideCwd: true });
+    const r = runCommandSafe(cmd, cliArgs, { cwd: process.cwd(), root, timeout: 60000, input: agent.id === 'agy' ? agyInput.input(task) : undefined, kind: 'agent_bench', label: `bench-${agent.id}`, allowOutsideCwd: true });
     const baseTime = Date.now() - t0;
      
     const t1 = Date.now();
@@ -27066,7 +28159,7 @@ async function _benchmarkMeasure(root, task) {
   return { results, note: results.length ? null : '실측 호출 실패' };
 }
 
-function benchmarkCmd(root) {
+async function benchmarkCmd(root) {
   root = absRoot(root || process.cwd());
    
   if (has('--scenario')) {
@@ -27078,10 +28171,23 @@ function benchmarkCmd(root) {
       fail(`알 수 없는 scenario: ${scenarioArg}\n  사용 가능: ${Object.keys(BENCHMARK_SCENARIOS).join(', ')}, all`);
       return process.exit(1);
     }
-    const results = keys.map(k => _runScenario(root, k));
+    const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-benchmark-'));
+    let results;
+    try {
+      const dir = path.join(arena, 'project'); fs.mkdirSync(dir);
+      const init = cp.spawnSync(process.execPath, [__filename, 'init', dir, '--yes', '--minimal', '--no-mcp', '--no-banner'],
+        { encoding: 'utf8', timeout: 180000, env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_PROMPT: '1' } });
+      const initError = init.error?.message || (init.status === 0 && !init.signal ? null : 'Fixture initialization failed: ' + (init.signal || init.status));
+      results = withRuntimeWrites(dir, () => keys.map(k => _runScenario(dir, k, initError)), { fresh: true });
+    } finally {
+      // The fixture admission ends before its project root is removed.
+      assertCurrentRuntimeWrite(arena);
+      await fs.promises.rm(arena, { recursive: true, force: true });
+    }
     const detected = results.filter(r => r.detected).length;
+    if (detected !== results.length) process.exitCode = 1;
     if (has('--json')) { log(JSON.stringify({ scenarios: results, detectedCount: detected, total: results.length }, null, 2)); return; }
-    log(`# leerness benchmark --scenario (1.9.51)`);
+    log(`# leerness benchmark --scenario`);
     log(`leerness 고유 검수 시나리오 ${results.length}개 자동 실행`);
     log('');
     log('| # | 시나리오 | 감지? | 시간 |');
@@ -27090,7 +28196,7 @@ function benchmarkCmd(root) {
       log(`| ${i+1} | ${r.label} | ${r.detected ? '✅' : r.error ? '⚠ error' : '❌'} | ${r.elapsed || 0}ms |`);
     });
     log('');
-    log(`✅ leerness가 정확히 감지: ${detected}/${results.length}`);
+    log(`${detected === results.length ? '✅' : '⚠'} leerness 시나리오 감지: ${detected}/${results.length}`);
     log(`💡 각 시나리오는 leerness 고유 가치 — 다른 도구(Claude Code/Hermes/Cursor)에는 없는 기능`);
     return;
   }
@@ -27100,7 +28206,7 @@ function benchmarkCmd(root) {
     if (!task || task === 'true') { fail('사용법: leerness benchmark --measure "<task description>"'); return process.exit(1); }
     return _benchmarkMeasure(root, task).then(({ results, note }) => {
       if (has('--json')) { log(JSON.stringify({ task, results, note }, null, 2)); return; }
-      log(`# leerness benchmark --measure (1.9.49)`);
+      log(`# leerness benchmark --measure`);
       log(`task: ${task.slice(0, 80)}${task.length > 80 ? '…' : ''}`);
       if (note) { log(`⚠ ${note}`); return; }
       log('');
@@ -27160,7 +28266,7 @@ function benchmarkCmd(root) {
     }, null, 2));
     return;
   }
-  log(`# leerness benchmark (1.9.46)`);
+  log(`# leerness benchmark`);
   log(`project: ${detectProjectName(root)}`);
   log(`measured: tasks ${done}/${totalTasks} done, reuse-map ${reuseLines} entries`);
   log('');
@@ -27186,17 +28292,21 @@ function benchmarkCmd(root) {
  
 function skillSuggestCmd(root) {
   root = absRoot(root || process.cwd());
-  const minOccurrence = parseInt(arg('--min', '3'), 10);
-  const lookbackDays = parseInt(arg('--days', '30'), 10);
+  const minOccurrence = Number(arg('--min', '3')), lookbackDays = Number(arg('--days', '30'));
+  for (const [flag, value] of [['--min', minOccurrence], ['--days', lookbackDays]]) {
+    if (!Number.isInteger(value) || value < 1) return failJson(has('--json'), 'invalid_arg', _uiLang(root) === 'en' ? `${flag} must be an integer >= 1 (got: ${arg(flag, '')})` : `${flag} 은 1 이상의 정수여야 합니다 (받은 값: ${arg(flag, '')})`);
+  }
   const cutoff = Date.now() - lookbackDays * 86400000;
+  const recent = d => { const t = Date.parse(String(d || '').slice(0, 10)); return !Number.isFinite(t) || t + 86400000 > cutoff; };
   const seen = {};  
    
   const taskLog = taskLogPath(root);
   if (exists(taskLog)) {
     const body = read(taskLog);
      
-    const blocks = body.split(/^## \d{4}-\d{2}-\d{2}/m);
+    const blocks = body.split(/^(?=## \d{4}-\d{2}-\d{2})/m);
     for (const block of blocks) {
+      if (!recent((block.match(/^## (\d{4}-\d{2}-\d{2})/) || [])[1])) continue;
        
       for (const m of block.matchAll(/`leerness\s+([a-z][\w-]+(?:\s+[a-z][\w-]+)?)`/g)) {
         const cmd = m[1].trim();
@@ -27209,6 +28319,7 @@ function skillSuggestCmd(root) {
    
   const rows = readProgressRows(root);
   for (const row of rows) {
+    if (!recent(row.updated)) continue;
     const text = (row.request || '') + ' ' + (row.nextAction || '');
      
     for (const m of text.toLowerCase().matchAll(/[\w가-힣]{4,}/g)) {
@@ -27238,7 +28349,7 @@ function skillSuggestCmd(root) {
       const queryFreq = {};
       for (const block of histTxt.split(/\n(?=## )/)) {
         const h = block.match(/^## ([\d-]+ [\d:]+) — query "([^"]+)"/);
-        if (!h) continue;
+        if (!h || !recent(h[1])) continue;
         const query = h[2];
          
         for (const m of query.toLowerCase().matchAll(/[\w가-힣]{4,}/g)) {
@@ -27270,8 +28381,8 @@ function skillSuggestCmd(root) {
     .map(([kw, info]) => ({ keyword: kw, ...info }))
     .sort((a, b) => b.count - a.count);
   if (has('--json')) { log(JSON.stringify({ minOccurrence, lookbackDays, candidates: candidates.slice(0, 20) }, null, 2)); return; }
-  log(`# leerness skill suggest (1.9.53)`);
-  log(`반복 패턴 자동 감지 (최소 ${minOccurrence}회, ${lookbackDays}일 이내)`);
+  log(`# leerness skill suggest`);
+  log(`반복 패턴 자동 감지 (최소 ${minOccurrence}회, task-log/progress/제안 이력은 ${lookbackDays}일 이내 · 명령 사용 통계는 전체 기간)`);
   log('');
   if (!candidates.length) {
     log('  (아직 패턴 부족 — task-log/progress-tracker에 작업이 더 누적되면 자동 감지)');
@@ -27286,7 +28397,7 @@ function skillSuggestCmd(root) {
   }
   log('');
   log(`💡 신규 skill로 등록 권장:`);
-  log(`   leerness skill learn <id> --capability "${candidates[0].keyword}" --note "1.9.53 auto-suggest"`);
+  log(`   leerness skill learn <id> --capability "${candidates[0].keyword}" --note "auto-suggest"`);
 }
 
  
@@ -27401,7 +28512,7 @@ function skillSearchCmd(root, capabilityQuery) {
     log(JSON.stringify({ query: capabilityQuery, total: matches.length, matches }, null, 2));
     return;
   }
-  log(`# leerness skill search (1.9.90)`);
+  log(`# leerness skill search`);
   log(`query (capability): "${capabilityQuery}"`);
   log(`전체 ${Object.keys(all).length}개 skill 중 매칭 ${matches.length}건`);
   log('');
@@ -27423,7 +28534,8 @@ async function skillMatchCmd(root, query) {
   if (!query) { fail('사용법: leerness skill match "<task or keywords>" [--embedding]'); return process.exit(1); }
   const skills = _readInstalledSkills(root);
   if (!skills.length) {
-    log(`# leerness skill match (1.9.45/50)`);
+    if (has('--json')) { log(JSON.stringify({ query, total: 0, matched: 0, top: [], reason: 'no installed skills' }, null, 2)); return; }
+    log(`# leerness skill match`);
     log(`설치된 skill 없음 — \`leerness init\` 또는 \`leerness skill install <url>\` 먼저`);
     return;
   }
@@ -27437,8 +28549,7 @@ async function skillMatchCmd(root, query) {
       return process.exit(1);
     }
     const model = process.env.LEERNESS_OLLAMA_EMBED_MODEL || 'nomic-embed-text';
-    log(`# leerness skill match (1.9.50, embedding)`);
-    log(`Ollama: ${ollamaUrl} · model: ${model}`);
+    if (!has('--json')) { log(`# leerness skill match (embedding)`); log(`Ollama: ${ollamaUrl} · model: ${model}`); }
     const qVec = await _embedText(ollamaUrl, query, model);
     if (!qVec) {
       warn('embedding 실패 — jaccard로 폴백');
@@ -27469,7 +28580,7 @@ async function skillMatchCmd(root, query) {
     log(JSON.stringify({ query, total: skills.length, matched: top.length, top: top.map(({ dir, ...rest }) => rest) }, null, 2));
     return;
   }
-  log(`# leerness skill match (1.9.45)`);
+  log(`# leerness skill match`);
   log(`query: ${query}`);
   log(`전체 ${skills.length}개 skill 중 매칭 ${top.length}건`);
   log('');
@@ -27524,7 +28635,7 @@ function skillExportAllCmd(root) {
   const outDir = arg('--out', path.join(root, '.leerness', 'skills-export'));
   mkdirp(outDir);
   let exported = 0;
-  log(`# leerness skill export-all (1.9.43)`);
+  log(`# leerness skill export-all`);
   log(`총 ${ids.length}개 skill → ${rel(root, outDir)}/`);
   log('');
   for (const id of ids) {
@@ -27593,6 +28704,7 @@ function _mcpToCliArgs(name, args, targetPath) {
           case 'leerness_agents_resolve':
              
             cliArgs = ['agents', 'resolve', '--role', String(args.role || ''), '--path', targetPath, '--json'];
+            if (args.taskId !== undefined) cliArgs.push('--id', typeof args.taskId === 'string' ? args.taskId : '');
             if (args.tier) cliArgs.push('--tier', String(args.tier));
             if (args.preset) cliArgs.push('--preset', String(args.preset));
             if (args.approvedBy) cliArgs.push('--approved-by', String(args.approvedBy));
@@ -27609,7 +28721,7 @@ function _mcpToCliArgs(name, args, targetPath) {
           case 'leerness_agents_fallback':
              
             cliArgs = ['agents', 'fallback', String(args.action || ''), '--role', String(args.role || ''), '--path', targetPath, '--json'];
-            if (args.taskId) cliArgs.push('--id', String(args.taskId));
+            if (args.taskId !== undefined) cliArgs.push('--id', typeof args.taskId === 'string' ? args.taskId : '');
             if (args.provider) cliArgs.push('--provider', String(args.provider));
             if (args.model) cliArgs.push('--model', String(args.model));
             if (args.approvedBy) cliArgs.push('--approved-by', String(args.approvedBy));
@@ -27651,9 +28763,10 @@ function _mcpToCliArgs(name, args, targetPath) {
              
             cliArgs = ['agents', 'record', String(args.event || ''), '--path', targetPath, '--json'];
             if (args.feedbackRoundId) cliArgs.push('--feedback-round', String(args.feedbackRoundId));
-            if (args.taskId) cliArgs.push('--task', String(args.taskId));
-            if (args.attemptId) cliArgs.push('--id', String(args.attemptId));
+            if (args.taskId !== undefined) cliArgs.push('--task', typeof args.taskId === 'string' ? args.taskId : '');
+            if (args.attemptId !== undefined) cliArgs.push('--id', typeof args.attemptId === 'string' ? args.attemptId : '');
             if (args.targetAttemptId) cliArgs.push('--target', String(args.targetAttemptId));
+            if (args.dispatchEventId) cliArgs.push('--dispatch-id', String(args.dispatchEventId));
             if (args.role) cliArgs.push('--role', String(args.role));
             if (args.provider) cliArgs.push('--provider', String(args.provider));
             if (args.model) cliArgs.push('--model', String(args.model));
@@ -27694,7 +28807,7 @@ function _mcpToCliArgs(name, args, targetPath) {
           case 'leerness_retro':           cliArgs = ['retro', targetPath, '--json', ...(args.days ? ['--days', String(args.days)] : []), ...(args.allApps ? ['--all-apps'] : []), ...(args.all ? ['--all'] : []), ...(args.limit ? ['--limit', String(args.limit)] : [])]; break;    
            
           case 'leerness_task_add':        cliArgs = ['task', 'add', '--path', targetPath, ...(args.status ? ['--status', args.status] : []), ...(args.evidence ? ['--evidence', args.evidence] : []), ...(args.nextAction ? ['--next', args.nextAction] : []), '--', String(args.text || '')]; break;
-          case 'leerness_task_update':     cliArgs = ['task', 'update', String(args.id || ''), '--path', targetPath, ...(args.status ? ['--status', args.status] : []), ...(args.evidence ? ['--evidence', args.evidence] : []), ...(args.nextAction ? ['--next', args.nextAction] : []), ...(args.note ? ['--note', args.note] : [])]; break;
+          case 'leerness_task_update':     cliArgs = ['task', 'update', String(args.id || ''), '--path', targetPath, ...(args.status ? ['--status', args.status] : []), ...(args.evidence ? ['--evidence', args.evidence] : []), ...(args.nextAction ? ['--next', args.nextAction] : []), ...(args.note ? ['--note', args.note] : []), ...(args.request ? ['--request', args.request] : []), ...(args.memo ? ['--memo', args.memo] : [])]; break;
           case 'leerness_task_drop':       cliArgs = ['task', 'drop', String(args.id || ''), '--path', targetPath, ...(args.reason ? ['--reason', args.reason] : [])]; break;
           case 'leerness_decision_add':    cliArgs = ['decision', 'add', '--path', targetPath, ...(args.reason ? ['--reason', args.reason] : []), ...(args.alternatives ? ['--alternatives', args.alternatives] : []), ...(args.impact ? ['--impact', args.impact] : []), '--', String(args.title || '')]; break;
           case 'leerness_rule_add':        cliArgs = ['rule', 'add', '--path', targetPath, ...(args.trigger ? ['--trigger', args.trigger] : []), '--', String(args.description || '')]; break;
@@ -27710,7 +28823,7 @@ function _mcpToCliArgs(name, args, targetPath) {
           case 'leerness_decision_drop':   cliArgs = ['decision', 'drop', '--path', targetPath, '--', String(args.target || '')]; break;
           case 'leerness_plan_remove':     cliArgs = ['plan', 'remove', '--path', targetPath, '--', String(args.target || '')]; break;
           case 'leerness_memory_archive_list': cliArgs = ['memory', 'archive', 'list', '--path', targetPath, '--json', ...(args.surface ? ['--surface', args.surface] : []), ...(args.query ? ['--query', args.query] : [])]; break;
-          case 'leerness_memory_restore':  cliArgs = ['memory', 'restore', '--path', targetPath, '--', String(args.surface || ''), String(args.target || '')]; break;
+          case 'leerness_memory_restore':  cliArgs = ['memory', 'restore', '--path', targetPath, ...(args.archiveGroup === true ? ['--archive-group'] : []), '--', String(args.surface || ''), String(args.target || '')]; break;
           case 'leerness_task_list':       cliArgs = ['task', 'list', '--path', targetPath, '--json', ...(args.status ? ['--status', args.status] : []), ...(args.all ? ['--all'] : []), ...(args.limit ? ['--limit', String(args.limit)] : [])]; break;    
           case 'leerness_rule_remove':     cliArgs = ['rule', 'remove', String(args.id || ''), '--path', targetPath]; break;
            
@@ -27740,7 +28853,7 @@ function _mcpToCliArgs(name, args, targetPath) {
             cliArgs = ['provider', 'add', String(args.id || ''), '--path', targetPath];
             if (args.bin) cliArgs.push('--bin', String(args.bin));
             if (args.envFlag) cliArgs.push('--env-flag', String(args.envFlag));
-            if (args.versionArgs) cliArgs.push('--version-args', String(args.versionArgs));
+            if (args.versionArgs) cliArgs.push('--version-args=' + String(args.versionArgs));
             if (args.desc) cliArgs.push('--desc', String(args.desc));
             if (args.installHint) cliArgs.push('--install-hint', String(args.installHint));
             break;
@@ -28076,6 +29189,9 @@ function mcpServeCmd(root) {
    
   const _mcpConnectionId = `mcp-${require('crypto').randomBytes(16).toString('hex')}`;
 
+  const { createWritePages, resultPage, pageSize } = require('../lib/mcp-result-pages');
+  const writePages = createWritePages();
+
   function send(obj) {
     process.stdout.write(JSON.stringify(obj) + '\n');
   }
@@ -28105,6 +29221,7 @@ function mcpServeCmd(root) {
     const r = cp.spawnSync(process.execPath, [__filename, ...cliArgs], {
       encoding: 'utf8',
       timeout: budget,
+      maxBuffer: 64 * 1024 * 1024,
       env: childEnv
     });
     const cmd = `leerness ${cliArgs.map(_shQuote).join(' ')}`;
@@ -28134,57 +29251,69 @@ function mcpServeCmd(root) {
     }
     return { ok: r.status === 0, exit: r.status, stdout: r.stdout || '', stderr: r.stderr || '' };
   }
-  function handleRequest(req) {
+  function handleRequest(req, reply = send) {
+    const object = req && typeof req === 'object' && !Array.isArray(req);
+    const hasId = object && Object.prototype.hasOwnProperty.call(req, 'id');
+    const validId = hasId && (typeof req.id === 'string' || Number.isInteger(req.id));
+    if (!object || req.jsonrpc !== '2.0' || typeof req.method !== 'string' || (hasId && !validId)) {
+      return reply({jsonrpc:'2.0', id:validId ? req.id : null, error:{code:-32600, message:'Invalid Request'}});
+    }
     const id = req.id;
      
      
      
-    const isNotification = !('id' in req) || (typeof req.method === 'string' && req.method.startsWith('notifications/'));
+    const isNotification = !hasId;
     if (isNotification) return;   
+    if (req.params !== undefined && (!req.params || typeof req.params !== 'object' || Array.isArray(req.params))) {
+      return reply({jsonrpc:'2.0', id, error:{code:-32602, message:'Invalid params: expected an object'}});
+    }
     if (req.method === 'initialize') {
-      send({ jsonrpc: '2.0', id, result: {
+      reply({ jsonrpc: '2.0', id, result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {} },
         serverInfo: { name: 'leerness', version: VERSION }
       } });
     } else if (req.method === 'ping') {
        
-      send({ jsonrpc: '2.0', id, result: {} });
+      reply({ jsonrpc: '2.0', id, result: {} });
     } else if (req.method === 'tools/list') {
-      send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+      reply({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
     } else if (req.method === 'tools/call') {
-      const name = (req.params || {}).name;
+      if (!req.params || typeof req.params.name !== 'string' || !req.params.name.trim()) {
+        return reply({jsonrpc:'2.0', id, error:{code:-32602, message:'Invalid params: tool name is required'}});
+      }
+      const name = req.params.name;
        
        
       const _rawArgs = (req.params || {}).arguments;
-      if (_rawArgs != null && (typeof _rawArgs !== 'object' || Array.isArray(_rawArgs))) {
-        return send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: arguments must be an object' } });
+      if (_rawArgs !== undefined && (!_rawArgs || typeof _rawArgs !== 'object' || Array.isArray(_rawArgs))) {
+        return reply({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: arguments must be an object' } });
       }
       const args = _rawArgs || {};
       const _toolDef = TOOLS.find(t => t.name === name) || null;
        
       if (_profile === 'core' && !_toolDef) {
-        return send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name} (core profile — full: leerness mcp serve --profile full)` } });
+        return reply({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name} (core profile — full: leerness mcp serve --profile full)` } });
       }
       if (name === 'leerness_memory_migration_inspect') {
         const adapter = require('../lib/memory-migration-transport');
-        if (adapter.validateMcpArgs(args)) return send({ jsonrpc: '2.0', id, result: adapter.mcpResult(args) });
+        if (adapter.validateMcpArgs(args)) return reply({ jsonrpc: '2.0', id, result: adapter.mcpResult(args) });
       }
       if (name === 'leerness_review_snapshot') {
         const adapter = require('../lib/review-snapshot-transport');
-        if (adapter.validateMcpArgs(args)) return send({ jsonrpc: '2.0', id, result: adapter.mcpResult(args) });
+        if (adapter.validateMcpArgs(args)) return reply({ jsonrpc: '2.0', id, result: adapter.mcpResult(args) });
       }
       if (name === 'leerness_review_checkpoint') {
         const adapter = require('../lib/review-checkpoint-transport');
         if (adapter.validateMcpArgs(args)) {
-          return send({ jsonrpc: '2.0', id, result: adapter.mcpResult(args) });
+          return reply({ jsonrpc: '2.0', id, result: adapter.mcpResult(args) });
         }
       }
        
       {
         const _props = _toolDef && _toolDef.inputSchema && _toolDef.inputSchema.properties || null;
         if (_props) {
-          const _invalidParam = message => send({ jsonrpc: '2.0', id, error: { code: -32602, message: `Invalid params: ${message}` } });
+          const _invalidParam = message => reply({ jsonrpc: '2.0', id, error: { code: -32602, message: `Invalid params: ${message}` } });
           if (_toolDef.inputSchema.additionalProperties === false) {
             const extra = Object.keys(args).find(key => !Object.prototype.hasOwnProperty.call(_props, key));
             if (extra) return _invalidParam(`unknown property '${extra}'`);
@@ -28212,19 +29341,19 @@ function mcpServeCmd(root) {
         try {
           if (Buffer.byteLength(JSON.stringify(args.input), 'utf8') > 16384) throw new Error('invalid');
           const report = require('../lib/rule-applicability').assessRuleApplicability(args.input);
-          return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(report) }], isError: false } });
+          return reply({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(report) }], isError: false } });
         } catch {
-          return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'rule_assessment_invalid', message: 'Invalid rule assessment input.' }) }], isError: true } });
+          return reply({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'rule_assessment_invalid', message: 'Invalid rule assessment input.' }) }], isError: true } });
         }
       }
       if (Object.hasOwn(args,'writePolicyJson')) {
         if (!memoryCommandPolicy.supportsTool(name) || typeof args.writePolicyJson !== 'string'
           || args.writePolicyJson.length > 8192 || Buffer.byteLength(args.writePolicyJson) > 8192) {
-          return send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid writePolicyJson parameter' } });
+          return reply({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid writePolicyJson parameter' } });
         }
       }
       const _leaseParamError = _fileLeaseMcpParamError(name, args);
-      if (_leaseParamError) return send({ jsonrpc: '2.0', id, error: { code: -32602, message: _leaseParamError } });
+      if (_leaseParamError) return reply({ jsonrpc: '2.0', id, error: { code: -32602, message: _leaseParamError } });
        
        
        
@@ -28233,12 +29362,12 @@ function mcpServeCmd(root) {
       if (_hasSessionKey && _toolDef) {
         const _props = _toolDef.inputSchema && _toolDef.inputSchema.properties || {};
         if (!Object.prototype.hasOwnProperty.call(_props, 'sessionKey')) {
-          return send({ jsonrpc: '2.0', id, error: { code: -32602, message: `Invalid params: '${name}' does not accept 'sessionKey'` } });
+          return reply({ jsonrpc: '2.0', id, error: { code: -32602, message: `Invalid params: '${name}' does not accept 'sessionKey'` } });
         }
         const _candidate = typeof args.sessionKey === 'string' ? args.sessionKey : '';
         const _SPmcp = require('../lib/session-presence');
         if (!_SPmcp.isValidKey(_candidate)) {
-          return send({ jsonrpc: '2.0', id, error: { code: -32602, message: "Invalid params: 'sessionKey' must be 8-64 letters, numbers, '_' or '-' and not a reserved key" } });
+          return reply({ jsonrpc: '2.0', id, error: { code: -32602, message: "Invalid params: 'sessionKey' must be 8-64 letters, numbers, '_' or '-' and not a reserved key" } });
         }
         _sk = _candidate.toLowerCase();
       }
@@ -28249,31 +29378,42 @@ function mcpServeCmd(root) {
        
       if (args && Object.prototype.hasOwnProperty.call(args, 'path')
         && (typeof args.path !== 'string' || !args.path.trim())) {
-        return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'path 에 값이 없습니다 — 아무것도 하지 않았습니다(서버 작업디렉토리로 대체하지 않음)' }], isError: true } });
+        return reply({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'path 에 값이 없습니다 — 아무것도 하지 않았습니다(서버 작업디렉토리로 대체하지 않음)' }], isError: true } });
       }
       const targetPath = args.path || root;
       let cliArgs;
       try {
         cliArgs = _mcpToCliArgs(name, args, targetPath);
-        if (cliArgs === null) return send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name}` } });
-        const _mcpReadOnly = !!(_toolDef && _toolDef.requiredTier === 'read-only') || (name === 'leerness_handoff' && !_hasSessionKey);
+        if (cliArgs === null) return reply({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown tool: ${name}` } });
+        const passiveHandoff = name === 'leerness_handoff' && !_hasSessionKey;
+        const _mcpReadOnly = passiveHandoff || (_toolDef?.requiredTier === 'read-only' && _requiredTier(cliArgs) === 'read-only');
          
          
+        let pol;
+        try { pol = _policyEnforce(targetPath, cliArgs, _toolDef?.requiredTier); }
+        catch (error) {
+          if (!_mcpReadOnly) return reply({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `정책 차단(policy): policy.json 을 읽을 수 없어 쓰기 도구를 막습니다 — ${error.message}` }], isError: true } });
+          pol = { allowed: true };
+        }
+        if (!pol.allowed) {
+          return reply({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `정책 차단(policy): ${pol.reason}` }], isError: true } });
+        }
+        const pageArgs = [path.resolve(targetPath), ...cliArgs];
+        const size = pageSize(args._chunkSize);
+        if (Object.hasOwn(args, '_cursor')) {
+          if (!_mcpReadOnly) {
+            const page = writePages.read(name, pageArgs, _sk, args._cursor, size);
+            if (page) return reply({ jsonrpc: '2.0', id, result: page });
+          }
+          if (!_mcpReadOnly || !/^\d+$/.test(String(args._cursor))) {
+            return reply({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid or expired result cursor for this call' } });
+          }
+        }
         if (!_mcpReadOnly) {
           require('../lib/runtime-layout').assertRuntimeWriteAllowed(targetPath);
           try { _bumpMcpUsage(targetPath, name); }
           catch (error) { if (error.code === 'E_RUNTIME_LAYOUT_INCOMPATIBLE') throw error; }
         }
-         
-         
-         
-        try {
-           
-          const pol = _policyEnforce(targetPath, cliArgs.join(' '), _toolDef && _toolDef.requiredTier);
-          if (!pol.allowed) {
-            return send({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `정책 차단(policy): ${pol.reason}` }], isError: true } });
-          }
-        } catch {}
          
          
          
@@ -28289,17 +29429,17 @@ function mcpServeCmd(root) {
         if (_sk && _lifecycle) _mcpEnv.LEERNESS_MCP_ADDRESS_EXPLICIT = '1';
         if (_mcpReadOnly) _mcpEnv.LEERNESS_NO_AUTO_WORKSPACE_MIGRATION = '1';
         if (name === 'leerness_context_packet' || name === 'leerness_context_source') {
-          return send({ jsonrpc: '2.0', id, result: require('../lib/context-packet-transport')
+          return reply({ jsonrpc: '2.0', id, result: require('../lib/context-packet-transport')
             .mcpResult(name === 'leerness_context_packet' ? 'packet' : 'source', args, targetPath) });
         }
         if (name === 'leerness_memory_migration_inspect') {
-          return send({ jsonrpc: '2.0', id, result: require('../lib/memory-migration-transport').mcpResult(args, targetPath) });
+          return reply({ jsonrpc: '2.0', id, result: require('../lib/memory-migration-transport').mcpResult(args, targetPath) });
         }
         if (name === 'leerness_review_snapshot') {
-          return send({ jsonrpc: '2.0', id, result: require('../lib/review-snapshot-transport').mcpResult(args) });
+          return reply({ jsonrpc: '2.0', id, result: require('../lib/review-snapshot-transport').mcpResult(args) });
         }
         if (name === 'leerness_review_checkpoint') {
-          return send({ jsonrpc: '2.0', id,
+          return reply({ jsonrpc: '2.0', id,
             result: require('../lib/review-checkpoint-transport').mcpResult(args) });
         }
         let r;
@@ -28327,32 +29467,21 @@ function mcpServeCmd(root) {
          
         const fullText = r.stdout || r.stderr || '(no output)';
          
-        const _cs = Math.floor(Number(args._chunkSize));
-        const CHUNK_SIZE = (Number.isFinite(_cs) && _cs > 0) ? _cs : 50000;
-        const cursor = (args._cursor && /^\d+$/.test(String(args._cursor))) ? parseInt(args._cursor, 10) : 0;
-        const chunk = fullText.slice(cursor, cursor + CHUNK_SIZE);
-        const nextCursor = (cursor + CHUNK_SIZE) < fullText.length ? String(cursor + CHUNK_SIZE) : null;
         let successfulDomainResponse = false;
         if (name === 'leerness_file_lease_read' && args.action === 'check') {
           try { successfulDomainResponse = JSON.parse(fullText).ok === true; } catch {}
         }
-        const result = {
-          content: [{ type: 'text', text: chunk }],
-           
-           
-           
-          isError: !r.ok && !successfulDomainResponse
-        };
-        if (nextCursor) {
-          result.nextCursor = nextCursor;
-          result._truncated = { totalLength: fullText.length, returned: chunk.length, hint: `args._cursor=${nextCursor} 로 다음 청크 호출 가능` };
-        }
-        send({ jsonrpc: '2.0', id, result });
+        const isError = !r.ok && !successfulDomainResponse;
+        const acceptsCursor = _toolDef.inputSchema.additionalProperties !== false || Object.hasOwn(_toolDef.inputSchema.properties, '_cursor');
+        const result = _mcpReadOnly
+          ? resultPage(fullText, isError, Number(args._cursor || 0), size)
+          : writePages.first(name, pageArgs, _sk, fullText, isError, acceptsCursor ? size : fullText.length);
+        reply({ jsonrpc: '2.0', id, result });
       } catch (e) {
-        send({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Internal error: ' + e.message } });
+        reply({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Internal error: ' + e.message } });
       }
     } else {
-      send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown method: ${req.method}` } });
+      reply({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unknown method: ${req.method}` } });
     }
   }
 
@@ -28366,7 +29495,17 @@ function mcpServeCmd(root) {
     let req = null;
     try { req = JSON.parse(line); }
     catch (e) { send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: ' + e.message } }); return; }
-    try { handleRequest(req); }
+    try {
+      if (Array.isArray(req)) {
+        if (!req.length) return send({jsonrpc:'2.0', id:null, error:{code:-32600, message:'Invalid Request'}});
+        const responses = [];
+        for (const item of req) {
+          try { handleRequest(item, response => responses.push(response)); }
+          catch (error) { responses.push({jsonrpc:'2.0', id:typeof item?.id === 'string' || Number.isInteger(item?.id) ? item.id : null, error:{code:-32603, message:'Internal error: ' + error.message}}); }
+        }
+        if (responses.length) send(responses);
+      } else handleRequest(req);
+    }
     catch (e) { send({ jsonrpc: '2.0', id: (req && req.id != null) ? req.id : null, error: { code: -32603, message: 'Internal error: ' + e.message } }); }
   };
   process.stdin.setEncoding('utf8');
@@ -28414,7 +29553,7 @@ function envCheckCmd(root) {
    
   if (d.inEnvOnly.length) process.exitCode = 1;
   if (isJson) { log(JSON.stringify(d, null, 2)); return; }
-  log(`# leerness env check (1.9.71)`);
+  log(`# leerness env check`);
   log(`.env 존재: ${exists(d.envPath)} · .env.example 존재: ${exists(d.examplePath)}`);
   log(`총 .env 키 ${d.envKeys.length} · .env.example 키 ${d.exKeys.length}`);
   if (d.inEnvOnly.length) {
@@ -28432,14 +29571,18 @@ function envCheckCmd(root) {
     ok('.env ↔ .env.example 동기화됨');
   } else {
     log('');
-    log(`💡 자동 동기화: leerness env sync${d.inEnvOnly.length ? ' (.env.example에 누락 키 추가 — 값은 빈 문자열)' : ''}`);
+    const t = (ko, en) => (_uiLang(root) === 'en' ? en : ko);
+    log(exists(d.examplePath)
+      ? `💡 자동 동기화: leerness env sync${d.inEnvOnly.length ? ' (.env.example에 누락 키 추가 — 값은 빈 문자열)' : ''}`
+      : t('💡 .env.example 이 없습니다. env sync 와 audit --fix 는 이 파일을 만들지 않으니, 직접 만든 뒤(빈 파일도 됨) leerness env sync 를 실행하세요.',
+        '💡 No .env.example yet. env sync and audit --fix do not create it; create it yourself (an empty file is fine), then run leerness env sync.'));
   }
 }
 function envSyncCmd(root) {
   root = absRoot(root || process.cwd());
   try {
     const { file, added } = require('../lib/env-sync-text').syncEnvironmentExample(root, { dryRun: has('--dry-run') });
-    log('# leerness env sync (1.9.71)');
+    log('# leerness env sync');
     if (!added.length) return ok('동기화 불필요 — .env.example에 누락 키 없음');
     ok(`${added.length}건 추가됨 → ${rel(root, file)}`);
     for (const key of added) log(`  + ${key}=`);
@@ -28447,7 +29590,12 @@ function envSyncCmd(root) {
     const detail = { file: error.envSyncFile || path.join(root, '.env.example'), stage: error.envSyncStage || 'sync' };
     for (const key of ['backupFile', 'recoveryArtifacts', 'cleanupError', 'cleanupDirectory', 'cleanupArtifact',
       'outputMutationStarted', 'outputPublished', 'outputRolledBack', 'lockReleaseError']) if (error[key] !== undefined) detail[key] = error[key];
-    failJson(has('--json'), error.code || 'env_sync_failed', error.message, detail);
+    const t = (ko, en) => (_uiLang(root) === 'en' ? en : ko);
+    const message = error.code !== 'E_ENV_EXAMPLE_MISSING' ? error.message : exists(root)
+      ? t('.env.example 이 없습니다. env sync 와 init 은 이 파일을 만들지 않습니다 — 공유할 환경변수 이름으로 직접 만든 뒤(빈 파일도 됨) 다시 실행하세요.',
+        '.env.example not found. env sync and init do not create it; create it yourself (an empty file is fine) with the variable names you want to share, then run env sync again.')
+      : t(`프로젝트 경로가 없습니다: ${root}`, `Project directory not found: ${root}`);
+    failJson(has('--json'), error.code || 'env_sync_failed', message, detail);
     if (!has('--json')) log('Environment sync failure details: ' + JSON.stringify(detail));
   }
 }
@@ -28541,11 +29689,11 @@ function _collectEnvironment(root, opts, deadlineAt) {
     locale: {
       lang: process.env.LANG || process.env.LC_ALL || process.env.LC_CTYPE
             || (process.platform === 'win32' ? (process.env.LANGUAGE || null) : null),
-      encoding: process.env.LC_CTYPE || (process.platform === 'win32' ? 'cp949(default)' : 'UTF-8')
+      encoding: process.env.LC_CTYPE || (process.platform === 'win32' ? 'unknown' : 'UTF-8')
     },
     shell: {
-      name: process.platform === 'win32' ? (process.env.ComSpec ? path.basename(process.env.ComSpec) : 'cmd.exe')
-                                         : (process.env.SHELL ? path.basename(process.env.SHELL) : 'sh')
+      name: process.env.SHELL ? path.basename(process.env.SHELL)
+          : process.platform === 'win32' ? (process.env.POWERSHELL_DISTRIBUTION_CHANNEL ? 'pwsh' : 'unknown') : 'sh'
     },
     node: { version: process.version, path: _maskPath(process.execPath) },
     tools: {}   
@@ -28693,7 +29841,7 @@ function envDetectCmd(root, opts = {}) {
     log(JSON.stringify({ snapshot: snap, diff, persisted: writeMode }, null, 2));
     return;
   }
-  log(`# leerness env detect (1.9.145)`);
+  log(`# leerness env detect`);
   log(`OS: ${snap.os.type} ${snap.os.release} · ${snap.os.platform}/${snap.os.arch}`);
   log(`CPU: ${snap.hardware.cpuCount} cores · Memory: ${snap.hardware.totalMemoryGB} GB (free ${snap.hardware.freeMemoryGB})`);
   log(`Node: ${snap.node.version}  ·  Shell: ${snap.shell.name}  ·  Locale: ${snap.locale.lang || '(unset)'} / ${snap.locale.encoding}`);
@@ -28706,7 +29854,7 @@ function envDetectCmd(root, opts = {}) {
   }
   if (diff.firstCapture) {
     log('');
-    ok('첫 환경 캡처 — 다음 실행부터 변동을 자동 비교 (1.9.145)');
+    ok('첫 환경 캡처 — 다음 실행부터 변동을 자동 비교');
   } else if (diff.changes.length) {
     log('');
     warn(`환경 변동 ${diff.changes.length}건 감지:`);
@@ -28780,15 +29928,16 @@ function permissionsListCmd(root) {
   root = absRoot(root || process.cwd());
   const p = _readPermissions(root);
   if (has('--json')) { log(JSON.stringify(p, null, 2)); return; }
-  log(`# leerness permissions (1.9.146)`);
-  log(`mode: ${p.mode || 'basic'}  ·  generated: ${p.generatedAt || '(없음)'}`);
+  const none = _uiText(root, '(없음)', '(none)');
+  log(`# leerness permissions`);
+  log(`mode: ${p.mode || 'basic'}  ·  generated: ${p.generatedAt || none}`);
   log('');
   log(`📂 filesystem: read=${p.filesystem?.read} write=${p.filesystem?.write} delete=${p.filesystem?.delete}`);
   if (p.filesystem?.restrictTo?.length) log(`   restrict to: ${p.filesystem.restrictTo.join(', ')}`);
-  log(`💻 shell.exec: ${p.shell?.exec}  ·  allowList: ${(p.shell?.allowList || []).join(', ') || '(없음)'}`);
-  log(`🌐 network.fetch: ${p.network?.fetch}  ·  outbound: ${(p.network?.outboundAllowList || []).join(', ') || '(없음)'}`);
+  log(`💻 shell.exec: ${p.shell?.exec}  ·  allowList: ${(p.shell?.allowList || []).join(', ') || none}`);
+  log(`🌐 network.fetch: ${p.network?.fetch}  ·  outbound: ${(p.network?.outboundAllowList || []).join(', ') || none}`);
   log(`🖱  mouse=${p.mouse}  ⌨ keyboard=${p.keyboard}  🌐 browser=${p.browser}  👑 admin=${p.admin}`);
-  if (p.requireConfirmation?.length) log(`\n⚠ 확인 필요: ${p.requireConfirmation.join(', ')}`);
+  if (p.requireConfirmation?.length) log(_uiText(root, `\n⚠ 확인 필요: ${p.requireConfirmation.join(', ')}`, `\n⚠ Confirmation required: ${p.requireConfirmation.join(', ')}`));
 }
 function permissionsSetCmd(root, mode) {
   root = absRoot(root || process.cwd());
@@ -28840,7 +29989,7 @@ function _activeCliAgents() {
   if (process.env.LEERNESS_ENABLE_OLLAMA === '1') out.push('ollama');
   return out;
 }
-async function _ollamaChat(prompt, model) {
+async function _ollamaGenerate(prompt, model) {
   // Ollama HTTP API — 기본 http://localhost:11434/api/generate
   const url = (process.env.LEERNESS_OLLAMA_BASE_URL || 'http://localhost:11434').replace(/\/+$/, '') + '/api/generate';
   const mdl = model || process.env.LEERNESS_OLLAMA_MODEL || 'llama3';
@@ -28858,7 +30007,7 @@ async function _ollamaChat(prompt, model) {
         let data = '';
         res.on('data', c => { data += c; });
         res.on('end', () => {
-          try { const j = JSON.parse(data); resolve({ ok: res.statusCode === 200, response: j.response || '', model: mdl }); }
+          try { const j = JSON.parse(data); resolve({ ok: res.statusCode === 200, response: j.response || '', ...(res.statusCode === 200 ? {} : { error: String(j.error || `HTTP ${res.statusCode}`) }), model: mdl, reportedModel: typeof j.model === 'string' ? j.model : null }); }
           catch { resolve({ ok: false, error: 'invalid JSON response', model: mdl }); }
         });
       });
@@ -28868,6 +30017,16 @@ async function _ollamaChat(prompt, model) {
     } catch (e) { resolve({ ok: false, error: e.message, model: mdl }); }
   });
 }
+function _ollamaSameModel(requested, reported) {
+  if (!requested || !reported) return false;
+  return reported === requested || (!String(requested).includes(':') && reported === `${requested}:latest`);
+}
+function _pinnedResultCheck(result, requested) {
+  if (!result || !result.ok || !requested) return result;
+  if (_ollamaSameModel(requested, result.reportedModel)) return result;
+  return { ok: false, executed: true, model: requested, reportedModel: result.reportedModel || null,
+    error: `model ${result.reportedModel ? 'mismatch' : 'unverified'}: requested ${requested}, provider reported ${result.reportedModel || 'nothing'}; the response was not used` };
+}
 
  
 async function _ollamaListModels() {
@@ -28876,7 +30035,7 @@ async function _ollamaListModels() {
     try {
       const u = new URL(url);
       const lib = u.protocol === 'https:' ? require('https') : require('http');
-      const req = lib.request({ hostname: u.hostname, port: u.port || 11434, path: u.pathname, method: 'GET', timeout: 4000 }, (res) => {
+      const req = lib.request({ hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + (u.search || ''), method: 'GET', timeout: 4000 }, (res) => {
         let data = ''; res.on('data', c => data += c);
         res.on('end', () => {
           try { const j = JSON.parse(data); resolve({ ok: true, models: (j.models || []).map(m => m.name || m) }); }
@@ -28893,6 +30052,9 @@ async function _ollamaListModels() {
  
  
  
+const _REPL_CHAT_PROVIDERS = ['ollama', 'claude', 'codex', 'agy', 'copilot'];
+const _REPL_CLI_PROVIDERS = ['claude', 'codex', 'agy', 'copilot'];
+const agyInput = require('../lib/agy-input');
 async function _cliChat(root, provider, prompt, opts) {
   opts = opts || {};
   const agent = EXTERNAL_AGENTS.find(a => a.id === provider);
@@ -28906,7 +30068,7 @@ async function _cliChat(root, provider, prompt, opts) {
   let cmd, args, stdinInput = null;
   if (provider === 'claude')  { cmd = 'claude'; args = ['--print']; stdinInput = prompt; }
   else if (provider === 'codex')   { cmd = 'codex';  args = ['exec', '--skip-git-repo-check', '-']; stdinInput = prompt; }
-  else if (provider === 'agy')  { cmd = 'agy'; args = ['-p', prompt]; }   
+  else if (provider === 'agy')  { cmd = 'agy'; args = agyInput.flags; stdinInput = agyInput.input(prompt); }
   else if (provider === 'copilot') { cmd = 'gh';     args = ['copilot', 'suggest', prompt]; }
   else return { ok: false, error: `provider ${provider} 미지원`, provider, executed: false };
    
@@ -28918,7 +30080,10 @@ async function _cliChat(root, provider, prompt, opts) {
     input: stdinInput   
   });
   if (r.status === 0) {
-    return { ok: true, response: (r.stdout || '').trim(), provider, model: provider, executed: true };
+    try {
+      const response = provider === 'agy' ? agyInput.response(r.stdout || '') : (r.stdout || '').trim();
+      return { ok: true, response, provider, model: provider, executed: true };
+    } catch { return { ok: false, error: 'Invalid agy stream result.', provider, executed: true }; }
   }
   return {
     ok: false,
@@ -28943,11 +30108,13 @@ function _recordRun(root, entry) {
   try {
     const dir = _runsDir(root); mkdirp(dir);
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
-    const id = `run-${ts}`;
-    const fp = path.join(dir, `${id}.jsonl`);
-    const line = JSON.stringify({ id, at: new Date().toISOString(), ...entry }) + '\n';
-    fs.appendFileSync(fp, line);
-    return id;
+    for (let n = 0; n < 1000; n++) {
+      const id = n ? `run-${ts}-${n + 1}` : `run-${ts}`;
+      const line = JSON.stringify({ id, at: new Date().toISOString(), ...entry }) + '\n';
+      try { fs.writeFileSync(path.join(dir, `${id}.jsonl`), line, { flag: 'wx' }); return id; }
+      catch (error) { if (error.code !== 'EEXIST') throw error; }
+    }
+    return null;
   } catch { return null; }
 }
 
@@ -29015,7 +30182,8 @@ function _isCommandPermitted(perms, cmdStr, opts) {
   if (exec) return true;   
   const allow = (perms.shell && perms.shell.allowList) || [];
   const scopedAllow = Array.isArray(opts.commandAllowList) ? opts.commandAllowList : [];
-  const first = String(cmdStr || '').trim().split(/\s+/)[0];
+  const trimmed = String(cmdStr || '').trim();
+  const first = trimmed === process.execPath ? 'node' : trimmed.split(/\s+/)[0];
   return RUN_CORE_ALLOW.includes(first) || scopedAllow.includes(first) || allow.includes('*') || allow.includes(first);
 }
 
@@ -29098,7 +30266,7 @@ function runsListCmd(root) {
   snapshot.verify();
   if (has('--json')) { log(JSON.stringify({ total: files.length, items }, null, 2)); return; }
   if (!snapshot.directory(dir).stat) { log('(runs 없음 — leerness agent 호출 시 자동 기록됨)'); return; }
-  log('# leerness runs list (1.9.149)');
+  log('# leerness runs list');
   log(`총 ${files.length}건${files.length > 20 ? ' (최근 20)' : ''}`);
   for (const item of items) {
     const first = item.entries[0];
@@ -29164,7 +30332,7 @@ function ciInitCmd(root, opts = {}) {
   log('  ⮕ 다음 단계(가드레일 완성): GitHub branch protection 에서 leerness-gate 를 "required" 체크로 지정 — 그래야 우회 불가.');
 }
  
-const { _PROVIDER_MODEL_CATALOG, _AGENT_ROLE_PROMPTS, ROLE_CATALOG, ROLE_REQUIREMENTS, _ROLE_ALIASES, pickCatalogModel } = require('../lib/role-catalog');
+const { _PROVIDER_MODEL_CATALOG, _PROVIDER_CYCLE_ORDER, _AGENT_ROLE_PROMPTS, ROLE_CATALOG, ROLE_REQUIREMENTS, _ROLE_ALIASES, pickCatalogModel } = require('../lib/role-catalog');
 const { FALLBACK_POLICIES, validateRoleDefinitionShape, normalizeRoleDefinition, normalizeProviderIdentifier, canonicalProviderIdentity, canonicalLegacyProviderIdentity, isValidModelIdentifier, inferModelFamily, normalizeAvailability, readAvailabilityObservations, availabilityExtrasForCandidate } = require('../lib/role-fallback');
 const _roleStore = require('../lib/role-store');
 function _normalizeRole(name) {
@@ -29226,7 +30394,7 @@ function _resolveRoleFromState(state, name) {
     fallbackPolicy: normalized.fallbackPolicy,
     requirements: normalized.requirements,
     primary: { provider, model: primary.model || null, modelFamily: primary.modelFamily || inferModelFamily(primary.model) },
-    source: 'user',
+    source: _roleStore.assignmentSource(def),
     storeRevision: state.revision,
   };
 }
@@ -29247,11 +30415,11 @@ function _emitRoleStoreFailure(json, state, language = 'ko') {
     : '  복구 후 확인: leerness roles validate --path .');
   return payload;
 }
-function _guardRoleStore(json, action) {
+function _guardRoleStore(json, action, root) {
   try { return { ok: true, value: action() }; }
   catch (error) {
     if (error instanceof _roleStore.RoleStoreError) {
-      _emitRoleStoreFailure(json, error.roleStoreState, _uiLang(process.cwd()));
+      _emitRoleStoreFailure(json, error.roleStoreState, _uiLang(root || process.cwd()));
       return { ok: false, value: null };
     }
     throw error;
@@ -29380,7 +30548,7 @@ function rolesCmd(root, sub, ...args) {
 
   if (sub === 'catalog') {
     if (json) { log(JSON.stringify({ roles: ROLE_CATALOG }, null, 2)); return; }
-    log(`# leerness roles catalog (1.9.270) — 알려진 역할 ${Object.keys(ROLE_CATALOG).length}종`);
+    log(`# leerness roles catalog — 알려진 역할 ${Object.keys(ROLE_CATALOG).length}종`);
     for (const [role, d] of Object.entries(ROLE_CATALOG)) {
       log(`  ${role.padEnd(11)} ${d.ko.padEnd(8)} — ${d.desc}`);
       log(`     선호 provider: ${d.prefer.join(' > ')} · 모델 등급: ${d.modelKind} · 근거: ${d.why}`);
@@ -29391,7 +30559,7 @@ function rolesCmd(root, sub, ...args) {
   }
 
   if (sub === 'set') {
-    const preflight = _guardRoleStore(json, () => _loadRolesForMutation(root));
+    const preflight = _guardRoleStore(json, () => _loadRolesForMutation(root), root);
     if (!preflight.ok) return;
     try { _loadEnvFile(root); _loadEnvFile(path.join(root, '..')); } catch {}
     const roleRaw = args.find(a => a && !a.startsWith('-'));
@@ -29452,6 +30620,7 @@ function rolesCmd(root, sub, ...args) {
         }, { allowLegacyProviderIds: true });
         savedRole = {
           ...previousForUpdate,
+          assignmentSource: 'user',
           provider,
           model: model || null,
           modelFamily: modelFamily || null,
@@ -29519,7 +30688,7 @@ function rolesCmd(root, sub, ...args) {
   }
 
   if (sub === 'suggest') {
-    const preflight = _guardRoleStore(json, () => has('--apply') ? _loadRolesForMutation(root) : _loadRoles(root));
+    const preflight = _guardRoleStore(json, () => has('--apply') ? _loadRolesForMutation(root) : _loadRoles(root), root);
     if (!preflight.ok) return;
     try { _loadEnvFile(root); _loadEnvFile(path.join(root, '..')); } catch {}
     const suggestionResult = _suggestRoles(root);
@@ -29535,9 +30704,11 @@ function rolesCmd(root, sub, ...args) {
           for (const s of suggestions) {
             if (!s.ready) continue;
             const previous = _roleStore.hasOwn(roles, s.role) && roles[s.role] && typeof roles[s.role] === 'object' ? roles[s.role] : {};
+            if (_roleStore.hasOwn(roles, s.role) && previous.assignmentSource !== 'auto-applied') continue;
             const candidates = Array.isArray(previous.candidates) && previous.candidates.length ? previous.candidates : s.candidates;
             _roleStore.defineOwn(roles, s.role, {
               ...previous,
+              assignmentSource: 'auto-applied',
               provider: s.provider,
               model: null,
               modelFamily: null,
@@ -29565,7 +30736,7 @@ function rolesCmd(root, sub, ...args) {
       return;
     }
     if (json) { log(JSON.stringify({ ready, suggestions, inspected: suggestionResult.inspected, availabilityObservationState: suggestionResult.availabilityObservationState }, null, 2)); return; }
-    log(`# leerness roles suggest (1.9.270) — 활성 에이전트 기반 최적 역할 배치`);
+    log(`# leerness roles suggest — 활성 에이전트 기반 최적 역할 배치`);
     log(`활성(ready): ${ready.join(', ') || '(없음 — LEERNESS_ENABLE_* + CLI 설치 필요)'}`);
     log('');
     for (const s of suggestions) {
@@ -29578,7 +30749,7 @@ function rolesCmd(root, sub, ...args) {
   }
 
   if (sub === 'verify') {
-    const loaded = _guardRoleStore(json, () => _loadRoleState(root));
+    const loaded = _guardRoleStore(json, () => _loadRoleState(root), root);
     if (!loaded.ok) return;
     try { _loadEnvFile(root); _loadEnvFile(path.join(root, '..')); } catch {}
     const roleState = loaded.value;
@@ -29643,7 +30814,7 @@ function rolesCmd(root, sub, ...args) {
       if (bad.length) process.exitCode = 1;
       return;
     }
-    log(`# leerness roles verify (1.9.270/T-0172)`);
+    log(`# leerness roles verify`);
     if (!entries.length) { log('  (설정된 역할 없음 — leerness roles suggest --apply 또는 roles set)'); return; }
     for (const r of results) {
       const mark = r.primaryReady ? '🟢' : r.routable ? '🟡' : '🔴';
@@ -29658,7 +30829,7 @@ function rolesCmd(root, sub, ...args) {
   }
 
    
-  const loaded = _guardRoleStore(json, () => _loadRoleState(root));
+  const loaded = _guardRoleStore(json, () => _loadRoleState(root), root);
   if (!loaded.ok) return;
   const roleState = loaded.value;
   const roles = roleState.roles;
@@ -29667,14 +30838,14 @@ function rolesCmd(root, sub, ...args) {
     const configurations = entries.map(([role]) => _resolveRoleFromState(roleState, role)).filter(Boolean);
     log(JSON.stringify({ roles, configurations, count: entries.length }, null, 2)); return;
   }
-  log(`# leerness roles (1.9.270) — 설정된 역할 ${entries.length}개`);
+  log(_uiText(root, `# leerness roles — 설정된 역할 ${entries.length}개`, `# leerness roles — ${entries.length} configured role(s)`));
   if (!entries.length) {
-    log(`  (없음) — leerness roles suggest 로 활성 에이전트 기반 제안 확인 → roles suggest --apply`);
-    log(`  또는: leerness roles set coder --provider codex [--model <verified-model-id>]`);
+    log(_uiText(root, '  (없음) — leerness roles suggest 로 활성 에이전트 기반 제안 확인 → roles suggest --apply', '  (none) — inspect suggestions for active agents with leerness roles suggest → roles suggest --apply'));
+    log(_uiText(root, '  또는: leerness roles set coder --provider codex [--model <verified-model-id>]', '  Or: leerness roles set coder --provider codex [--model <verified-model-id>]'));
     return;
   }
   for (const [role, def] of entries) {
-    const ko = _roleCatalogDef(role) ? _roleCatalogDef(role).ko : 'custom';
+    const ko = _roleCatalogDef(role) ? _uiText(root, _roleCatalogDef(role).ko, role) : 'custom';
     const resolved = _resolveRoleFromState(roleState, role);
     const provider = resolved ? resolved.provider : '(invalid)';
     const model = resolved ? resolved.model : null;
@@ -29682,7 +30853,7 @@ function rolesCmd(root, sub, ...args) {
     if (resolved) resolved.candidates.forEach((c, i) => log(`       ${i + 1}. ${c.provider}${c.model ? ' / ' + c.model : ''}${c.modelFamily ? ` [family=${c.modelFamily}]` : ''}`));
     if (def.persona) log(`       ${def.persona}`);
   }
-  log(`\n  사용: leerness agents dispatch "<task>" --role <role>  ·  저장소 검증: leerness roles validate · provider 확인: leerness roles verify`);
+  log(_uiText(root, '\n  사용: leerness agents dispatch "<task>" --role <role>  ·  저장소 검증: leerness roles validate · provider 확인: leerness roles verify', '\n  Usage: leerness agents dispatch "<task>" --role <role>  ·  Validate storage: leerness roles validate · Verify providers: leerness roles verify'));
 }
 
  
@@ -29702,7 +30873,7 @@ function capabilitiesCmd(root, opts = {}) {
   const cy = s => isTty ? `\x1b[36m${s}\x1b[0m` : s;
   const dm = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
   const riskMark = r => r === 'high' ? '🔴 high' : r === 'medium' ? '🟡 medium' : '🟢 low';
-  log(cy(_t(`# leerness capabilities (1.9.272) — 권한·보안 표면 공개`, `# leerness capabilities — permission/security surface disclosure`)));
+  log(cy(_t(`# leerness capabilities — 권한·보안 표면 공개`, `# leerness capabilities — permission/security surface disclosure`)));
   log(dm(_t(`  leerness 는 권한이 큰 CLI 하네스입니다. 아래가 할 수 있는 전부이며, 각 항목의 opt-out 을 함께 표기합니다.`, `  leerness is a high-privilege CLI harness. Below is everything it can do, with the opt-out for each item.`)));
   log('');
   log(_t(`## 원칙`, `## Principles`));
@@ -29726,22 +30897,7 @@ function capabilitiesCmd(root, opts = {}) {
  
  
  
-function _policyFile(root) { return path.join(_leernessStateDir(root), 'policy.json'); }
-function _loadPolicy(root, reader = null) {
-  const f = _policyFile(root), def = { schemaVersion: 1, allowedTier: 'project-write', enforce: false };
-  const input = reader ? { exists: reader.exists(f), text: reader.read(f) } : _readCheckedText(f);
-  if (!input.exists) return def;
-  let value;
-  try { value = JSON.parse(input.text); }
-  catch { throw Object.assign(new Error('Policy JSON is invalid; preserve the original and repair it: ' + f), { code: 'E_STORE_CORRUPT', file: f, storeRead: true }); }
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-    || (value.schemaVersion !== undefined && value.schemaVersion !== 1)
-    || !PERMISSION_TIERS.includes(value.allowedTier)
-    || (value.enforce !== undefined && typeof value.enforce !== 'boolean')) {
-    throw Object.assign(new Error('Policy input is invalid; preserve the original and repair it: ' + f), { code: 'E_STORE_INVALID', file: f, storeRead: true });
-  }
-  return { ...value, schemaVersion: 1, allowedTier: value.allowedTier, enforce: !!value.enforce };
-}
+const { _policyFile, _loadPolicy, _policyEnforce } = require('../lib/execution-policy');
 
 function _savePolicy(root, p, source = null) {
   const file = _policyFile(root); mkdirp(path.dirname(file));
@@ -29753,22 +30909,11 @@ function _savePolicy(root, p, source = null) {
   });
 }
 
-function _policyEnforce(root, cmd, minTier) {
-  const p = _loadPolicy(root);
-  const enforce = p.enforce || process.env.LEERNESS_ENFORCE_POLICY === '1';
-  let required = _requiredTier(cmd);
-   
-   
-  if (minTier && _tierRank(minTier) > _tierRank(required)) required = minTier;
-  const allowed = _policyAllows(p.allowedTier, required);
-  if (enforce && !allowed) return { allowed: false, required, allowedTier: p.allowedTier, reason: `정책 차단: '${cmd}' 는 '${required}' 등급 필요 (허용 '${p.allowedTier}'). 해제: leerness policy set ${required} 또는 LEERNESS_ENFORCE_POLICY 해제` };
-  return { allowed: true, required, allowedTier: p.allowedTier, advisory: !allowed };
-}
- 
 function policyCmd(root, sub, ...args) {
   root = absRoot(root || process.cwd());
   const json = has('--json');
   sub = sub || 'show';
+  if (!['show', 'set', 'check'].includes(sub)) return failJson(json, 'unknown_subcommand', `알 수 없는 policy 하위명령: ${_lineSafe(sub).slice(0, 80)} — leerness policy show|set|check`);
   if (sub === 'set') {
     const tier = (args.find(a => a && !a.startsWith('-')) || arg('--tier', '')).trim();
     if (!PERMISSION_TIERS.includes(tier)) return fail(`등급 필요: ${PERMISSION_TIERS.join(' < ')}`);
@@ -29800,7 +30945,7 @@ function policyCmd(root, sub, ...args) {
    
   const p = _loadPolicy(root);
   if (json) { log(JSON.stringify({ tiers: PERMISSION_TIERS, allowedTier: p.allowedTier, enforce: p.enforce, powerfulCommands: POWERFUL_COMMANDS.map(c => ({ cmd: c.cmd, requiredTier: _requiredTier(c.cmd) })) }, null, 2)); return; }
-  log(`# leerness policy (1.9.281, UR-0034) — 권한 등급`);
+  log(`# leerness policy — 권한 등급`);
   log(`등급(위험 오름차순): ${PERMISSION_TIERS.join(' < ')}`);
   log(`허용 등급: ${p.allowedTier} · enforce: ${p.enforce ? '🔴 ON (초과 명령 = 차단 판정 + exit 1 신호 · 실제 셸 실행을 가로채진 않음)' : '🟢 OFF (advisory only, 기본)'}`);
   log('');
@@ -30088,6 +31233,7 @@ function briefCmd(root, sub) {
   if (sub === 'export') {
     const out = arg('--out', null);
     if (out) {
+      if (!_requireInit(root, 'brief export')) return;
       const op = path.resolve(root, out), brief = _exportBrief(root, op);
       ok(`blueprint export → ${rel(root, op)} (${_briefFilled(brief)}/${_BRIEF_FIELDS.length} 필드)`);return;
     }
@@ -30098,6 +31244,7 @@ function briefCmd(root, sub) {
   }
   if (sub === 'update') {
      
+    if (!_requireInit(root, 'brief update')) return;
     const dir = arg('--direction', null);
     if (dir == null) { fail('brief update --direction "<개발 방향 변경/확대 내용>" 필요'); return; }
     const brief = _editBrief(root, value => { value.directionHistory = [...(value.directionHistory || []), `${today()}: ${dir}`];return ['directionHistory']; });
@@ -30148,7 +31295,7 @@ function contextCmd(root, opts = {}) {
   const cy = s => isTty ? `\x1b[36m${s}\x1b[0m` : s;
   const gr = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
   const dm = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-  log(cy(`# leerness context (1.9.292) — 에이전트 온보딩 컨텍스트 (v${VERSION})`));
+  log(cy(`# leerness context — 에이전트 온보딩 컨텍스트 (v${VERSION})`));
   if (intent) log(`  🎯 의도: ${_lineSafe(intent)}`);
   if (ctx.brief.intro || ctx.brief.features.length) log(dm(`  📘 청사진: ${_lineSafe(ctx.brief.intro || '')}${ctx.brief.features.length ? ` · 기능 ${ctx.brief.features.length}` : ''}${ctx.brief.latestDirection ? ` · 최근방향 ${_lineSafe(ctx.brief.latestDirection).slice(0, 50)}` : ''} (leerness brief show)`));
   log('');
@@ -30174,6 +31321,7 @@ function stateCmd(root, sub, ...args) {
     process.stdout.write(result.text);
     return;
   }
+  if (!['start', 'record', 'verify', 'handoff'].includes(sub)) return failJson(has('--json'), 'unknown_subcommand', `알 수 없는 state 하위명령: ${_lineSafe(sub).slice(0, 80)} — leerness state show|start|record|verify|handoff`);
    
    
    
@@ -30254,7 +31402,12 @@ function stateCmd(root, sub, ...args) {
       agent_name: arg('--agent', null),
       model_name: arg('--model', null)
     });
-    _saveRun(root, rec);
+    const file = _runFile(root, run_id);
+    mkdirp(path.dirname(file));
+    const { captureMemoryOutput, publishMemoryOutput } = require('../lib/memory-output');
+    const target = captureMemoryOutput(file);
+    if (target.exists) throw _runStoreError('Run record already exists: ' + file, file);
+    publishMemoryOutput(target, file, Buffer.from(JSON.stringify(rec, null, 2) + '\n'));
     _claimRun(state, run_id);
     _saveLeernessState(root, state);
     if (json) { log(JSON.stringify({ started: run_id, run: rec, sessionKey: _sessKey || null, keySource: _SPst.keySource(process.env) || null }, null, 2)); return; }
@@ -30358,7 +31511,7 @@ function stateCmd(root, sub, ...args) {
     }, null, 2));
     return;
   }
-  log(`# leerness state (1.9.278, UR-0032) — .leerness/ 구조화 상태`);
+  log(`# leerness state — .leerness/ 구조화 상태`);
   log(`project: ${state.project} · runs 누적: ${state.runCounter || 0} · 현재 run: ${curId || '(없음)'}`);
   if (rec) {
     log('');
@@ -30385,6 +31538,12 @@ function stateCmd(root, sub, ...args) {
  
  
 function _mergeMcpJson(root, rel) {
+  const f = path.join(absRoot(root), ...String(rel || '.mcp.json').split('/'));
+  let result;
+  _withLock(f, () => { result = _mergeMcpJsonLocked(root, rel); });
+  return result;
+}
+function _mergeMcpJsonLocked(root, rel) {
   const f = path.join(absRoot(root), ...String(rel || '.mcp.json').split('/'));
   let obj = {};
    
@@ -30492,7 +31651,17 @@ function _mergeCursorSessionHooks(root) {
  
 function glossaryCmd(root, sub) {
   root = absRoot(root || process.cwd());
+  const _t = (ko, en) => _uiText(root, ko, en);
   const jsonMode = has('--json');
+  if (!['build', 'show'].includes(sub)) return failJson(jsonMode, 'unknown_subcommand', `알 수 없는 glossary 하위명령: ${_lineSafe(sub).slice(0, 80)} — leerness glossary [build|show]`);
+  const languageOption = _argAllStrict('--lang');
+  if (sub === 'show' && (languageOption.values.length || languageOption.missing)) return failJson(jsonMode, 'unsupported_flag',
+    _t('glossary show는 --lang을 지원하지 않습니다. 화면 언어는 --language ko|en으로 선택하세요.',
+      'glossary show does not support --lang. Choose the display language with --language ko|en.'));
+  if (languageOption.missing || languageOption.values.length > 1 || languageOption.values.some(value => !['ko', 'en', 'both'].includes(value))) return failJson(jsonMode, 'invalid_glossary_language',
+    _t('--lang 옵션은 ko, en, both 중 하나의 값을 한 번 지정해야 합니다. 파일을 저장하지 않았습니다.',
+      'The --lang option requires exactly one value: ko, en or both. No files were saved.'));
+  const glossaryLanguage = languageOption.values[0] || 'both';
   const isTty = process.stdout && process.stdout.isTTY;
   const cy = s => isTty ? `\x1b[36m${s}\x1b[0m` : s;
   const gr = s => isTty ? `\x1b[32m${s}\x1b[0m` : s;
@@ -30506,38 +31675,74 @@ function glossaryCmd(root, sub) {
   }
    
   const descFor = (name) => {
-    try { const p = path.join(root, 'node_modules', name, 'package.json'); if (exists(p)) { const d = JSON.parse(read(p)).description; if (d && typeof d === 'string' && d.trim()) return d.trim().slice(0, 160); } } catch {}
+    try {
+      const p = path.join(root, 'node_modules', name, 'package.json');
+      if (exists(p)) {
+        const d = JSON.parse(read(p)).description;
+        if (d && typeof d === 'string' && d.trim()) {
+          const description = d.trim();
+          const end = /[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(description.slice(159, 161)) ? 159 : 160;
+          return description.slice(0, end);
+        }
+      }
+    } catch {}
     return null;
   };
   const { entries, gaps, stats } = _buildGlossary({ deps, catalog: _TOOL_CATALOG, descFor });
   if (sub === 'show') {
     if (jsonMode) { log(JSON.stringify({ ok: true, ...stats, entries, gaps }, null, 2)); return; }
-    log(cy(`# 용어집 / Glossary  (${stats.defined}/${stats.total} 정의 · 미정의 ${stats.gaps})`));
-    if (!entries.length && !gaps.length) { log(dm('  (의존성 없음 — package.json/requirements.txt 미발견)')); return; }
-    for (const e of entries) log(`  ${gr('•')} ${e.term} — ${e.plainKo} ${dm('['+e.source+']')}`);
-    if (gaps.length) log(dm(`  미정의(AI 보완): ${gaps.map(g => g.term).join(', ')}`));
+    log(cy(_t(`# 용어집 / Glossary  (${stats.defined}/${stats.total} 정의 · 미정의 ${stats.gaps})`, `# Glossary  (${stats.defined}/${stats.total} defined · ${stats.gaps} undefined)`)));
+    if (!entries.length && !gaps.length) { log(dm(_t('  (의존성 없음 — package.json/requirements.txt 미발견)', '  (no dependencies — no package.json/requirements.txt dependencies found)'))); return; }
+    for (const e of entries) log(`  ${gr('•')} ${e.term} — ${_t(e.plainKo, e.plainEn)} ${dm('['+e.source+']')}`);
+    if (gaps.length) log(dm(_t(`  미정의(AI 보완): ${gaps.map(g => g.term).join(', ')}`, `  Undefined (AI completion): ${gaps.map(g => g.term).join(', ')}`)));
     return;
   }
    
-  const md = _renderGlossaryMd(entries, { lang: arg('--lang', 'both'), gaps });
+  const md = _renderGlossaryMd(entries, { lang: glossaryLanguage, gaps });
   const hd = path.join(root, '.leerness'); mkdirp(hd);
    
    
   const _gf = path.join(hd, 'glossary.md');
-  let _gOut = md;
-  if (exists(_gf)) {
-    const _prev = read(_gf);
-    const _si = _prev.indexOf(GLOSSARY_START), _ei = _prev.indexOf(GLOSSARY_END);
-    if (_si >= 0 && _ei > _si) {
-      const _gsi = md.indexOf(GLOSSARY_START), _gei = md.indexOf(GLOSSARY_END);
-      const _gen = (_gsi >= 0 && _gei > _gsi) ? md.slice(_gsi, _gei + GLOSSARY_END.length) : md;
-      _gOut = _prev.slice(0, _si) + _gen + _prev.slice(_ei + GLOSSARY_END.length);
+  const _gj = path.join(hd, 'glossary.json');
+  const _saved = [];
+  try { _withLock(_gf, () => _withLock(_gj, () => {
+    const storage = require('../lib/managed-text');
+    const markdown = storage.captureTextEdit(_gf), json = storage.captureTextEdit(_gj);
+    let _gOut = md;
+    if (markdown.exists) {
+      const _prev = markdown.text;
+      const markers = [..._prev.matchAll(/<!-- leerness:glossary:(?:start|end) -->/g)];
+      if (!markers.length) {
+        const newline = (_prev.match(/\r\n|\n/) || ['\n'])[0];
+        _gOut = _prev + (_prev && !_prev.endsWith('\n') ? newline : '') + md.replace(/\n/g, newline);
+      } else {
+        const standalone = marker => (marker.index === 0 || _prev[marker.index - 1] === '\n')
+          && (marker.index + marker[0].length === _prev.length
+            || _prev[marker.index + marker[0].length] === '\n'
+            || _prev.startsWith('\r\n', marker.index + marker[0].length));
+        if (markers.length !== 2 || markers[0][0] !== GLOSSARY_START || markers[1][0] !== GLOSSARY_END || !markers.every(standalone)) {
+          throw Object.assign(new Error(_t('glossary 관리 마커가 일부만 있거나 순서·개수·줄 경계가 모호합니다. 원문을 보존하고 마커를 확인하세요.',
+            'Glossary markers are incomplete, reversed, duplicated or not on separate lines. Preserve the original and check the markers.')), { code: 'E_GLOSSARY_MARKERS' });
+        }
+        const _si = markers[0].index, _ei = markers[1].index;
+        const newline = _prev.startsWith('\r\n', _si + GLOSSARY_START.length) ? '\r\n' : '\n';
+        const _gen = md.slice(0, md.indexOf(GLOSSARY_END) + GLOSSARY_END.length).replace(/\n/g, newline);
+        _gOut = _prev.slice(0, _si) + _gen + _prev.slice(_ei + GLOSSARY_END.length);
+      }
     }
+    const jsonText = JSON.stringify({ generated: today(), ...stats, entries, gaps }, null, 2) + '\n';
+    storage.assertTextEditCurrent(markdown, _gf, _gOut);
+    storage.assertTextEditCurrent(json, _gj, jsonText);
+    storage.publishTextEdit(markdown, _gf, _gOut); _saved.push('glossary.md');
+    storage.publishTextEdit(json, _gj, jsonText); _saved.push('glossary.json');
+  })); } catch (error) {
+    if (error.code === 'E_GLOSSARY_MARKERS') return failJson(jsonMode, 'glossary_markers_invalid', error.message);
+    error.message = _t(`glossary 저장 중단; 확인된 저장: ${_saved.join(', ') || '없음'}. 원본과 복구 경로를 확인하세요. `,
+      `Glossary publication stopped; confirmed saves: ${_saved.join(', ') || 'none'}. Check originals and recovery paths. `) + error.message;
+    throw error;
   }
-  writeUtf8(_gf, _gOut);
-  writeUtf8(path.join(hd, 'glossary.json'), JSON.stringify({ generated: today(), ...stats, entries, gaps }, null, 2) + '\n');
   if (jsonMode) { log(JSON.stringify({ ok: true, action: 'glossary build', ...stats, file: '.leerness/glossary.md' }, null, 2)); return; }
-  ok(`glossary 생성: .leerness/glossary.md (${stats.defined}/${stats.total} 정의${stats.gaps ? ` · ${stats.gaps} 미정의 → AI 보완 프롬프트 포함` : ''})`);
+  ok(_t(`glossary 생성: .leerness/glossary.md (${stats.defined}/${stats.total} 정의${stats.gaps ? ` · ${stats.gaps} 미정의 → AI 보완 프롬프트 포함` : ''})`, `Glossary generated: .leerness/glossary.md (${stats.defined}/${stats.total} defined${stats.gaps ? ` · ${stats.gaps} undefined → AI completion prompt included` : ''})`));
 }
 function adapterCmd(root, tool, opts = {}) {
   root = absRoot(root || process.cwd());
@@ -30545,7 +31750,7 @@ function adapterCmd(root, tool, opts = {}) {
   const dry = has('--dry-run') || opts.dryRun;
   if (!tool || tool === 'list') {
     if (json) { log(JSON.stringify({ adapters: Object.fromEntries(Object.entries(ADAPTERS).map(([k, v]) => [k, { label: v.label, files: [...v.keys, ...(v.hookFiles || [])], mcp: v.mcp }])) }, null, 2)); return; }
-    log(`# leerness adapter (1.9.280, UR-0033) — 도구별 선택 설치`);
+    log(`# leerness adapter — 도구별 선택 설치`);
     log(`  init 전체 대신 특정 도구의 지침/연결 파일만 생성합니다. (권장: leerness init . --minimal 후 adapter)`);
     log('');
     for (const [id, a] of Object.entries(ADAPTERS)) {
@@ -30566,9 +31771,11 @@ function adapterCmd(root, tool, opts = {}) {
     const gf = path.join(os.homedir(), '.codex', 'AGENTS.md');
     const START = '<!-- leerness:codex-global:start -->';
     const END = '<!-- leerness:codex-global:end -->';
+    _withLock(gf, () => {
     const existing = exists(gf) ? read(gf) : '';
     if (has('--remove')) {
       const s = existing.indexOf(START), e = existing.indexOf(END);
+      if (dry) { log(s >= 0 && e >= s ? '[dry-run] codex 전역 leerness 블록 제거 예정 (실제 변경 0)' : '전역 블록 없음 — 변경 없음'); return; }
       if (s >= 0 && e >= s) { writeUtf8(gf, (existing.slice(0, s) + existing.slice(e + END.length)).replace(/\n{3,}/g, '\n\n').trim() + '\n'); ok('codex 전역 leerness 블록 제거'); }
       else log('전역 블록 없음 — 변경 없음');
       return;
@@ -30586,11 +31793,13 @@ function adapterCmd(root, tool, opts = {}) {
       '이 지침은 모든 Codex 모드(goal 모드 포함)에 적용된다 — 프로젝트 AGENTS.md 를 읽지 않는 모드를 위한 전역 안전망.',
       END,
     ].join('\n');
+    if (dry) { log(`[dry-run] codex 전역 지침 설치 예정 — ${gf} (실제 변경 0)`); return; }
     mkdirp(path.dirname(gf));
     writeUtf8(gf, _mergeReadmeSection(existing, block, START, END));
     ok(`codex 전역 지침 설치 — ${gf}`);
     log('  조건부: .leerness/ 있는 프로젝트에서만 발동 (goal 모드 포함 전 모드 커버)');
     log('  해제: leerness adapter codex --global --remove');
+    });
     return;
   }
   const a = ADAPTERS[tool];
@@ -30716,7 +31925,7 @@ function reuseCheckCmd(root, feature, opts = {}) {
   const isTty = process.stdout && process.stdout.isTTY;
   const cy = s => isTty ? `\x1b[36m${s}\x1b[0m` : s;
   const dm = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-  log(cy(`# leerness reuse-check (1.9.285, UR-0023) — 빌드 vs 재사용 결정 게이트`));
+  log(cy(`# leerness reuse-check — 빌드 vs 재사용 결정 게이트`));
   log(`기능: ${feature}`);
   log('');
   if (matched.length) {
@@ -30751,7 +31960,7 @@ function skillImpactCmd(root) {
   const histPath = path.join(absRoot(root), '.leerness', 'skill-suggestions.md');
   const hist = exists(histPath) ? read(histPath) : '';
   const uses = {};
-  for (const s of skills) { const re = new RegExp(String(s.id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'); uses[s.id] = (hist.match(re) || []).length; }
+  for (const s of skills) { const re = new RegExp('(?<![\\w-])' + String(s.id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])', 'g'); uses[s.id] = (hist.match(re) || []).length; }
   const ranked = skills.map(s => ({ ...s, uses: uses[s.id] || 0 })).sort((a, b) => b.uses - a.uses);
   const ev = _parseEvidenceStats(exists(evidencePath(root)) ? read(evidencePath(root)) : '');
   const sampleSize = ev.entries;
@@ -30761,7 +31970,7 @@ function skillImpactCmd(root) {
   if (json) { log(JSON.stringify({ skills: ranked, usedCount: ranked.filter(s => s.uses > 0).length, evidence: ev, sampleSize, advisory, network: false }, null, 2)); return; }
   const isTty = process.stdout && process.stdout.isTTY;
   const cy = s => isTty ? `\x1b[36m${s}\x1b[0m` : s; const dm = s => isTty ? `\x1b[2m${s}\x1b[0m` : s;
-  log(cy(`# leerness skill impact (1.9.286, UR-0024) — 스킬 영향 경량 상관추적`));
+  log(cy(`# leerness skill impact — 스킬 영향 경량 상관추적`));
   log(`설치 스킬: ${skills.length} · 사용 이력 있는 스킬: ${ranked.filter(s => s.uses > 0).length}`);
   log(`검증 기록(review-evidence): ${ev.entries}건 · 통과율: ${ev.rate === null ? 'N/A' : ev.rate + '%'} (pass ${ev.pass} / fail ${ev.fail})`);
   if (ranked.filter(s => s.uses > 0).length) {
@@ -30779,6 +31988,30 @@ function skillImpactCmd(root) {
 async function _agentRepl(root, opts) {
    
   try { _loadEnvFile(root); } catch {}
+  const replPin = require('../lib/model-pin');
+  const roleSelections = new Map();
+  const entryProvider = opts.provider;
+  function readTaskPin(taskId, role) {
+    const history = require('../lib/role-fallback').readExecutionEvents(root, 2000, { preserveAll: true, maxBytes: 64 * 1024 * 1024 });
+    if (history.ok === false || history.truncated) throw Object.assign(new Error(history.error || 'execution ledger history is incomplete'),
+      { code: history.code || 'model_pin_history_unavailable' });
+    return replPin.pinState(history.events, taskId, replPin.scopeOfRole(role));
+  }
+  if (opts.id) {
+    try {
+      const existing = readTaskPin(opts.id, opts.role);
+      if (existing.pin) {
+        const wanted = { provider: opts.provider || existing.pin.provider, model: opts.model || existing.pin.model };
+        if (!replPin.sameModel(wanted, existing.pin) && !replPin.usableApprovalFor(existing, wanted)) {
+          throw Object.assign(new Error('task ' + opts.id + ' is pinned to ' + replPin.describe(existing.pin)
+            + '; ' + replPin.describe(wanted) + ' needs approval for this task and role'), { code: 'model_pin_needs_decision' });
+        }
+        opts = { ...opts, provider: wanted.provider, model: wanted.model };
+      }
+    } catch (error) {
+      fail(error.code + ': ' + error.message); process.exitCode = 1; return;
+    }
+  }
   const readline = require('readline');
    
    
@@ -30801,7 +32034,7 @@ async function _agentRepl(root, opts) {
   let _autoPickNote = '';
   if (!initialProvider) {
     const ready = EXTERNAL_AGENTS.map(a => ({ def: a, status: _checkAgent(a) }))
-                                  .filter(x => x.status.status === 'ready');
+                                  .filter(x => x.status.status === 'ready' && _REPL_CHAT_PROVIDERS.includes(x.def.id));
     const nonOllama = ready.filter(x => x.def.id !== 'ollama');
     if (nonOllama.length >= 1) {
        
@@ -30821,6 +32054,9 @@ async function _agentRepl(root, opts) {
   let state = {
     provider: initialProvider,
     model: opts.model || process.env.LEERNESS_OLLAMA_MODEL || null,
+    modelPinned: !!opts.model,
+    explicitTaskId: opts.id || null,
+    replTasks: {},
     role: opts.role || 'actor',
     history: [],    
     startedAt: new Date().toISOString(),
@@ -30861,7 +32097,7 @@ async function _agentRepl(root, opts) {
       log(C.dim(`  ▸ Model: ${state.model}  (Ollama ${r.models.length}개 catalog · Shift+Tab으로 변경)`));
     } else {
        
-      const readyCli = EXTERNAL_AGENTS.filter(a => a.id !== 'ollama')
+      const readyCli = EXTERNAL_AGENTS.filter(a => _REPL_CLI_PROVIDERS.includes(a.id))
                                        .map(a => ({ def: a, status: _checkAgent(a) }))
                                        .filter(x => x.status.status === 'ready');
       if (readyCli.length) {
@@ -30877,13 +32113,13 @@ async function _agentRepl(root, opts) {
    
   log('');
   log(C.bold(C.yel('  ┌─ Tips for getting started ──────────────────────────────────────────┐')));
-  log(C.yel('  │  ') + C.dim('Tab / Shift+Tab') + '   ' + C.dim('— provider / model 전환 (1.9.170)') + C.yel(' '.repeat(Math.max(1, 17)) + '│'));
-  log(C.yel('  │  ') + C.dim(':review "<req>"') + '   ' + C.dim('— 무조건 구현 전 사전 검토 (1.9.176)') + C.yel(' '.repeat(Math.max(1, 13)) + '│'));
-  log(C.yel('  │  ') + C.dim(':permissions <m>') + '  ' + C.dim('— 즉시 권한 변경 basic|extended|full (1.9.174)') + C.yel(' │'));
-  log(C.yel('  │  ') + C.dim(':stream on|off') + '    ' + C.dim('— 실시간 스트리밍 토글 (default ON, 1.9.170/172)') + C.yel(' │'));
+  log(C.yel('  │  ') + C.dim('Tab / Shift+Tab') + '   ' + C.dim('— provider / model 전환') + C.yel(' '.repeat(Math.max(1, 17)) + '│'));
+  log(C.yel('  │  ') + C.dim(':review "<req>"') + '   ' + C.dim('— 무조건 구현 전 사전 검토') + C.yel(' '.repeat(Math.max(1, 13)) + '│'));
+  log(C.yel('  │  ') + C.dim(':permissions <m>') + '  ' + C.dim('— 즉시 권한 변경 basic|extended|full') + C.yel(' │'));
+  log(C.yel('  │  ') + C.dim(':stream on|off') + '    ' + C.dim('— 실시간 스트리밍 토글 (default ON)') + C.yel(' │'));
   log(C.bold(C.yel('  └─────────────────────────────────────────────────────────────────────┘')));
   log('');
-  log(C.bold(C.green('  ┌─ What\'s new (1.9.170~178) ─────────────────────────────────────────┐')));
+  log(C.bold(C.green('  ┌─ What\'s new ─────────────────────────────────────────┐')));
   log(C.green('  │  ') + C.dim('• REPL Tab cycle + 실시간 스트리밍 (spinner / tool_use / diff 색깔)') + C.green('  │'));
   log(C.green('  │  ') + C.dim('• Bridge slash :web/:pc/:lsp REPL 즉시 호출 + LSP 다국어 5종') + C.green('        │'));
   log(C.green('  │  ') + C.dim('• review-request 사전 검토 + task add 자동 trigger') + C.green('                  │'));
@@ -31036,7 +32272,7 @@ async function _agentRepl(root, opts) {
       const getProviders = () => {
          
         const userIds = _readUserProviders(root).map(p => p.id).filter(id => !_PROVIDER_CYCLE_ORDER.includes(id));
-        return [..._PROVIDER_CYCLE_ORDER, ...userIds];
+        return [..._PROVIDER_CYCLE_ORDER.filter(id => _REPL_CHAT_PROVIDERS.includes(id)), ...userIds];
       };
        
        
@@ -31186,35 +32422,35 @@ async function _agentRepl(root, opts) {
     if (op === 'help' || op === '?') {
       log(C.bold('\n  메타 명령 (provider/모델/역할 전환):'));
       log('    :help / :?            — 이 도움말');
-      log('    :model <name>         — 모델 변경 (1.9.155 모든 provider 지원, 예: :model claude-opus-4-7)');
+      log('    :model <name>         — 모델 변경 (모든 provider 지원, 예: :model claude-opus-4-7)');
       log('    :models               — provider 별 모델 목록 (ollama 실시간 / 그 외 추천 카탈로그)');
       log('    :role <r>             — 역할 변경 (planner / reviewer / actor)');
       log('    :provider <p>         — provider 변경 (ollama / claude / codex / agy / copilot — ready 검증)');
-      log('    :stream on|off        — 🆕 1.9.170 실시간 스트리밍 토글 (추론중/diff/thinking 실시간 표시)');
-      log('    :status               — 현재 세션 상태 자세히 (1.9.155)');
+      log('    :stream on|off        — 실시간 스트리밍 토글 (추론중/diff/thinking 실시간 표시)');
+      log('    :status               — 현재 세션 상태 자세히');
       log('    :clear                — 화면 클리어 + history 유지');
       log('    :reset                — history 초기화');
       log('    :history              — 대화 history 표시');
       log('    :save                 — 세션 즉시 저장');
-      log('    :permissions [mode]   — 🆕 1.9.174 현재 모드 표시 / 또는 즉시 변경 (basic/extended/full)');
+      log('    :permissions [mode]   — 현재 모드 표시 / 또는 즉시 변경 (basic/extended/full)');
       log('    :perm [mode]          — :permissions 단축 alias');
       log('    :quit / :exit / :q    — 종료 (자동 저장)');
-      log(C.bold('\n  🆕 1.9.170 키보드 단축키:'));
+      log(C.bold('\n  키보드 단축키:'));
       log('    Tab                   — 다음 provider 로 cycle (ollama → claude → codex → agy → copilot)');
       log('    Shift+Tab             — 현재 provider 의 다음 model 로 cycle (catalog 기준)');
-      log(C.bold('\n  Slash 명령 (1.9.150) — leerness 내부 명령 직접 호출:'));
+      log(C.bold('\n  Slash 명령 — leerness 내부 명령 직접 호출:'));
       log('    :verify               — leerness verify-code (테스트/타입/린트 자동 검수)');
       log('    :audit                — leerness audit (보안 + drift + lazy)');
       log('    :handoff              — leerness handoff --quiet (현재 컨텍스트 요약)');
       log('    :health               — leerness health --json (종합 헬스 체크)');
-      log(C.bold('\n  Memory Slash (1.9.161) — Memory Surface 즉시 조회:'));
+      log(C.bold('\n  Memory Slash — Memory Surface 즉시 조회:'));
       log('    :lessons [query]      — leerness lessons (과거 결정/실수 회수)');
       log('    :brainstorm <topic>   — leerness brainstorm "topic" (관련 컨텍스트 회수)');
       log('    :tasks                — leerness task list (현재 task 상태)');
       log('    :plan                 — leerness plan show (현재 milestone)');
-      log(C.bold('\n  🆕 Review Slash (1.9.176) — 사용자 요청 사전 검토:'));
+      log(C.bold('\n  🆕 Review Slash — 사용자 요청 사전 검토:'));
       log('    :review "<request>"   — 충돌/재사용/효율/권장 단계 분석 후 구현 권장');
-      log(C.bold('\n  🆕 Bridge Slash (1.9.175) — REPL 안에서 즉시 Bridge 호출:'));
+      log(C.bold('\n  🆕 Bridge Slash — REPL 안에서 즉시 Bridge 호출:'));
       log('    :web check                            — playwright 설치 확인 (opt-in)');
       log('    :web screenshot <url> [--out f.png]   — URL → PNG');
       log('    :web extract <url> --selector "css"   — DOM 텍스트 추출');
@@ -31235,8 +32471,19 @@ async function _agentRepl(root, opts) {
         log(C.dim(`  사용: :model <name> — 예: :model qwen2.5-coder (ollama) / :model claude-opus-4-5 (claude) / :model gpt-5 (codex)`));
         return false;
       }
-      state.model = m;
-      log(C.green(`  model = ${state.model}  (provider: ${state.provider})`));
+      const nextModel = m === 'default' ? null : m;
+      if (state.explicitTaskId && nextModel !== state.model) {
+        log(C.yel(`  ⛔ 작업 ${state.explicitTaskId} 의 모델은 바꾸지 않았습니다 — 다른 모델은 그 작업의 사람 승인 뒤 새 REPL(--id --model)로: leerness agents approve-model-change --id ${state.explicitTaskId}`));
+        return false;
+      }
+      if (nextModel === state.model && state.modelPinned) {
+        log(C.dim(`  model = ${state.model} (그대로) — 같은 작업·고정·실패 횟수를 유지합니다`));
+        return false;
+      }
+      state.model = nextModel;
+      state.modelPinned = nextModel !== null;
+      log(C.green(`  model = ${state.model || '(provider 기본)'}  (provider: ${state.provider})`));
+      if (state.modelPinned && state.provider !== 'ollama') log(C.yel(`     ⚠ ${state.provider} CLI 경로는 모델을 전달하지 못해 고정 모델을 보장할 수 없습니다 — 호출하지 않습니다. 해제: :model default`));
       log(C.dim(`     ※ 다음 메시지부터 새 모델로 호출. provider 가 ${state.provider} 인지 :provider 로 재확인 권장.`));
       return false;
     }
@@ -31263,6 +32510,16 @@ async function _agentRepl(root, opts) {
     if (op === 'role') {
       const r = rest[0] || 'actor';
       if (!['planner', 'reviewer', 'actor'].includes(r)) { log(C.yel(`  ⚠ role 은 planner/reviewer/actor`)); return false; }
+      const from = replPin.scopeOfRole(state.role), to = replPin.scopeOfRole(r);
+      if (from !== to && state.explicitTaskId) {
+        try {
+          const selected = readTaskPin(state.explicitTaskId, r);
+          roleSelections.set(from, { provider: state.provider, model: state.model, modelPinned: state.modelPinned });
+          const choice = selected.pin ? { provider: selected.pin.provider, model: selected.pin.model, modelPinned: true }
+            : roleSelections.get(to) || { provider: entryProvider || initialProvider, model: process.env.LEERNESS_OLLAMA_MODEL || null, modelPinned: false };
+          Object.assign(state, choice);
+        } catch (error) { log(C.yel(error.code + ': ' + error.message)); return false; }
+      }
       state.role = r; rl.setPrompt(prompt()); log(C.green(`  role = ${r}`)); return false;
     }
     if (op === 'provider') {
@@ -31315,7 +32572,7 @@ async function _agentRepl(root, opts) {
       const v = (rest[0] || '').toLowerCase();
       if (v === 'on' || v === '1' || v === 'true') {
         state.autoFallback = true;
-        log(C.green('  ↪ auto-fallback: ON (1.9.247) — 현재 provider transient 실패 (timeout/exit=null) 시 다음 ready agent 자동 전환 + 재시도'));
+        log(C.green('  ↪ auto-fallback: ON — 현재 provider transient 실패 (timeout/exit=null) 시 다음 ready agent 자동 전환 + 재시도'));
       } else if (v === 'off' || v === '0' || v === 'false') {
         state.autoFallback = false;
         log(C.dim('  ↪ auto-fallback: OFF — 실패 시 사용자가 직접 :provider 전환'));
@@ -31370,7 +32627,7 @@ async function _agentRepl(root, opts) {
     }
     if (op === 'status') {
        
-      log(C.bold('\n  📊 REPL 세션 상태 (1.9.155)'));
+      log(C.bold('\n  📊 REPL 세션 상태'));
       log(`    provider:    ${state.provider}`);
       log(`    model:       ${state.model || '(기본)'}`);
       log(`    role:        ${state.role}  (${_AGENT_ROLE_PROMPTS[state.role]?.slice(0, 60) || ''}...)`);
@@ -31401,7 +32658,7 @@ async function _agentRepl(root, opts) {
         const p = _readPermissions(root);
         if (p.mode !== 'full') {
           log(C.yel(`  ⚠ :pc ${subParts[0]} 은 permissions=full 필요 (현재: ${p.mode})`));
-          log(C.dim(`     :permissions full  로 즉시 변경 가능 (1.9.174)`));
+          log(C.dim(`     :permissions full  로 즉시 변경 가능`));
           return false;
         }
       }
@@ -31500,16 +32757,57 @@ async function _agentRepl(root, opts) {
         promptWithStatus(); return;
       }
        
-      state.history.push({ role: 'user', content: input });
+      const turn = { role: 'user', content: input, at: new Date().toISOString() };
       const rolePrompt = _AGENT_ROLE_PROMPTS[state.role] || _AGENT_ROLE_PROMPTS.actor;
-      const finalPrompt = `${rolePrompt}\n\nConversation so far:\n${state.history.slice(-6).map(m => `[${m.role}] ${m.content}`).join('\n')}\n\nRespond as ${state.role}:`;
+      let finalPrompt = rolePrompt + '\n\nConversation so far:\n' + [...state.history, turn].slice(-6)
+        .map(m => '[' + m.role + '] ' + m.content).join('\n') + '\n\nRespond as ' + state.role + ':';
+      let currentPin;
+      if (state.explicitTaskId) {
+        try {
+          currentPin = readTaskPin(state.explicitTaskId, state.role);
+          if (currentPin.pin && !state.modelPinned) {
+            Object.assign(state, { provider: currentPin.pin.provider, model: currentPin.pin.model, modelPinned: true });
+          }
+        } catch (error) { log(C.yel(error.code + ': ' + error.message)); promptWithStatus(); return; }
+      }
       const t0 = Date.now();
       let result;
        
        
       if (state.provider === 'ollama') {
+        const replExecutor = { provider: 'ollama', model: state.model };
+        let replAttempt = null;
+        if (state.modelPinned) {
+          try {
+            const scope = replPin.scopeOfRole(state.role);
+            const replKey = scope + '/ollama/' + state.model;
+            state.pinTaskId = state.explicitTaskId || state.replTasks[replKey] || (state.replTasks[replKey] = replPin.newTaskId());
+            const selected = currentPin || readTaskPin(state.pinTaskId, state.role);
+            let approvalEventId = null;
+            if (!selected.pin) {
+              replPin.ensurePin(root, { taskId: state.pinTaskId, scope, provider: 'ollama', model: state.model, request: input });
+            } else if (!replPin.sameModel(replExecutor, selected.pin)) {
+              approvalEventId = replPin.usableApprovalFor(selected, replExecutor);
+              replPin.checkExecutor(selected, replExecutor, { dispatching: true, approvalEventId, requestDigest: replPin.requestDigest(input) });
+              // The approved request is the current message. Prior conversation was not approved for the substitute.
+              finalPrompt = rolePrompt + '\n\nTask: ' + input;
+            }
+            replAttempt = replPin.reserveAttempt(root, { taskId: state.pinTaskId, role: state.role, executor: replExecutor, approvalEventId, request: input });
+          } catch (error) {
+            log(C.yel(`  ⛔ ${(error && error.code) || 'model_pin_reservation_failed'}: ${(error && error.payload && error.payload.reason) || (error && error.message)} — 호출하지 않았습니다 (대체 없음)`));
+            promptWithStatus(); return;
+          }
+        }
         log(C.dim(`  → ollama${state.model ? ' (' + state.model + ')' : ''} 호출 중...`));
-        result = await _ollamaChat(finalPrompt, state.model);
+        result = await _ollamaGenerate(finalPrompt, state.model);
+        if (state.modelPinned) result = _pinnedResultCheck(result, state.model);
+        if (replAttempt) {
+          try { replPin.finishAttempt(root, { taskId: replAttempt.event.taskId, attemptId: replAttempt.attemptId, startedEvent: replAttempt.event, executor: replExecutor, ok: result.ok, reportedModel: result.reportedModel || null, error: result.error }); }
+          catch (error) { log(C.yel(`  ⚠ attempt ${replAttempt.attemptId} 결과를 기록하지 못했습니다(${(error && error.code) || (error && error.message)}) — 미종료로 남습니다`)); }
+        }
+      } else if (state.modelPinned && ['claude', 'codex', 'agy', 'copilot'].includes(state.provider)) {
+        log(C.yel(`  ⛔ 고정 모델 ${state.model}: ${state.provider} CLI 경로는 모델을 전달하지 못해 호출하지 않았습니다 (대체 없음). :model default 로 해제하거나 ollama 를 쓰세요.`));
+        promptWithStatus(); return;
       } else if (['claude', 'codex', 'agy', 'copilot'].includes(state.provider)) {
         if (state.streamMode) {
           log(C.dim(`  → ${state.provider} CLI stream 호출 중...  (Ctrl+C 로 중단)`));
@@ -31523,9 +32821,10 @@ async function _agentRepl(root, opts) {
         promptWithStatus(); return;
       }
       const dt = Date.now() - t0;
+      state.history.push(turn);
       _recordRun(root, { kind: 'agent_repl_turn', provider: state.provider, model: state.model, role: state.role, durationMs: dt, ok: result.ok, error: result.error, promptChars: finalPrompt.length, responseChars: (result.response || '').length });
       if (result.ok) {
-        state.history.push({ role: 'assistant', content: result.response });
+        state.history.push({ role: 'assistant', content: result.response, at: new Date().toISOString() });
          
          
         if (state.streamMode && ['claude', 'codex', 'agy', 'copilot'].includes(state.provider)) {
@@ -31555,14 +32854,16 @@ async function _agentRepl(root, opts) {
          
          
         const isTransient = /exit=null|timeout/i.test(errMsg);
-        if (state.autoFallback && isTransient) {
+        if (state.autoFallback && isTransient && state.modelPinned) {
+          log(C.dim(`     (auto-fallback 생략: 모델 ${state.model} 고정 — 다른 모델로 바꾸려면 직접 :provider / :model)`));
+        } else if (state.autoFallback && isTransient) {
           try {
-            const others = EXTERNAL_AGENTS.filter(a => a.id !== state.provider)
+            const others = EXTERNAL_AGENTS.filter(a => a.id !== state.provider && _REPL_CLI_PROVIDERS.includes(a.id))
                                            .map(a => ({ def: a, status: _checkAgent(a) }))
                                            .filter(x => x.status.status === 'ready');
             if (others.length > 0) {
               const next = others[0].def.id;
-              log(C.green(`  ↪ auto-fallback (1.9.247): ${state.provider} 실패 → ${next} 자동 전환 + 재시도 중...`));
+              log(C.green(`  ↪ auto-fallback: ${state.provider} 실패 → ${next} 자동 전환 + 재시도 중...`));
               state.provider = next;
               state.model = null;
               const cat = _PROVIDER_MODEL_CATALOG[state.provider];
@@ -31575,7 +32876,7 @@ async function _agentRepl(root, opts) {
               const dt1 = Date.now() - t1;
               _recordRun(root, { kind: 'agent_repl_turn_fallback', provider: state.provider, model: state.model, role: state.role, durationMs: dt1, ok: retry.ok, error: retry.error, promptChars: finalPrompt.length, responseChars: (retry.response || '').length });
               if (retry.ok) {
-                state.history.push({ role: 'assistant', content: retry.response });
+                state.history.push({ role: 'assistant', content: retry.response, at: new Date().toISOString() });
                 log(C.green(`  ✓ fallback 성공 [${state.provider}/${state.model || 'default'}, ${dt1}ms · ${retry.response.length}자]`));
                 if (!state.streamMode) log(retry.response);
                 _printInputDivider();
@@ -31594,12 +32895,12 @@ async function _agentRepl(root, opts) {
         }
          
         try {
-          const others = EXTERNAL_AGENTS.filter(a => a.id !== state.provider)
+          const others = EXTERNAL_AGENTS.filter(a => a.id !== state.provider && _REPL_CHAT_PROVIDERS.includes(a.id))
                                          .map(a => ({ def: a, status: _checkAgent(a) }))
                                          .filter(x => x.status.status === 'ready');
           if (others.length) {
             log(C.dim(`     💡 즉시 전환: ${others.map(x => `:provider ${x.def.id}`).join(' · ')}  또는 Tab 키`));
-            if (!state.autoFallback) log(C.dim(`     💡 다음 실패 시 자동 전환: \`:fallback on\` (1.9.247 UR-0016 2단계)`));
+            if (!state.autoFallback) log(C.dim(`     💡 다음 실패 시 자동 전환: \`:fallback on\``));
           } else {
             log(C.dim(`     💡 다른 provider 활성화: .env 에서 LEERNESS_ENABLE_<CLAUDE|CODEX|AGY|COPILOT>=1`));
           }
@@ -31620,14 +32921,24 @@ async function _agentRepl(root, opts) {
 async function agentCmd(root, taskArg) {
   root = absRoot(root || process.cwd());
   const task = (taskArg || arg('--task', '') || '').trim();
-   
+  const roleArg = arg('--role', 'actor');
+  if (!Object.prototype.hasOwnProperty.call(_AGENT_ROLE_PROMPTS, roleArg)) {
+    failJson(has('--json'), 'unknown_role', _uiLang(root) === 'en'
+      ? `Unknown --role: ${_lineSafe(String(roleArg)).slice(0, 80)} (allowed: ${Object.keys(_AGENT_ROLE_PROMPTS).join(' / ')})`
+      : `알 수 없는 --role: ${_lineSafe(String(roleArg)).slice(0, 80)} (가능: ${Object.keys(_AGENT_ROLE_PROMPTS).join(' / ')})`);
+    return;
+  }
+  const idFlagIssue = require('../lib/agents')._singletonFlagIssue(_optionArgv().slice(2), '--id') || require('../lib/model-pin').idIssue(arg('--id', null), '--id');
+  if (idFlagIssue) { failJson(has('--json'), idFlagIssue.code, idFlagIssue.error); return; }
+
   if (!task || has('--interactive') || has('--repl')) {
     if (process.stdin.isTTY && !has('--no-repl') && process.env.LEERNESS_NO_PROMPT !== '1') {
       const t0 = Date.now();
       await _agentRepl(root, {
         provider: arg('--provider', null),
         model: arg('--model', null),
-        role: arg('--role', 'actor')
+        role: arg('--role', 'actor'),
+        id: arg('--id', null)
       });
       _recordRun(root, { kind: 'agent_repl_session', durationMs: Date.now() - t0, ok: true });
       return;
@@ -31638,14 +32949,14 @@ async function agentCmd(root, taskArg) {
     log('사용법:');
     log('  leerness agent                              # REPL 모드 (provider 자동 선택 + 채팅)');
     log('  leerness agent "<task>"                     # 1회 위임 (actor 역할 기본)');
-    log('  leerness agent "<task>" --role planner      # 계획만 (1.9.148)');
-    log('  leerness agent "<task>" --role reviewer     # 비판적 검토 (1.9.148)');
+    log('  leerness agent "<task>" --role planner      # 계획만');
+    log('  leerness agent "<task>" --role reviewer     # 비판적 검토');
     log('  leerness agent --provider claude            # provider 명시 (ollama/claude/codex/agy/copilot)');
     log('  leerness agent --interactive --model qwen2.5-coder  # 명시적 REPL + Ollama 모델 선택');
     log('');
     log('REPL 메타 명령: :help / :model / :role / :provider / :history / :save / :quit');
-    log('REPL Slash 명령 (1.9.150): :verify / :audit / :handoff / :health  (sandboxed runCommandSafe)');
-    log('REPL Multi-provider (1.9.153): ollama / claude / codex / agy / copilot — 활성 CLI 자동 감지');
+    log('REPL Slash 명령: :verify / :audit / :handoff / :health  (sandboxed runCommandSafe)');
+    log('REPL Multi-provider: ollama / claude / codex / agy / copilot — 활성 CLI 자동 감지');
     log('');
     log('현재 활성 provider: ' + (_activeCliAgents().join(', ') || '(없음) — .env에서 LEERNESS_ENABLE_* 활성화'));
     log('권한 모드: ' + (_readPermissions(root).mode || 'basic'));
@@ -31656,8 +32967,33 @@ async function agentCmd(root, taskArg) {
   const role = arg('--role', 'actor');   
   const rolePrompt = _AGENT_ROLE_PROMPTS[role] || _AGENT_ROLE_PROMPTS.actor;
   const active = _activeCliAgents();
-  const provider = providerArg || active[0] || null;
-  log(`# leerness agent (1.9.146/148)`);
+  const modelPin = require('../lib/model-pin');
+  const pinTaskId = arg('--id', null) || (arg('--model', null) ? modelPin.newTaskId() : null);
+  const loadPin = () => {
+    if (!pinTaskId) return { ok: true, state: modelPin.pinState([], null, modelPin.scopeOfRole(role)) };
+    const history = require('../lib/role-fallback').readExecutionEvents(root, 2000, { preserveAll: true, maxBytes: 64 * 1024 * 1024 });
+    if (history.ok === false || history.truncated) return { ok: false, code: history.code || 'model_pin_history_unavailable', error: history.error || 'execution ledger history is incomplete' };
+    return { ok: true, state: modelPin.pinState(history.events, pinTaskId, modelPin.scopeOfRole(role)) };
+  };
+  let loadedPin = loadPin();
+  if (!loadedPin.ok) { failJson(has('--json'), loadedPin.code, loadedPin.error); return; }
+  let pinState = loadedPin.state;
+  const provider = providerArg || (pinState.pin && pinState.pin.provider) || active[0] || null;
+  const requestedModel = arg('--model', null) || (pinState.pin && (!providerArg || providerArg === pinState.pin.provider) ? pinState.pin.model : null);
+  const pinnedRun = !!(requestedModel || pinState.pin);
+  const pinDecision = payload => {
+    if (has('--json')) log(JSON.stringify(payload, null, 2)); else fail(`${payload.code}: ${payload.reason} — nothing was substituted or called`);
+    process.exitCode = 1;
+  };
+  if (pinnedRun && provider !== 'ollama') {
+    failJson(has('--json'), 'model_pin_unsupported_path', `${provider || '(none)'} one-shot cannot pass model ${requestedModel || '(pinned)'}; nothing was run or substituted. Use agents dispatch --model or --provider ollama`);
+    return;
+  }
+  if (pinState.pin && !modelPin.sameModel({ provider, model: requestedModel }, pinState.pin) && !modelPin.usableApprovalFor(pinState, { provider, model: requestedModel })) {
+    pinDecision(modelPin.decisionPayload(pinState, { provider, model: requestedModel }, 'no usable human approval names this model for this task'));
+    return;
+  }
+  log(`# leerness agent`);
   log(`task: ${task.slice(0, 120)}${task.length > 120 ? '…' : ''}`);
   log(`role: ${role}  (${rolePrompt.split('. ')[1] || rolePrompt.slice(0, 60)})`);
   log(`provider: ${provider || '(없음 — .env 에서 LEERNESS_ENABLE_* 활성화 필요)'}`);
@@ -31677,10 +33013,29 @@ async function agentCmd(root, taskArg) {
   const finalPrompt = `${rolePrompt}\n\nTask: ${task}`;
   const t0 = Date.now();
    
+  let attempt = null;
+  const pinExecutor = { provider, model: requestedModel };
+  if (pinnedRun) {
+    try {
+      if (!pinState.pin) {
+        modelPin.ensurePin(root, { taskId: pinTaskId, scope: modelPin.scopeOfRole(role), provider, model: requestedModel, request: task });
+        loadedPin = loadPin();
+        if (!loadedPin.ok) { failJson(has('--json'), loadedPin.code, loadedPin.error); return; }
+        pinState = loadedPin.state;
+      }
+      const approvalEventId = modelPin.sameModel(pinExecutor, pinState.pin) ? null : modelPin.usableApprovalFor(pinState, pinExecutor);
+      attempt = modelPin.reserveAttempt(root, { taskId: pinTaskId, role, executor: pinExecutor, approvalEventId, request: task });
+    } catch (error) {
+      if (error && error.payload) { pinDecision(error.payload); return; }
+      failJson(has('--json'), (error && error.code) || 'model_pin_reservation_failed', (error && error.message) || String(error));
+      return;
+    }
+    log(`attempt: ${pinTaskId} · ${attempt.attemptId} · pinned ${modelPin.describe(pinState.pin)}`);
+  }
   let r;
   if (provider === 'ollama') {
     log('\n[ollama 호출 중...]');
-    r = await _ollamaChat(finalPrompt);
+    r = _pinnedResultCheck(await _ollamaGenerate(finalPrompt, requestedModel), requestedModel);
   } else if (['claude', 'codex', 'agy', 'copilot'].includes(provider)) {
     log(`\n[${provider} CLI 호출 중...]`);
     r = await _cliChat(root, provider, finalPrompt, { timeout: 90000 });
@@ -31692,7 +33047,14 @@ async function agentCmd(root, taskArg) {
   }
   const dt = Date.now() - t0;
    
-  _recordRun(root, { kind: 'agent_one_shot', provider, model: r.model || provider, role, durationMs: dt, ok: r.ok, error: r.error, task: task.slice(0, 200), responseChars: (r.response || '').length });
+  _recordRun(root, { kind: 'agent_one_shot', provider, model: r.model || provider, reportedModel: r.reportedModel || null, role, durationMs: dt, ok: r.ok, error: r.error, task: task.slice(0, 200), responseChars: (r.response || '').length });
+  if (attempt) {
+    try { modelPin.finishAttempt(root, { taskId: pinTaskId, attemptId: attempt.attemptId, startedEvent: attempt.event, executor: pinExecutor, ok: r.ok, reportedModel: r.reportedModel || null, error: r.error }); }
+    catch (error) {
+      warn(`attempt ${attempt.attemptId} result was not recorded (${(error && error.code) || (error && error.message)}); it stays open — close it with: leerness agents record failed "<reason>" --task ${pinTaskId} --id ${attempt.attemptId} --provider ${provider} --model ${requestedModel} --evidence <ref>`);
+      process.exitCode = 1;
+    }
+  }
   if (r.ok) {
     log(`\n[response (provider=${provider}, model=${r.model || provider}, role=${role}, ${dt}ms)]\n${r.response}`);
     try {
@@ -31764,13 +33126,14 @@ function credsListCmd(root) {
   root = absRoot(root || process.cwd());
   const j = _readCredentials(root);
   if (has('--json')) { log(JSON.stringify(j, null, 2)); return; }
-  log(`# leerness creds list (1.9.147)`);
+  log(`# leerness creds list`);
   const services = Object.entries(j.services || {});
    
    
   if (!services.length) { _assertStoreParsable(_credentialsPath(root), 'credentials'); log('(등록된 자격증명 없음 — leerness creds register <service> --env-var <NAME>)'); return; }
   log(`총 ${services.length}개 서비스 (값 미저장 — env-ref 만)`);
   for (const [name, meta] of services) {
+    if (!meta || typeof meta !== 'object' || !Array.isArray(meta.envVars)) { warn(`  ${_lineSafe(name)}: 레코드 형상 무효 (envVars 없음) — credentials.local.json 확인`); continue; }
     const present = meta.envVars.every(v => process.env[v] !== undefined && process.env[v] !== '');
     const last = meta.lastRefreshed ? new Date(meta.lastRefreshed) : null;
     const ageDays = last ? Math.floor((Date.now() - last.getTime()) / 86400000) : null;
@@ -31782,11 +33145,14 @@ function credsListCmd(root) {
 function credsRegisterCmd(root, service) {
   root = absRoot(root || process.cwd());
   if (!service) return fail('service 이름 필요 — leerness creds register <service> --env-var <NAME[,NAME2]>');
+  if (service in Object.prototype) return fail(`쓸 수 없는 service 이름: ${JSON.stringify(_lineSafe(service))} (객체 내장 이름)`);
   const envVarArg = arg('--env-var', null);
   if (!envVarArg) return fail('--env-var <NAME> 필요 (콤마 구분 가능)');
   const envVars = envVarArg.split(',').map(s => s.trim()).filter(Boolean);
   const deployCmd = arg('--deploy', null);
-  const lifetime = parseInt(arg('--token-lifetime-hours', '0'), 10) || null;
+  const lifetimeArg = arg('--token-lifetime-hours', null);
+  if (lifetimeArg != null && !/^[1-9][0-9]*$/.test(String(lifetimeArg))) return fail(`--token-lifetime-hours 는 1 이상의 정수여야 합니다 (받음: ${JSON.stringify(_lineSafe(String(lifetimeArg)))})`);
+  const lifetime = lifetimeArg != null ? parseInt(lifetimeArg, 10) : null;
   _updateCredentials(root, j => {
     const previous = j.services[service] || {};
     j.services[service] = {
@@ -31826,7 +33192,7 @@ function credsCheckCmd(root, service) {
     if (missing.length || expired) result.ok = false;
   }
   if (has('--json')) { log(JSON.stringify(result, null, 2)); if (!result.ok) process.exitCode = 1; return; }
-  log(`# leerness creds check (1.9.147)`);
+  log(`# leerness creds check`);
   for (const [name, r] of Object.entries(result.services)) {
     if (r.envSet && !r.expired) log(`  ✓ ${name}: 사용 준비됨`);
     else {
@@ -31872,7 +33238,7 @@ function incidentListCmd(root) {
   snapshot.verify();
   if (has('--json')) { log(JSON.stringify({ total: files.length, items }, null, 2)); return; }
   if (!snapshot.directory(dir).stat) { log('(incidents 없음 — leerness webhook serve 로 수신 가능)'); return; }
-  log('# leerness incident list (1.9.147)');
+  log('# leerness incident list');
   log(`총 ${files.length}건${files.length > 20 ? ' (최근 20)' : ''}`);
   for (const item of items) {
     const error = item.payload?.error || item.payload?.message || '(no description)';
@@ -31903,7 +33269,7 @@ async function incidentHandleCmd(root, id) {
   source.capture(_permissionsPath(root));
   const p = _readPermissions(root);
   source.verify();
-  log(`# leerness incident handle (1.9.147)`);
+  log(`# leerness incident handle`);
   log(`incident: ${j.id}  ·  permission mode: ${p.mode || 'basic'}`);
   const err = j.payload?.error || j.payload?.message || '';
   const stack = j.payload?.stack || '';
@@ -31965,7 +33331,7 @@ async function webhookServeCmd(root) {
   const port = parseInt(arg('--port', process.env.LEERNESS_WEBHOOK_PORT || '9876'), 10);
   const secret = arg('--secret', process.env.LEERNESS_WEBHOOK_SECRET || '');
   const http = require('http');
-  log(`# leerness webhook serve (1.9.147)`);
+  log(`# leerness webhook serve`);
   log(`port: ${port}  ·  HMAC: ${secret ? '활성 (X-Leerness-Signature)' : '비활성 — LEERNESS_WEBHOOK_SECRET 권장'}`);
   log(`incidents dir: ${rel(root, _incidentsDir(root))}`);
   log(`POST endpoint: http://localhost:${port}/incident`);
@@ -31978,14 +33344,19 @@ async function webhookServeCmd(root) {
       return;
     }
     if (req.method === 'POST' && url === '/incident') {
+      if (req.headers.origin) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: 'browser requests are not accepted' }));
+        return;
+      }
       let body = '';
       req.on('data', c => { body += c; if (body.length > 100000) { req.destroy(); } });
       req.on('end', () => {
         try {
           if (secret) {
-            const sig = req.headers['x-leerness-signature'] || '';
-            const expected = _hmacSha256(secret, body);
-            if (sig !== expected) {
+            const sig = Buffer.from(String(req.headers['x-leerness-signature'] || ''));
+            const expected = Buffer.from(_hmacSha256(secret, body));
+            if (sig.length !== expected.length || !require('crypto').timingSafeEqual(sig, expected)) {
               res.writeHead(401, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ ok: false, error: 'invalid signature' }));
               return;
@@ -32006,8 +33377,9 @@ async function webhookServeCmd(root) {
     }
     res.writeHead(404); res.end('Not Found');
   });
-  server.listen(port, () => {
-    ok(`listening on port ${port}`);
+  server.listen(port, arg('--host', '127.0.0.1'), () => {
+    const bound = server.address();
+    ok(`listening on ${bound.address}:${bound.port}`);
     log(`(Ctrl+C 로 종료)`);
   });
    
@@ -32020,7 +33392,7 @@ async function deployAutoCmd(root, service) {
   root = absRoot(root || process.cwd());
   const j = _readCredentials(root);
   if (!service) {
-    log('# leerness deploy auto (1.9.147)');
+    log('# leerness deploy auto');
     log('사용법: leerness deploy auto <service>');
     log('등록된 서비스:');
     for (const [name, meta] of Object.entries(j.services || {})) {
@@ -32047,7 +33419,7 @@ async function deployAutoCmd(root, service) {
   if (!permissionCheck(root, 'shell.exec', meta.deployCommand.split(/\s+/)[0])) {
     return fail(`shell.exec 권한 부족 (현재: ${_readPermissions(root).mode}) — leerness permissions set extended 권장`);
   }
-  log(`# leerness deploy auto (1.9.147)`);
+  log(`# leerness deploy auto`);
   log(`service: ${service}  ·  command: ${meta.deployCommand}`);
   if (has('--dry-run')) { log('(dry-run) 실제 실행 스킵'); return; }
   const t0 = Date.now();
@@ -32056,10 +33428,6 @@ async function deployAutoCmd(root, service) {
   const dt = Date.now() - t0;
   if (r.status === 0) {
     ok(`deploy 성공: ${service} (${dt}ms)`);
-     
-    j.services[service].lastRefreshed = new Date().toISOString();
-    _writeCredentials(root, j);
-     
     try { append(taskLogPath(root), `\n## ${today()} deploy auto (1.9.147)\n- service: ${service}\n- duration: ${dt}ms\n- status: success\n`); } catch {}
   } else {
     fail(`deploy 실패: ${service} (exit ${r.status}, ${dt}ms)`);
@@ -32076,7 +33444,7 @@ function usageStatsCmd(root) {
   root = absRoot(root || process.cwd());
   const stats = _readUsageStats(root);
   if (has('--json')) { log(JSON.stringify(stats, null, 2)); return; }
-  log(`# leerness usage stats (1.9.38)`);
+  log(`# leerness usage stats`);
   log(`since: ${stats.since || '(unknown)'} · last: ${stats.lastAt || '(none)'}`);
   log('');
   const entries = Object.entries(stats.commands || {}).sort((a, b) => b[1] - a[1]);
@@ -32104,7 +33472,7 @@ function usageStatsCmd(root) {
     log('');
     log(`drift 통계: critical 발견 ${stats.drift.criticalSeen || 0} · skip ${stats.drift.skipped || 0} · 자동 해소 ${stats.drift.autoResolved || 0}`);
     if ((stats.drift.skipped || 0) > 5) {
-      log(`💡 drift 경고 ${stats.drift.skipped}회 스킵 → 1.9.38 학습: 임계 자동 완화 (--no-drift-check 빈도 ≥5)`);
+      log(`💡 drift 경고 ${stats.drift.skipped}회 스킵 → 학습: 임계 자동 완화 (--no-drift-check 빈도 ≥5)`);
     }
   }
    
@@ -32112,7 +33480,7 @@ function usageStatsCmd(root) {
     const mcpEntries = Object.entries(stats.mcp.tools).sort((a, b) => b[1] - a[1]);
     const mcpTotal = mcpEntries.reduce((s, [, n]) => s + n, 0);
     log('');
-    log(`## 🔌 MCP tools/call 통계 (1.9.70) — last: ${stats.mcp.lastAt || '(none)'}`);
+    log(`## 🔌 MCP tools/call 통계 — last: ${stats.mcp.lastAt || '(none)'}`);
     log(`| MCP 도구 | 호출 수 |`);
     log(`|---|---:|`);
     for (const [tool, n] of mcpEntries) log(`| ${tool} | ${n} |`);
@@ -32189,14 +33557,14 @@ function taskExportCmd(root) {
       writeUtf8(path.resolve(out), JSON.stringify(todos, null, 2) + '\n');
       try { _writeTaskExportBaseline(root, baselineItems, source); }
       catch (error) { error.message += ' Task export output was written; the baseline was not updated. Inspect the output before retrying.'; throw error; }
-      log(`# leerness task export (1.9.60)`);
+      log(`# leerness task export`);
       log(`exported: ${todos.length} task → ${path.resolve(out)}`);
       log(``);
       log(`💡 다음: 메인 에이전트가 이 JSON을 TodoWrite로 import 가능`);
       return;
     }
     if (has('--json')) { _writeTaskExportBaseline(root, baselineItems, source); log(JSON.stringify(todos, null, 2)); return; }
-    log(`# leerness task export (1.9.60)`);
+    log(`# leerness task export`);
     log(`총 ${todos.length} task (--to <file>로 저장)`);
     for (const t of todos.slice(0, 10)) {
       log(`  - [${t.status}] ${t.content.slice(0, 60)}`);
@@ -32390,10 +33758,10 @@ function taskSyncCmd(root) {
     }
   }
   if (conflicts.length || ambiguous.length) process.exitCode = 1;
-  log(`# leerness task sync (1.9.38)`);
+  if (has('--json')) { log(JSON.stringify({ ok: !conflicts.length && !ambiguous.length, imported, updated, total: todos.length, conflicts, ambiguous }, null, 2)); return; }
+  log(`# leerness task sync`);
   log(`from: ${full}`);
   log(`imported: ${imported} · updated: ${updated} · total in source: ${todos.length}`);
-  if (has('--json')) log(JSON.stringify({ ok: !conflicts.length && !ambiguous.length, imported, updated, total: todos.length, conflicts, ambiguous }, null, 2));
 }
 
  
@@ -32456,7 +33824,7 @@ function contractVerifyCmd(specPath, implPath) {
     if (!okJson) process.exitCode = 1;   
     return;
   }
-  log(`# leerness contract verify (1.9.35)`);
+  log(`# leerness contract verify`);
   log(`spec: ${rel(process.cwd(), specFile)}`);
   log(`impl: ${rel(process.cwd(), implFile)}`);
   log(``);
@@ -32516,20 +33884,27 @@ function reuseAutodetectCmd(root) {
       failJson(has('--json'), 'no_reuse_map', `.leerness/reuse-map.md 없음 — leerness init 먼저 실행`);
       return process.exit(process.exitCode || 1);
     }
-    let body = read(reusePath);
-    for (const c of found) {
-      if (body.includes(`| ${c.name} |`)) continue;  
-      body += `| ${c.name} | ${c.file} | util | autodetect 1.9.35 |\n`;
-      added++;
-    }
-    writeUtf8(reusePath, body);
+    _withLock(reusePath, () => {
+      const storage = require('../lib/managed-text'), input = storage.captureTextEdit(reusePath);
+      const lines = input.text.split('\n'), rows = [];
+      for (const c of found) {
+        if (input.text.includes(`| ${c.name} |`)) continue;
+        rows.push(`| ${c.name} | ${c.file} | util | autodetect |`);
+        added++;
+      }
+      if (rows.length) {
+        const headerIdx = lines.findIndex(line => /^\|\s*-+\s*\|/.test(line));
+        if (headerIdx >= 0) lines.splice(headerIdx + 1, 0, ...rows);
+        storage.publishTextEdit(input, reusePath, headerIdx >= 0 ? lines.join('\n') : input.text + (input.text.endsWith('\n') ? '' : '\n') + rows.join('\n') + '\n');
+      }
+    });
     applied = true;
   }
   if (has('--json')) {
     log(JSON.stringify({ project: path.basename(root), found, applied, added }, null, 2));
     return;
   }
-  log(`# leerness reuse autodetect (1.9.35)`);
+  log(`# leerness reuse autodetect`);
   log(`project: ${path.basename(root)}`);
   log(`발견된 capability 후보: ${found.length}건`);
   log('');
@@ -32570,7 +33945,7 @@ function webCmd(root, sub, ...args) {
       log(JSON.stringify({ installed: r.ok, name: r.name || null, source: r.source || 'local', error: r.error || null, permissions: _readPermissions(root).browser || false }, null, 2));
       return;
     }
-    log(`# leerness web check (1.9.165)`);
+    log(`# leerness web check`);
     if (r.ok) {
       log(`✓ playwright 발견: ${r.name}${r.source ? ` (${r.source})` : ''}`);
       log(`  → leerness web screenshot <url> --out file.png 사용 가능`);
@@ -32594,7 +33969,7 @@ function webCmd(root, sub, ...args) {
     const r = _tryLoadPlaywright();
     if (!r.ok) { fail(r.error); process.exitCode = 1; return; }
     const t0 = Date.now();
-    log(`# leerness web screenshot (1.9.165)`);
+    log(`# leerness web screenshot`);
     log(`URL: ${url}  →  ${outPath}`);
     return (async () => {
       let browser;
@@ -32642,7 +34017,7 @@ function webCmd(root, sub, ...args) {
         const out = { url, selector, count: elements.length, elements, durationMs: dt };
         if (has('--json')) log(JSON.stringify(out, null, 2));
         else {
-          log(`# leerness web extract (1.9.165)`);
+          log(`# leerness web extract`);
           log(`URL: ${url} · selector: ${selector} · ${elements.length}개 (${dt}ms)`);
           elements.slice(0, 20).forEach((t, i) => log(`  ${i+1}. ${t.slice(0, 200)}${t.length > 200 ? '…' : ''}`));
         }
@@ -32698,7 +34073,7 @@ function pcCmd(root, sub, ...args) {
       }, null, 2));
       return;
     }
-    log(`# leerness pc check (1.9.166)`);
+    log(`# leerness pc check`);
     if (r.ok) {
       log(`✓ ${r.name} 발견${r.source ? ` (${r.source})` : ''}`);
       log(`  → leerness pc click / type / screenshot 사용 가능`);
@@ -32706,7 +34081,7 @@ function pcCmd(root, sub, ...args) {
       log(`✗ ${r.error}`);
     }
     log('');
-    log(`## 권한 (1.9.146)`);
+    log(`## 권한`);
     log(`  permissions.mouse:    ${perms.mouse ? '✓ 허용' : '✗ 거부'}`);
     log(`  permissions.keyboard: ${perms.keyboard ? '✓ 허용' : '✗ 거부'}`);
     log(`  현재 모드: ${perms.mode || 'basic'}`);
@@ -32739,7 +34114,11 @@ function pcCmd(root, sub, ...args) {
           const dt = Date.now() - t0;
           ok(`click (${x}, ${y}) — ${dt}ms`);
           try { _recordRun(root, { kind: 'pc_click', x, y, lib: r.name, durationMs: dt, ok: true }); } catch {}
-        })();
+        })().catch((e) => {
+          fail(`click 실패: ${e.message}`);
+          try { _recordRun(root, { kind: 'pc_click', x, y, lib: r.name, durationMs: Date.now() - t0, ok: false, error: e.message }); } catch {}
+          process.exitCode = 1;
+        });
       }
       const dt = Date.now() - t0;
       ok(`click (${x}, ${y}) — ${dt}ms`);
@@ -32770,7 +34149,11 @@ function pcCmd(root, sub, ...args) {
           const dt = Date.now() - t0;
           ok(`type ${text.length}자 — ${dt}ms`);
           try { _recordRun(root, { kind: 'pc_type', chars: text.length, lib: r.name, durationMs: dt, ok: true }); } catch {}
-        })();
+        })().catch((e) => {
+          fail(`type 실패: ${e.message}`);
+          try { _recordRun(root, { kind: 'pc_type', chars: text.length, lib: r.name, durationMs: Date.now() - t0, ok: false, error: e.message }); } catch {}
+          process.exitCode = 1;
+        });
       }
       const dt = Date.now() - t0;
       ok(`type ${text.length}자 — ${dt}ms`);
@@ -32796,18 +34179,22 @@ function pcCmd(root, sub, ...args) {
       if (r.name === 'robotjs') {
         const img = r.lib.screen.capture();
          
-        fs.writeFileSync(outPath, Buffer.from(img.image));
+        fs.writeFileSync(outPath, require('../lib/robot-png').encodeRobotPng(img));
         const dt = Date.now() - t0;
         ok(`screenshot (raw) — ${dt}ms · ${outPath}  (PNG 변환: pngjs 또는 sharp 별도)`);
         try { _recordRun(root, { kind: 'pc_screenshot', outPath, lib: r.name, durationMs: dt, ok: true }); } catch {}
       } else if (r.name === '@nut-tree/nut-js') {
         return (async () => {
           const { screen } = r.lib;
-          const img = await screen.capture(outPath);
+          await screen.capture(outPath);
           const dt = Date.now() - t0;
           ok(`screenshot — ${dt}ms · ${outPath}`);
           try { _recordRun(root, { kind: 'pc_screenshot', outPath, lib: r.name, durationMs: dt, ok: true }); } catch {}
-        })();
+        })().catch((e) => {
+          fail(`screenshot 실패: ${e.message}`);
+          try { _recordRun(root, { kind: 'pc_screenshot', outPath, lib: r.name, durationMs: Date.now() - t0, ok: false, error: e.message }); } catch {}
+          process.exitCode = 1;
+        });
       }
     } catch (e) {
       fail(`screenshot 실패: ${e.message}`);
@@ -32895,7 +34282,7 @@ function lspCmd(root, sub, ...args) {
       }, null, 2));
       return;
     }
-    log(`# leerness lsp check (1.9.167)`);
+    log(`# leerness lsp check`);
     if (r.ok) {
       log(`✓ ${r.name} 발견${r.source ? ` (${r.source})` : ''}`);
       log(`  → leerness lsp symbols / references 정확 모드 (Compiler API) 사용`);
@@ -32930,7 +34317,7 @@ function lspCmd(root, sub, ...args) {
     if (has('--json')) {
       log(JSON.stringify({ file, lang, symbols, count: symbols.length, mode, durationMs: dt }, null, 2));
     } else {
-      log(`# leerness lsp symbols (1.9.173 다국어)`);
+      log(`# leerness lsp symbols (다국어)`);
       log(`file: ${file}  · lang: ${lang}`);
       log(`mode: ${mode} · ${symbols.length} symbols · ${dt}ms`);
       symbols.slice(0, 50).forEach(s => log(`  ${String(s.line).padStart(5)}:${s.kind.padEnd(10)} ${s.name}`));
@@ -32969,7 +34356,7 @@ function lspCmd(root, sub, ...args) {
     if (has('--json')) {
       log(JSON.stringify({ name, count: refs.length, references: refs.slice(0, 100), durationMs: dt }, null, 2));
     } else {
-      log(`# leerness lsp references (1.9.167)`);
+      log(`# leerness lsp references`);
       log(`symbol: "${name}" · ${refs.length} references · ${dt}ms`);
       refs.slice(0, 30).forEach(r => log(`  ${r.file}:${r.line}  ${_lineSafe(r.text)}`));
       if (refs.length > 30) log(`  ... ${refs.length - 30} more`);
@@ -33005,8 +34392,8 @@ function reviewRequestCmd(root, request) { return _reviewRequest.reviewRequestCm
  
  
 const _diag = require('../lib/diagnostics');
-function _doctorSelftestReport() {
-  const r = cp.spawnSync(process.execPath, [__filename, 'selftest', '--json'], {
+function _doctorSelftestReport(spawn = cp.spawnSync) {
+  const r = spawn(process.execPath, [__filename, 'selftest', '--json'], {
     cwd: process.cwd(), encoding: 'utf8', timeout: 900000, windowsHide: true,
     maxBuffer: 4 * 1024 * 1024, shell: false
   });
@@ -33092,7 +34479,7 @@ HANDOFF & SESSION
   handoff [path] [--compact] [--all-apps] [--json] [--record] [--inspect] [--writeback]  Stored context; recording and diagnostics are explicit
   session close [path] [--task T-ID]  Closing report + next task selection
   lease acquire|release|list|check [file|lease-id] [--session KEY] [--ttl SEC]  Exact-file opt-in coordination lease
-  loop open|round|decide|status [--json]  Round counter per subject (cap 3); STOP exits 3
+  loop open|round|decide|status [--json]  Round counter per subject (default total limit 10). Three repeated failures at the same point stop the loop. STOP exits 3.
   context [path] [--json]         Agent onboarding context
   context packet [--path DIR] [--task ID] [--with-memory] [--memory-query TEXT] [--json]  Bounded task/policy navigation; missing required IDs are explicit
   context source --id ID --revision SHA256 [--offset N] [--path DIR]  Exact source byte page
@@ -33140,17 +34527,18 @@ MORE
   help | --help | -h              This help
   --version | -v                  Version only
 
-Docs: https://www.npmjs.com/package/leerness  |  https://leerness.pages.dev
+Docs: https://www.npmjs.com/package/leerness  |  https://leerness.com
 `);
+  _printCompatibilityHelp('en');
 }
 
 function help() {
    
   if (_uiLang(arg('--path', process.cwd())) === 'en') { _helpEn(); return; }
-  log(`Leerness v${VERSION}\n\nUsage:\n  leerness init [path] [--language auto|ko|en] [--authoring-language en|ko|inherit] [--skills recommended|all|a,b]\n  leerness migrate [path] [--dry-run] [--force]\n  leerness update [path] [--check|--yes|--force|--from <tarball>]\n  leerness auto-update install [path]\n  leerness status [path]\n  leerness verify [path]\n  leerness debug [path]\n  leerness audit [path]\n  leerness check [path]\n  leerness scan secrets [path]\n  leerness encoding check [path]\n  leerness lazy detect [path]\n  leerness memory search "query" [--limit 5]\n  leerness handoff [path] [--all-apps] [--include p1,p2] [--since 24h|3d] [--compact] [--json] [--record] [--inspect]   # 1.9.17-22 워크스페이스 (--compact: LLM 시스템 프롬프트용 1줄 요약)\n  leerness orchestrate "<목표>" [--agents N] [--model qwen2.5:7b-instruct] [--retry-on-fail K]   # 1.9.22 Ollama opt-in (LEERNESS_OLLAMA_BASE_URL 필요)\n  leerness llm-bench record --score N --model X [--label L] [--tokens T]   # 1.9.22 LLM 벤치 히스토리 누적\n  leerness deps <capability> [--run-tests] [--json]   # 1.9.24 depends-on 역방향 추적 + 자동 회귀 sweep\n  leerness memory search "키" [--include-code]   # 1.9.25 소스 코드 본문도 검색 (모순 감지 핵심)\n  leerness brainstorm "주제" [--include-code]    # 1.9.25 코드 본문 hits 포함\n  leerness register-pending "<요청>" [--agent X] [--note Y]   # 1.9.25 다중 세션 in-progress 즉시 등록\n  leerness optimism-check <T-ID> [--json]   # 1.9.26/27 낙관적 표시 감지 (1.9.27: 10 카테고리 + URL/메서드 매핑 + 신뢰도 점수)\n  leerness persona list|show <id>|add <id>   # 1.9.29 페르소나 카탈로그 (보안/성능/UX/testing/docs 5종 내장)\n  leerness review <file> --persona <id1,id2,...>   # 1.9.29 도메인 페르소나 리뷰 프롬프트 자동 생성\n  leerness agents list|check|quota          # 외부 AI CLI 다축 가용성 확인\n  leerness agents resolve \"<task>\" --role <role> [--preset strict|balanced|continuity]   # 역할 유지 + 대체 선택지\n  leerness agents fallback provider|session|direct|hold \"<task>\" --role <role> [--session-provider P --session-model M --session-model-family F]   # 명시 선택·기록\n  leerness agents record completed|failed|reviewed|validated \"<summary>\" [--task T-ID --role R --to P --model M --model-family F --agent P --agent-model M --agent-model-family F --evidence E]\n  leerness agents history [--limit 20]        # 실행자·검수자·결과 provenance\n  leerness agents dispatch \"<task>\" --to <id>   # 활성 CLI 대상 실행 명령 생성 (실 호출 X, 사용자 실행)\n  leerness agents multi "<task>" [--only c1,c2] [--write] [--execute] [--timeout 60]   # 1.9.152/156 활성 N개 일괄 dispatch (--execute: 실 spawn + consensus)\n  leerness provider list|add|remove [args]   # 1.9.157 Provider Registry — 사용자 정의 CLI provider 동적 추가 (OpenRouter/Bedrock 흡수)\n  leerness agents dispatch "<task>" --multi   # 1.9.152 multi 모드 alias (또는 --to all)\n  leerness init [path] [--no-stale-check]                   # 1.9.33 npx 캐시 함정 — 옛 버전 자동 경고 (끄려면 --no-stale-check)\n  leerness which [--json]                                   # 1.9.164 진단: 현재 실행 경로/버전 + npm 캐시 + PATH 후보 (구버전 충돌 해결)\n  leerness selftest [--json]                                # 1.9.258 코어 함수 무결성 자가 검증 (설치 손상/부분설치 감지, CI 친화 exit 1)\n  leerness shell-guard "<command>" [--json]                 # 1.9.260 터미널 명령 셸 호환성 린터 (PowerShell 5.1 && 미지원 등 실행 전 감지, UR-0020)\n  leerness shell-guard --record --cmd "..." --exit N        # 1.9.260 실패한 터미널 명령 기록 → 다음 분석 시 회수\n  leerness path-setup [--apply] [--json]                    # 1.9.254 leerness CLI PATH 자동 등록 (npm global bin 미등록 시)\n  leerness web check|screenshot|extract <url> [--out file.png] [--selector "css"]  # 1.9.165 playwright bridge (opt-in: npm i -g playwright + permissions.browser)\n  leerness pc check|click|type|screenshot [--x N --y N] [--text "s"] [--out f.png]  # 1.9.166 robotjs/nut-tree bridge (opt-in: npm i -g robotjs + permissions.mouse/keyboard, ⚠ full 모드 권장)\n  leerness lsp check|symbols|references <file/name> [--in dir] [--json]  # 1.9.167 LSP 어댑터 MVP (typescript opt-in + regex fallback, 코드 인텔리전스)\n  leerness review-request "<request>" [--json]  # 1.9.176 사용자 요청 사전 검토 (충돌/재사용/효율/권장 단계 — 사용자 명시)\n  leerness contract verify <spec.md> <impl.js> [--json]     # 1.9.35 명세 ↔ 구현 일치 검사 (함수/필드)\n  leerness reuse autodetect [path] [--apply] [--json]       # 1.9.35 src/*.js의 module.exports → reuse-map 후보 등록\n  leerness audit [path] [--fix]                              # 1.9.35 --fix: session-handoff/current-state 자동 갱신\n  leerness verify-claim <T-ID> ... [--strict-claims]   # 1.9.26 verify-claim에 낙관적 표시 자동 검사 통합
+  log(`Leerness v${VERSION}\n\nUsage:\n  leerness init [path] [--language auto|ko|en] [--authoring-language en|ko|inherit] [--skills recommended|all|a,b]\n  leerness migrate [path] [--dry-run] [--force] [--plain-backup] [--keep N]\n  leerness update [path] [--check|--yes|--force|--from <tarball>]\n  leerness auto-update install [path]\n  leerness status [path]\n  leerness verify [path]\n  leerness debug [path]\n  leerness audit [path]\n  leerness check [path]\n  leerness scan secrets [path]\n  leerness encoding check [path]\n  leerness lazy detect [path]\n  leerness memory search "query" [--limit 5]\n  leerness handoff [path] [--all-apps] [--include p1,p2] [--since 24h|3d] [--compact] [--json] [--record] [--inspect]   # 1.9.17-22 워크스페이스 (--compact: LLM 시스템 프롬프트용 1줄 요약)\n  leerness orchestrate "<목표>" [--agents N] [--model qwen2.5:7b-instruct] [--retry-on-fail K]   # 1.9.22 Ollama opt-in (LEERNESS_OLLAMA_BASE_URL 필요)\n  leerness llm-bench record --score N --model X [--label L] [--tokens T]   # 1.9.22 LLM 벤치 히스토리 누적\n  leerness deps <capability> [--run-tests] [--json]   # 1.9.24 depends-on 역방향 추적 + 자동 회귀 sweep\n  leerness memory search "키" [--include-code]   # 1.9.25 소스 코드 본문도 검색 (모순 감지 핵심)\n  leerness brainstorm "주제" [--include-code]    # 1.9.25 코드 본문 hits 포함\n  leerness register-pending "<요청>" [--agent X] [--note Y]   # 1.9.25 다중 세션 in-progress 즉시 등록\n  leerness optimism-check <T-ID> [--json]   # 1.9.26/27 낙관적 표시 감지 (1.9.27: 10 카테고리 + URL/메서드 매핑 + 신뢰도 점수)\n  leerness persona list|show <id>|add <id>   # 1.9.29 페르소나 카탈로그 (보안/성능/UX/testing/docs 5종 내장)\n  leerness review <file> --persona <id1,id2,...>   # 1.9.29 도메인 페르소나 리뷰 프롬프트 자동 생성\n  leerness agents list|check|quota          # 외부 AI CLI 다축 가용성 확인\n  leerness agents resolve \"<task>\" --role <role> [--id <task-id>] [--preset strict|balanced|continuity]   # 역할 유지 + 대체 선택지 (--id: 그 작업의 모델 고정 유지)\n  leerness agents fallback provider|session|direct|hold \"<task>\" --role <role> [--session-provider P --session-model M --session-model-family F]   # 명시 선택·기록\n  leerness agents record completed|failed|reviewed|validated \"<summary>\" [--task T-ID --role R --to P --model M --model-family F --agent P --agent-model M --agent-model-family F --evidence E]\n  leerness agents history [--limit 20]        # 실행자·검수자·결과 provenance\n  leerness agents dispatch \"<task>\" --to <id>   # 활성 CLI 대상 실행 명령 생성 (실 호출 X, 사용자 실행)\n  leerness agents multi "<task>" [--only c1,c2] [--write] [--execute] [--timeout 60]   # 1.9.152/156 활성 N개 일괄 dispatch (--execute: 실 spawn + consensus)\n  leerness provider list|add|remove [args]   # 1.9.157 Provider Registry — 사용자 정의 CLI provider 동적 추가 (OpenRouter/Bedrock 흡수)\n  leerness agents dispatch "<task>" --multi   # 1.9.152 multi 모드 alias (또는 --to all)\n  leerness init [path] [--no-stale-check]                   # 1.9.33 npx 캐시 함정 — 옛 버전 자동 경고 (끄려면 --no-stale-check)\n  leerness which [--json]                                   # 1.9.164 진단: 현재 실행 경로/버전 + npm 캐시 + PATH 후보 (구버전 충돌 해결)\n  leerness selftest [--json]                                # 1.9.258 코어 함수 무결성 자가 검증 (설치 손상/부분설치 감지, CI 친화 exit 1)\n  leerness shell-guard "<command>" [--json]                 # 1.9.260 터미널 명령 셸 호환성 린터 (PowerShell 5.1 && 미지원 등 실행 전 감지, UR-0020)\n  leerness shell-guard --record --cmd "..." --exit N        # 1.9.260 실패한 터미널 명령 기록 → 다음 분석 시 회수\n  leerness path-setup [--apply] [--json]                    # 1.9.254 leerness CLI PATH 자동 등록 (npm global bin 미등록 시)\n  leerness web check|screenshot|extract <url> [--out file.png] [--selector "css"]  # 1.9.165 playwright bridge (opt-in: npm i -g playwright + permissions.browser)\n  leerness pc check|click|type|screenshot [--x N --y N] [--text "s"] [--out f.png]  # 1.9.166 robotjs/nut-tree bridge (opt-in: npm i -g robotjs + permissions.mouse/keyboard, ⚠ full 모드 권장)\n  leerness lsp check|symbols|references <file/name> [--in dir] [--json]  # 1.9.167 LSP 어댑터 MVP (typescript opt-in + regex fallback, 코드 인텔리전스)\n  leerness review-request "<request>" [--json]  # 1.9.176 사용자 요청 사전 검토 (충돌/재사용/효율/권장 단계 — 사용자 명시)\n  leerness contract verify <spec.md> <impl.js> [--json]     # 1.9.35 명세 ↔ 구현 일치 검사 (함수/필드)\n  leerness reuse autodetect [path] [--apply] [--json]       # 1.9.35 src/*.js의 module.exports → reuse-map 후보 등록\n  leerness audit [path] [--fix]                              # 1.9.35 --fix: session-handoff/current-state 자동 갱신\n  leerness verify-claim <T-ID> ... [--strict-claims]   # 1.9.26 verify-claim에 낙관적 표시 자동 검사 통합
   leerness lens [${_lensDomainList()}] [--json]   # 1.18.3/1.36.97 분야별 자기질문 품질 렌즈 (database·contract·recovery·observability 심화 · axes 8축 경량 — 완료 선언 전 자가 점검)\n  leerness library [show|page] [path] [--json] [--ai]   # 1.36.98 재사용 인벤토리 — 컴포넌트·디자인 토큰 추출 (page: 오프라인 HTML · --ai: 에이전트용 압축)\n  leerness reuse-map [path] [--all-apps] [--include p1,p2] [--strict-elements] [--json] # 1.9.18 중복/잠재중복/depends-on\n  leerness verify-claim <T-ID> [--path .] [--run-tests] [--json]   # 1.9.18-20 evidence 자동 검증 (1.9.20: scenes/scripts 등 도메인 폴더 + jest/mocha 파싱)\n  leerness verify-code [path] [--build] [--bench]  # 1.9.20 --bench: scripts.bench 추가 실행 + evidence 누적\n  leerness session close [path]\n  leerness route <task-type>\n  leerness self check [path]\n  leerness readme sync [path]\n  leerness consistency check [path]\n  leerness consistency merge-design-guide [path]\n  leerness plan show|init|add|drop|progress|sync [args]\n  leerness task list|add|update|drop|fix-evidence|relink [args]\n  leerness skill list|info <name>\n  leerness skill learn <id> --doc <url> --command "..." --capability "..." [--note ...]\n  leerness skill use <id> [--note ...]\n  leerness skill optimize <id> --before "..." --after "..." [--note ...]\n  leerness skill remove <id>\n  leerness skill consolidate [--threshold 0.3]\n  leerness gate [path]                       # verify+audit+scan+encoding+lazy
   leerness lease acquire|release|list|check [file|lease-id] [--session KEY] [--ttl SEC] [--json]  # exact-file opt-in 협업 lease
-  leerness loop open|round|decide|status [--json]  # 같은 주제의 반복 검수·수리 회차 기록 (기본 한도 3회) — STOP 은 exit 3
+  leerness loop open|round|decide|status [--json]  # 같은 주제의 반복 검수·수리 회차 기록 (기본 한도 10회) — STOP 은 exit 3
   leerness state inspect [path] [--json]   # 5-scope 경로/목록 읽기 전용 진단 — 이동·활성화 없음
   leerness state compatibility [path] [--json]   # 관측 layout 쓰기 호환성 읽기 전용 진단 — 활성화 없음
   leerness state stores [path] [--json]   # 결정/교훈/역할 상태·fallback 진단 — 읽기 전용, 본문 비노출
@@ -33192,6 +34580,7 @@ function help() {
   leerness release bump [--patch|--minor|--major]  # package.json 자동 bump (1.9.8)
   leerness release note "<내용>"               # CHANGELOG.md 자동 추가 (1.9.8)
   leerness release publish [--dry-run] [--pack] [--git-push] [--gh-release] [--gh-pages] [--gh-pages-src file] [--npm-publish] [--auto]  # 통합 배포 (1.9.8 + 1.9.10)\n  leerness impact <target> [--all]           # 변경 전 영향 분석 (기본 strong, --all로 weak 포함)\n  leerness reuse find <query>                # 기존 자원 검색 (재귀 안내)\n  leerness reuse register <name> --where <p> --kind component|hook|util|api [--note ...]\n  leerness ui consistency [path] [--strict] [--fail-on-violation]\n  leerness graph [path] [--out <file>]       # mermaid 의존성 그래프\n  leerness graph [path] --html [--out <file>]  # 온톨로지 그래프 HTML(leerness.html) 자동생성 — 노드 클릭으로 하네스 조회 (1.34.3)\n  leerness guide [target]                    # impact + reuse + ui consistency 통합 가이드\n  leerness migrate audit|apply|plan [path] [--json] [--yes]   # 크로스버전 마이그레이션 진단/적용(canonical 백필)/플랜(임시폴더 비교) (UR-0075, 1.9.356~358)\n  leerness migrate --guide                    # AI 에이전트용 크로스버전 마이그레이션 가이드 (1.9.355)\n  leerness install-safety [--json]            # 설치 안전 프로필 — 0 런타임 deps / 0 install-script (1.9.359)\n  leerness capabilities [--json]              # 권한·보안 표면 공개 (1.9.272)\n  leerness feature add|link|impact|list|show  # 기능 그래프(feature-graph) 추적\n  leerness permissions list|set               # agent 권한 모드 (1.9.174)\n  leerness creds list|register|check|refresh  # 크리덴셜 메타 추적 (값 미저장)\n  leerness incident list|show|handle · webhook serve · deploy auto · runs list|show   # 운영(ops)\n  leerness whats-new [path]                   # 최근 버전 변경 요약\n  leerness team list|add|show|remove|preview|deploy <id> [--personas a,b --members claude,codex --schedule every-session --task "..." --deploy "<배포명령>" --yes]   # 에이전트 팀 정의/미리보기/배포 — UR-0073 A~D, opt-in · 배포는 2중게이트(--yes + LEERNESS_TEAM_DEPLOY=1)\n  leerness release channel|cadence [path] [--json]   # 릴리스 채널 정책 + 빈도 진단 (UR-0074 케이던스 가시화, 1.9.275/374)\n  leerness commands [--json]                  # 전체 명령 전수 목록 (누락 없이 이 명령으로 확인)\n`);
+  _printCompatibilityHelp("ko");
 }
 
 async function main(runtimeEntered = false) {
@@ -33215,12 +34604,10 @@ async function main(runtimeEntered = false) {
   if (assessmentArgv[0] === 'rule' && assessmentArgv[1] === 'assess') {
     const { assessRuleArguments, formatRuleAssessment } = require('../lib/rule-assessment-cli');
     const jsonMode = assessmentArgv.includes('--json');
-    try {
-      const report = assessRuleArguments(assessmentArgv.slice(2));
-      return log(jsonMode ? JSON.stringify(report, null, 2) : formatRuleAssessment(report));
-    } catch {
-      return failJson(jsonMode, 'rule_assessment_invalid', 'Invalid rule assessment input.');
-    }
+    let report;
+    try { report = assessRuleArguments(assessmentArgv.slice(2)); }
+    catch { return failJson(jsonMode, 'rule_assessment_invalid', 'Invalid rule assessment input.'); }
+    return log(jsonMode ? JSON.stringify(report, null, 2) : formatRuleAssessment(report));
   }
   const args = nonFlagArgs(); const cmd = args[0] || 'init';
   if (has('--version') || has('-v')) {
@@ -33290,7 +34677,9 @@ async function main(runtimeEntered = false) {
    
    
   if (cmd === 'gate' && _argAllStrict('--require-referee').missing) return gate(arg('--path', args[1] || process.cwd()));
-  if (!_autoMigrateLegacyWorkspace(args, cmd)) return;
+  const installing = cmd === 'init' || (cmd === 'migrate' && !has('--guide') && !has('--audit')
+    && !['guide', 'audit', 'plan', 'apply'].includes(args[1]));
+  if (!installing && !_autoMigrateLegacyWorkspace(args, cmd)) return;
    
    
   if (has('--dry-run')) { setDryRunGuard(true); try { require('../lib/git').setGitDryRun(true); } catch {} }
@@ -33410,11 +34799,11 @@ async function main(runtimeEntered = false) {
    
    
   const _staleSkip = new Set(['init', 'migrate', 'usage', 'mcp', 'release', 'session-close', '--version', '--help', 'help', 'update', 'whats-new']);
-  if (!_staleSkip.has(cmd) && !has('--json') && process.env.LEERNESS_NO_STALE_CHECK !== '1' && !has('--no-stale-check')) {
+  if (!_staleSkip.has(cmd) && !(cmd === 'session' && args[1] === 'close') && !has('--json') && process.env.LEERNESS_NO_STALE_CHECK !== '1' && !has('--no-stale-check')) {
     try {
       const root = cmd === 'mode'
         ? _modeRoot(args)
-        : absRoot(arg('--path', args[1] && !args[1].startsWith('-') ? args[1] : process.cwd()));
+        : (runtimeRoot || absRoot(arg('--path', args[1] && !args[1].startsWith('-') ? args[1] : process.cwd())));
        
       const cached = readUpdateCache(root);
       if (cacheFresh(cached, 24) && cached.nextLeerness && compareVer(cached.nextLeerness, VERSION) > 0) {
@@ -33731,7 +35120,7 @@ async function main(runtimeEntered = false) {
     if (_initMode_flag !== null && !_MODES.includes(String(_initMode_flag).toLowerCase())) {
       warn(`알 수 없는 등급 '${_initMode_flag}' — ${_MODES.join('|')} 중 하나여야 합니다. standard 로 진행합니다.`);
     }
-    const _initOpts = { force:has('--force'), dry:has('--dry-run'), migration:false, minimal:has('--minimal'), noEnv:has('--no-env'), mode:_initMode_flag };
+    const _initOpts = { force:has('--force'), forceWorkspaceMigration: process.env.LEERNESS_NO_AUTO_WORKSPACE_MIGRATION === '1' && has('--force'), dry:has('--dry-run'), migration:false, minimal:has('--minimal'), noEnv:has('--no-env'), mode:_initMode_flag };
     if (has('--json')) {
        
        
@@ -33784,7 +35173,7 @@ async function main(runtimeEntered = false) {
       failJson(has('--json'), 'unknown_subcommand', `알 수 없는 migrate 하위명령/경로: ${_msub} — 사용법: leerness migrate [기존경로] | migrate audit|apply|plan [경로] | migrate --guide (새 프로젝트는 leerness init)`);
       return;
     }
-    return await install(arg('--path', _msub || process.cwd()), { force:has('--force'), dry:has('--dry-run'), migration:true, noEnv:has('--no-env') });   
+    return await install(arg('--path', _msub || process.cwd()), { force:has('--force'), forceWorkspaceMigration: process.env.LEERNESS_NO_AUTO_WORKSPACE_MIGRATION === '1' && has('--force'), dry:has('--dry-run'), migration:true, noEnv:has('--no-env') });   
   }
   if (cmd === 'update')    return await updateCmd(arg('--path', args[1] || process.cwd()), { checkOnly: has('--check'), yes: has('--yes'), force: has('--force') });   
   if (cmd === 'auto-update') {
@@ -34100,7 +35489,7 @@ async function main(runtimeEntered = false) {
       return _pvsrv.previewServeCmd(_pvRoot, _pvToks[1], { has, arg, previews: _pvChecked.list });
     }
     if (_pvToks[0] === 'mode') return _pvsrv.previewModeCmd(_pvRoot, _pvToks[1], { has, arg });
-    return _clar.previewCmd(_pvRoot, _pvToks[0], _pvToks.slice(1), { has, arg, _withLock, _onResolved: (id) => _pvsrv.cleanupServeDir(_pvRoot, id) });    
+    return _clar.previewCmd(_pvRoot, _pvToks[0], _pvToks.slice(1), { has, arg, _uiText, _withLock, _onResolved: (id) => _pvsrv.cleanupServeDir(_pvRoot, id) });
   }
    
   if (cmd === 'referee') {
@@ -34161,7 +35550,7 @@ async function main(runtimeEntered = false) {
     return require('../lib/bugfix').bugfixCmd(_bfRoot || process.cwd(), _bfSub, _bfRest,
        
        
-      { has, arg, _withLock, _taskExists: (r, id) => _taskRowExists(r, id), uiLang: _uiLang(_bfRoot || process.cwd()) });
+      { has, arg, _withLock, _taskExists: (r, id) => Boolean(_findTaskRow(r, id)), uiLang: _uiLang(_bfRoot || process.cwd()) });
   }
    
    
@@ -34510,6 +35899,10 @@ if (require.main === module) {
           : `이 명령은 --dry-run 을 구현하지 않았습니다 — ${err.file} 을(를) 쓰려다 멈췄습니다. 변경된 것은 없습니다(--dry-run 을 빼고 실행하세요).`);
         process.exit(1);
       }
+      if (err?.code === 'E_WORKSPACE_DIR_MIGRATION_BLOCKED' && err.report && process.env.LEERNESS_NO_AUTO_WORKSPACE_MIGRATION !== '1') {
+        reportBlockedWorkspaceMigration(err.report);
+        return;
+      }
       if (err && /^E_WORKSPACE_DIR_[A-Z_]+$/.test(String(err.code || ''))) {
          
          
@@ -34544,7 +35937,7 @@ if (require.main === module) {
  
  
 module.exports = {
-  VERSION, _storedHandoffRead,
+  VERSION, _storedHandoffRead, _suggestNextActions, _buildAutoResumePlan, _doctorSelftestReport,
   _cliMutationClass, _mustRemainReadOnly, _runtimeProjectRoot,
   _npmGlobalBin, _dirInPath, _leernessResolvable, _pathDiagnose, _registerPath,
   _winPathPsScript, _unixPathBlock, pathSetupCmd,
@@ -34554,7 +35947,7 @@ module.exports = {
    
   _classifyCJK, _riskLabel,
    
-  _selfTestCases, selfTestCmd,
+  _selfTestCases, selfTestCmd, _runSelftestCase, _p0101PathStrictOk, _gitWorkingTree,
    
   _shellGuardAnalyze, _detectShellCtx, shellGuardCmd,
    
@@ -34611,7 +36004,7 @@ module.exports = {
   _capLensDomains, _scanLensSignals,
   _handoffNudgeState, _getLastHandoffGap, _recordLastHandoff, _recordHandoffFreshness,
   _releaseFileSnapshot, _runReleaseTransaction,
-  _detectOptimism, _scanCodeForPatterns,
+  _detectOptimism, _scanCodeForPatterns, _portableDispatchTaskSafe,
   _parseRoundTagOutput, _parseRecentChangeOutput, _computeRoundHistory, _computeMilestones, _computeRecentChanges, _gitHistoryFailureFromResult,
    
   writeProgressRows

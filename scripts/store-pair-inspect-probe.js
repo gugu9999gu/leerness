@@ -55,6 +55,22 @@ test('memory suffix notes are accepted and never rewritten', () => fixture(({ ro
   for (const name of ['decisions', 'lessons']) { seed(name);fs.appendFileSync(file(name + '.md'), '\n## Authored notes\nKeep these exact bytes.\n'); }
   const before = snapshot();assert(inspectStorePairs(root).ok);assert.deepEqual(snapshot(), before);
 }));
+test('a decisions file written before 1.36.185 is consistent and the next write rewrites it', () => fixture(({ root, write, file }) => {
+  const old = [{ date: '2026-08-26', title: 'Old release', decision: 'kept', reason: '', alternatives: '', impact: '' }];
+  const heading = _renderDecisionsMd([], 'en');
+  const oldForm = heading + _renderDecisionsMd(old, 'en').slice(heading.length).replace(/(\n- (?:Reason|Alternatives|Impact):)(?=\n)/g, '$1 ');
+  write('decisions.json', JSON.stringify(old));write('decisions.md', oldForm + '\n## Authored notes\nKeep.\n');
+  assert.equal(oldForm.match(/^- \w+: $/gm).length, 3);
+  assert.equal(row(root, 'decisions').status, 'consistent');
+  for (const item of REQUIRED_WORKSPACE_FILES) fs.writeFileSync(path.join(root, item), 'plan.md progress-tracker.md protected-files.md anti-lazy-work-policy.md\n');
+  write('HARNESS_VERSION', require('../package.json').version);write('LANGUAGE', 'en');
+  const env = { ...process.env, LEERNESS_OFFLINE: '1', LEERNESS_INTERNAL: '1', LEERNESS_NO_PROMPT: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_LANG: 'en' };
+  const result = cp.spawnSync(process.execPath, [cli, 'decision', 'add', 'New choice', '--reason', 'because', '--path', root], { encoding: 'utf8', env, timeout: 30000, windowsHide: true });
+  assert.ifError(result.error);assert.equal(result.status, 0, result.stdout + result.stderr);
+  const text = fs.readFileSync(file('decisions.md'), 'utf8');
+  assert.doesNotMatch(text, /^- \w+: $/m);assert.match(text, /Old release[\s\S]*New choice[\s\S]*## Authored notes\nKeep\.\n$/);
+  assert.equal(row(root, 'decisions').status, 'consistent');
+}));
 test('legacy empty prose and missing regenerable projections are distinguished', () => fixture(({ root, write }) => {
   write('decisions.md', '# Personal source\nNo parseable entries yet.\n');
   write('lessons.json', JSON.stringify(entries.lessons));

@@ -1,7 +1,7 @@
 # Automatic test cleanup retains fixtures
 
-T-0356 closes the remaining final-delete replacement exposure by removing the
-unsafe automatic operation. `temp-cleanup.removeOwnedTree()` now returns the
+Automatic test cleanup is disabled, which closes the remaining final-delete
+replacement exposure. `temp-cleanup.removeOwnedTree()` now returns the
 frozen result `{ removed: false, retained: true, reason: 'automatic-cleanup-disabled' }`
 without filesystem access or deletion. Its legacy name remains for existing test
 callers; its former timeout/error-code options no longer initiate cleanup.
@@ -23,19 +23,17 @@ No fallback, retry or environment option enables automatic owned deletion.
 
 Checking a path and then deleting it cannot exclude a replacement inside the
 last native path call. The previous path-based cleanup checks
-left that exposure possible. Its checks are superseded by retention,
-consistent with the owner's stabilization-first preference for safe refusal.
-The previous report and failure receipts remain historical evidence.
+left that exposure possible. Retention replaces those checks: refusing to
+delete is safer than deleting the wrong folder.
 
 Successful test fixtures and runner JSONL records will consume disk. Review them
 and scope any later reclamation explicitly; this change introduces no automatic
 janitor or user-temp cleanup. Product external recovery retains the existing
-`confirmExternalRecoveryDir` validation. Product bin/lib, dependencies, npm test
-chain and package version are unchanged by this follow-up.
+`confirmExternalRecoveryDir` validation.
 
 The existing environment-only `doctor --json` diagnostic can report the count
 of matching temporary directories as `tmpLeftover` once its warning threshold
-is exceeded. Use `LEERNESS_DOCTOR_SELFTEST=0` for that environment-only check.
+is exceeded (more than 200). `doctor` runs no selftest unless `LEERNESS_DOCTOR_SELFTEST=1` is set.
 `tmpLeftover: null` does not prove zero leftovers, and name matching is not
 ownership evidence. It does not measure total bytes. Any capacity inventory
 must remain read-only, bounded, and avoid following links. Disk reclamation

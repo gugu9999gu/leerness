@@ -14,6 +14,7 @@ const cp = require('child_process');
 
 const CLI = path.resolve(__dirname, '..', 'bin', 'leerness.js');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-provider-capacity-'));
+const fixtureHome = fs.mkdtempSync(path.join(os.tmpdir(), 'provider-home-'));
 let failed = 0;
 let total = 0;
 
@@ -124,7 +125,7 @@ function envFile(enabledIds) {
 }
 
 function isolatedEnv(binDir) {
-  const env = { ...process.env };
+  const env = { ...process.env, HOME: fixtureHome, USERPROFILE: fixtureHome, XDG_STATE_HOME: fixtureHome, LOCALAPPDATA: fixtureHome };
   for (const key of Object.keys(env)) {
     if (/^LEERNESS_ENABLE_/i.test(key) || key.toLowerCase() === 'path'
         || CREDENTIAL_ENV_KEYS.some(name => name.toLowerCase() === key.toLowerCase())) delete env[key];
@@ -203,6 +204,8 @@ try {
   const allIds = [...BUILTINS.map(([id]) => id), 'probeai'];
   fs.writeFileSync(path.join(root, '.env'), envFile(allIds), 'utf8');
   const env = isolatedEnv(binDir);
+  const approval = runCli(env, ['provider', 'add', 'probeai', '--bin', 'probeai', '--env-flag', 'LEERNESS_ENABLE_PROBEAI', '--version-args=--version']);
+  check('exact provider probe is approved in the isolated machine store', approval.status === 0, approval.stdout + approval.stderr);
   const resultKo = runCapacity(env);
   const resultEn = runCapacity(env, ['--language', 'en']);
   const dataKo = parse(resultKo);
@@ -371,7 +374,7 @@ try {
   const spoofCodex = spoofData && spoofData.quota.find(row => row.id === 'codex');
   check('a workspace path ending in a built-in name cannot inherit that built-in authentication check',
     spoofResult.status === 0
-      && spoofCodex && spoofCodex.versionCheckAttempted === true
+      && spoofCodex && spoofCodex.versionCheckAttempted === false
       && spoofCodex.authCheckAttempted === false && spoofCodex.auth === 'unknown'
       && lines(authMarker).length === spoofAuthBefore
       && !spoofData.policy.registeredSafeAuthChecksAttempted.includes('codex'),

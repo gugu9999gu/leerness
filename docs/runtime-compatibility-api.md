@@ -1,6 +1,6 @@
 # Runtime compatibility, before migration
 
-P-0021 / T-0180 implements compatibility checking only. Legacy data stays in place.
+This API checks runtime compatibility only. Legacy data stays in place.
 No command creates a descriptor, moves data, activates a runtime or finalizes a run.
 
 ## Read-only diagnosis

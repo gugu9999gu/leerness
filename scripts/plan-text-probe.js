@@ -71,7 +71,7 @@ const failure = r => { assert.notStrictEqual(r.status, 0, r.stdout + r.stderr);a
 function rejectUnchanged(f, args, opts) { const before = snapshot(f), r = failure(call(f, args, opts));assert.deepStrictEqual(snapshot(f), before);return r; }
 function retained(dir, bytes) { return fs.readdirSync(dir, { withFileTypes: true }).some(e => { const p = path.join(dir, e.name);return e.isDirectory() ? retained(p, bytes) : e.isFile() && fs.readFileSync(p).equals(bytes); }); }
 const add = ['plan', 'add', '새 계획 ' + sample, '--done-when', sample, '--next', sample];
-const remove = ['plan', 'remove', 'M-0001'], restore = ['memory', 'restore', 'plan', 'restore'];
+const remove = ['plan', 'remove', 'M-0001'], restore = ['memory', 'restore', 'plan', 'restore', '--archive-group'];
 
 test('paired preflight is read-only and does not consume a valid snapshot', () => {
   const f = fixture(), before = state(f.file);withStateLock(f.file, () => { const e = storage.captureTextEdit(f.file);storage.assertTextEditCurrent(e, f.file, e.text + sample);assert.deepStrictEqual(state(f.file), before);storage.publishTextEdit(e, f.file, e.text + sample); });assert.strictEqual(text(f.file), plan + sample);
@@ -83,7 +83,7 @@ test('init appends an exact multilingual goal without rewriting existing text', 
   const f = fixture();success(call(f, ['plan', 'init', '--goal', sample]));assert.strictEqual(text(f.file), plan + '\n## User Goal\n- ' + sample + '\n');
 });
 test('add preserves Unicode and links the new milestone to a task', () => {
-  const f = fixture();success(call(f, add));assert.ok(text(f.file).startsWith(plan));assert.ok(text(f.file).includes('### M-0002. 새 계획 ' + sample));assert.ok(text(f.progress).includes('plan:M-0002'));assert.ok(text(f.progress).includes(sample));
+  const f = fixture();success(call(f, add));assert.ok(text(f.file).startsWith(plan));assert.ok(text(f.file).includes('### M-0011. 새 계획 ' + sample));assert.ok(text(f.progress).includes('plan:M-0011'));assert.ok(text(f.progress).includes(sample));
 });
 test('append preserves an existing BOM and existing CRLF bytes', () => {
   const original = '\uFEFF' + plan.replace(/\n/g, '\r\n'), f = fixture(original);success(call(f, add));assert.ok(fs.readFileSync(f.file).subarray(0, Buffer.byteLength(original)).equals(Buffer.from(original)));
@@ -100,8 +100,8 @@ test('malformed existing dropped table is rejected unchanged', () => {
 test('remove preserves the selected Unicode in archive and leaves notes active', () => {
   const f = fixture(plan, null);success(call(f, remove));assert.ok(!text(f.file).includes('### M-0001.'));assert.ok(text(f.file).includes('## Notes\n원본 메모: ' + sample));assert.ok(text(f.archive).includes('### M-0001. ' + sample));assert.strictEqual(text(f.progress), tracker);
 });
-test('remove batches multiple matching blocks while protecting template and headings', () => {
-  const f = fixture(plan + '\n### M-0002. 한글 추가\nBody\n\n### Template 한글\nPreserve\n\n## Risks\n한글 위험\n');success(call(f, ['plan', 'remove', '한글']));const p = text(f.file), a = text(f.archive);assert.ok(!p.includes('### M-0001.') && !p.includes('### M-0002.'));assert.ok(p.includes('### Template 한글') && p.includes('## Risks'));assert.ok(a.includes('### M-0001.') && a.includes('### M-0002.'));
+test('remove refuses partial targets and exact removal preserves the template and other milestones', () => {
+  const f = fixture(plan + '\n### M-0002. 한글 추가\nBody\n\n### Template 한글\nPreserve\n\n## Risks\n한글 위험\n');rejectUnchanged(f, ['plan', 'remove', '한글']);success(call(f, ['plan', 'remove', '한글 추가']));const p = text(f.file), a = text(f.archive);assert.ok(p.includes('### M-0001.') && !p.includes('### M-0002.'));assert.ok(p.includes('### Template 한글') && p.includes('## Risks'));assert.ok(!a.includes('### M-0001.') && a.includes('### M-0002.'));
 });
 test('remove keeps existing signatures and unselected archive bytes', () => {
   const f = fixture('\uFEFF' + plan, '\uFEFF' + archive);success(call(f, remove));assert.ok(text(f.file).startsWith('\uFEFF'));assert.ok(text(f.archive).startsWith('\uFEFF' + archive));

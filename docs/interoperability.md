@@ -7,10 +7,12 @@ leerness 는 **에이전트도 에디터도 아닌, 에이전트 위의 운영 �
 | 표면 | 형태 | 용도 |
 |---|---|---|
 | **CLI** | 명령줄 | 모든 에이전트/사람의 기본 진입점 |
-| **MCP** (`leerness mcp serve`) | stdio JSON-RPC (도구 수는 `leerness doctor` 가 실측 출력) | 외부 AI 가 자연어→도구 호출로 직접 사용. `adapter <tool>` 이 `.mcp.json` 자동 병합 |
+| **MCP** (`leerness mcp serve`) | stdio JSON-RPC (도구 수는 `leerness doctor` 가 실측 출력) | 외부 AI가 직접 도구를 호출한다. `adapter <tool>`은 지원 도구의 설정에 Leerness 서버를 등록한다. |
 | **`.leerness/` state substrate** | 파일(JSON) | 에이전트 간 인수인계 표준 — Claude Code 가 한 작업을 Codex/Goose 가 이어받음. 오프라인·0-deps |
 | **지침 계층** | AGENTS.md / CLAUDE.md / 전역 조건부(`adapter codex --global`) | 문서를 읽는 에이전트 대상 협조 계층 |
 | **강제 계층** | `enforce`(pre-commit) + `ci init`(gate) | **프로토콜 무관** — 어떤 방식으로 붙은 에이전트든 커밋/PR 관문에서 검증 |
+
+Cursor 프로젝트에서는 `leerness adapter cursor`가 만든 `.cursor/mcp.json`을 사용한다. Cursor 데스크톱 3.32.10과 Windows Cursor Agent 2026.11.05에서 이 파일을 둔 프로젝트의 서버를 발견했다. 어댑터가 함께 만드는 루트 `.mcp.json`만 둔 대조군에서는 프로젝트 서버가 0개였다. 서버 실행 승인은 Cursor에서 별도로 관리한다. [Cursor MCP 문서](https://cursor.com/docs/mcp)
 
 ## ACP — Agent Client Protocol (Zed 계열, 에디터↔에이전트)
 
@@ -31,3 +33,13 @@ leerness 는 **에이전트도 에디터도 아닌, 에이전트 위의 운영 �
 ## 요약
 
 새 프로토콜 평가 기준: **(1) leerness 의 역할(운영 레이어)에 자리가 있는가, (2) MCP/파일 substrate 로 이미 닿는가, (3) 오프라인·0-deps 원칙과 정합한가.** ACP 두 종 모두 (2)에서 이미 충족되거나 (3)에서 탈락한다 — 상태 변화 시 이 문서를 갱신한다.
+
+## 쓰기 결과의 다음 페이지
+
+쓰기 도구가 응답에 `nextCursor`를 주면 같은 MCP 연결에서 같은 도구·경로·세션·인자로 `_cursor`에 그 값을 전달한다. `_chunkSize`는 바꿀 수 있다. 같은 커서를 재요청해도 최초 응답의 해당 조각이 그대로 돌아오며 기록은 한 번만 추가된다. 연결이 끝나거나 캐시에서 결과가 밀려나면 커서는 만료된다. 이때 쓰기 명령의 결과는 해당 조회 도구로 확인한다. 커서 없이 쓰기를 다시 호출하면 새 요청으로 처리된다. 일반 읽기 도구는 기존 숫자 오프셋을 지원한다.
+
+## 실행 권한과 런 복구
+
+태스크 제목과 메모는 권한 등급 계산에서 데이터로 취급한다. 강제 정책에서 이미 기기 승인을 받은 완료 검증 명령을 실행하려면 현재 프로젝트도 `shell-write` 등급을 허용해야 한다. 기본 권고 모드에서도 기기 승인 확인은 적용된다. 사용자 정의 provider의 실행 파일과 인자는 해당 프로젝트에서 `leerness provider add <id> --bin <bin> --env-flag <flag> --version-args="<args>"`로 명시해 승인할 수 있다. 실행 정의가 바뀌면 다시 확인한다. 현행 길이 제한을 넘는 구버전 ID는 기존 실행 파일·환경 변수·버전 인자가 모두 일치할 때 승인할 수 있으며 등록 파일의 원문은 보존된다.
+
+`.leerness/runs/run-*.json`이 있는데 `.leerness/state.json`이 누락되면 새 런 시작이 중단된다. 기존 런 파일을 보존하고 해당 백업에서 인덱스를 복구한 뒤 재시도한다. 인덱스의 `runCounter`는 존재하는 런 번호 중 가장 큰 값 이상이어야 한다.

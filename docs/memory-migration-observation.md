@@ -1,6 +1,6 @@
 # Read-only memory migration observation
 
-Local development interface, first included in unreleased 1.36.193.
+This read-only interface is available in Leerness 2.0.0.
 
 ```sh
 leerness memory-migration inspect decisions --path /path/to/project --json
@@ -68,6 +68,6 @@ Tests cover complete CLI/MCP startup and calls, unchanged file inventory/hashes/
 and mutation traps that also detect attempted writes whose errors were swallowed.
 Normal filesystem access-time updates are outside the no-write comparison.
 
-Raw retention and explicit apply/rollback are available through the separate CLI in
-unreleased 1.36.194. Multi-file transactions and writer item/count admission remain
+Raw retention and explicit apply/rollback are available through the separate
+`leerness memory-migration` CLI. Multi-file transactions and writer item/count admission remain
 outside this interface. Existing `state inspect` and `state stores` contracts are unchanged.

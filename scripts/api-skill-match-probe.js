@@ -86,7 +86,7 @@ test('handoff --inspect, handoff --inspect --json, health --json and session clo
   const dir = project('en', 'Integrate the Stripe payment webhook');
   stripe(dir); slack(dir);
   const s = surfaces(dir);
-  assert.match(s.handoff, /## 1 related API skill\(s\) found \(UR-0015\)/, s.handoff);
+  assert.match(s.handoff, /## 1 related API skill\(s\) found — worth reading/, s.handoff);
   assert.match(s.handoff, /stripe-webhooks — Stripe webhooks/);
   assert.ok(!/slack-chat/.test(s.handoff), 'unrelated skill listed');
   for (const name of ['handoffJson', 'health', 'close']) {

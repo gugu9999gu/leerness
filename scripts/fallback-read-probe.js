@@ -13,7 +13,7 @@ const source = path.resolve(process.env.LEERNESS_READ_TEST_SOURCE || path.join(_
 const cli = path.join(source, 'bin/leerness.js'), content = fs.readFileSync(cli, 'utf8');
 const compiled = new Module(cli, module);
 compiled.filename = cli; compiled.paths = Module._nodeModulePaths(path.dirname(cli));
-compiled._compile(content + '\nmodule.exports.readProbe={_assertStoreParsable,_readPermissions,_readCredentials,_loadPlatformConstraintsChecked,_loadPlatformConstraints,_readUserProviders,_mergeMcpJson,_guardStore};', cli);
+compiled._compile(content + '\nmodule.exports.readProbe={_assertStoreParsable,_readPermissions,_readCredentials,_loadPlatformConstraintsChecked,_loadPlatformConstraints,_readUserProviders,_mergeMcpJson,_guardStore,_REPL_CHAT_PROVIDERS};', cli);
 const api = compiled.exports.readProbe, version = require(path.join(source, 'package.json')).version;
 const arena = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 't0344-'));
 let sequence = 0;
@@ -119,7 +119,7 @@ function cycle(f, provider = 'claude') {
   const start = content.indexOf('      const getProviders = () => {'), end = content.indexOf('      const cycleModel =', start);
   assert(start >= 0 && end > start);
   const state = { provider, model: 'keep-model' }, errors = [], output = [], defaults = ['claude', 'codex'];
-  const sandbox = { fs, path, root: f.root, absRoot: path.resolve, _PROVIDER_CYCLE_ORDER: defaults, _readUserProviders: api._readUserProviders,
+  const sandbox = { fs, path, root: f.root, absRoot: path.resolve, _PROVIDER_CYCLE_ORDER: defaults, _REPL_CHAT_PROVIDERS: api._REPL_CHAT_PROVIDERS, _readUserProviders: api._readUserProviders,
     _guardStore: (json, fn) => { try { return fn(); } catch (error) { errors.push(error.code); } },
     state, isTty: true, _lastCycleLines: 0, _PROVIDER_MODEL_CATALOG: {}, EXTERNAL_AGENTS: [],
     process: { stdout: { write: s => output.push(s) } }, C: { bold: s => s, green: s => s, yel: s => s, dim: s => s }, rl: { setPrompt() {}, prompt() {} }, prompt: () => '> ' };

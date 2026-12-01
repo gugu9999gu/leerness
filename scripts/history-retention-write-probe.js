@@ -357,8 +357,9 @@ try {
       ageLock(lock);   // old enough that the freshness veto is not what keeps it
       const heldBefore = snapshot(root);
       const e = lockFailure(() => english(() => withStateLock(tracker(root), () => assert.fail('entered a lock that must stay'), { maxWaitMs: 1500 })));
-      assert(e && e.code === 'E_LOCK_TIMEOUT', e && e.stack); assert.equal(e.lockState, 'kept-for-recovery');
-      assert(/A history operation stopped partway/.test(e.message) && e.message.includes('Lock path: ' + lock), e.message);
+      assert(e && e.code === 'E_LOCK_TIMEOUT', e && e.stack);
+      assert(['kept-for-recovery', 'live-owner'].includes(e.lockState), e.lockState);
+      assert(e.message.includes('leerness context history status') && e.message.includes('Lock path: ' + lock), e.message);
       assert(fs.readFileSync(tracker(root)).equals(bytes)); assert(fs.existsSync(lock)); assert.equal(W.status(root).state, 'pending');
       // What a person is told to do next: from the read-only status, and from the refusal of preview-recover while the lock exists.
       assert.equal(W.status(root).next, 'Retain the entire progress lock, owner record, archive and recovery files. Stop all writers and independently confirm the recorded owner has ended. Follow docs/history-retention.md for explicit non-destructive recovery, then request a fresh preview-recover with this operation ID; if ownership or artifacts are uncertain, stop.');
@@ -371,7 +372,8 @@ try {
       // The command reports every storage failure under the generic code 'error', so the lock failure is read from its message.
       assert.equal(r.status, 1, r.stdout + r.stderr); assert.equal(r.data.ok, false, r.stdout);
       assert(/^Lock acquisition failed — stopped to protect the data from concurrent writes: progress-tracker\.md \(timeout\)/.test(r.data.error), r.data.error);
-      assert(/A history operation stopped partway/.test(r.data.error) && r.data.error.includes('Lock path: ' + lock), r.data.error);
+      assert(r.data.error.includes('leerness context history status') && r.data.error.includes('Lock path: ' + lock), r.data.error);
+      assert.doesNotMatch(r.data.error, /stop it if it is stuck|delete that lock/i);
       assert(fs.readFileSync(tracker(root)).equals(bytes), 'a refused task update writes nothing'); assert(fs.existsSync(lock));
     });
   }

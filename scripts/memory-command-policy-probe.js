@@ -29,7 +29,7 @@ process.on('exit',()=>process.stderr.write('MEMORY_COMMAND_TRACE '+stringify(tra
 let sequence = 0;
 function argsFor(s,kind,value='base') {
   const noun = s === 'decisions' ? 'decision' : 'lesson';
-  return kind === 'restore' ? ['memory','restore',s,value] : [noun,kind === 'drop' ? 'drop' : s === 'decisions' ? 'add' : 'save',value];
+  return kind === 'restore' ? ['memory','restore',s,value,'--archive-group'] : [noun,kind === 'drop' ? 'drop' : s === 'decisions' ? 'add' : 'save',value];
 }
 function make(s,rows=[row(s,'base')]) {
   return fixture(s,rows,'\nPRIVATE suffix\r\n',{ [s+'.archive.md']: '# Archive\n\n## 제거 2026-09-01 (target: "recover")\n'+renderLosslessArchiveEntries(s,[row(s,'revive')])+'\n' });

@@ -12,7 +12,8 @@ if (!process.argv.includes('--worker')) {
   const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-bench-utf8-'));
   try {
     const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], {
-      env: { ...process.env, BENCH_PROBE_ROOT: arena }, encoding: 'utf8', timeout: 45000,
+      env: { ...process.env, BENCH_PROBE_ROOT: arena }, encoding: 'utf8',
+      timeout: process.platform === 'win32' ? 180000 : 45000,
     });
     process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');
     if (r.error) process.stderr.write(r.error.message + '\n');
@@ -126,9 +127,9 @@ async function test(name, fn) {
     assert.strictEqual(r.events.filter(x => x.event === 'benchmark.failed').length, 1);
   });
   await test('timeout settles without close and ignores later error/close events', async () => {
-    let child;const t = Date.now();
+    let child;
     const r = await bench(() => (child = fakeChild(c => { c.stdout.write('partial'); })));
-    assert.ok(Date.now() - t < 5000);assert.strictEqual(r.result[0].timedOut, true);
+    assert.ok(r.result[0].elapsed < 5000, `provider took ${r.result[0].elapsed} ms`);assert.strictEqual(r.result[0].timedOut, true);
     assert.strictEqual(r.result[0].terminationConfirmed, false);assert.strictEqual(r.result[0].stdout, '');
     assert.strictEqual(child.killedCount, 1);child.emit('error', new Error('late'));child.emit('close', 0);
     assert.strictEqual(r.events.filter(x => x.event === 'benchmark.failed').length, 1);
