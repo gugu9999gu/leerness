@@ -398,4 +398,4 @@ test('the language follows --language, LEERNESS_LANG and the --path project, not
 console.log(`write primitive language: ${passed}/${passed + failed}`);
 if (filter && !ran) console.error(`--match ${JSON.stringify(filter)} selected no test`);
 try { removeTree(arena, { recursive: true, force: true }); } catch {}
-if (failed || (filter ? ran === 0 : ran !== 2 + 2 * (WIN ? 3 : 2) + 2)) process.exitCode = 1;
+if (failed || (filter ? ran === 0 : ran !== 2 + 2 * (WIN ? 4 : 3) + 2)) process.exitCode = 1;
