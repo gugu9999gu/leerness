@@ -2,19 +2,45 @@
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { removeTree } = require('./temp-cleanup');
-if (!process.argv.includes('--worker')) {
+async function runWorker(args) {
   const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-review-feedback-'));
   try {
     const env = { ...process.env, REVIEW_FEEDBACK_PROBE: arena, LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_INTERNAL: '1' };
     for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase()); fs.mkdirSync(env[key]); }
      
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { env, encoding: 'utf8', timeout: 600000, windowsHide: true });
-    process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || '');
-    if (r.error) console.error(r.error.message); process.exitCode = r.status === 0 && !r.error ? 0 : 1;
+    const worker = cp.fork(__filename, ['--worker', ...args], {
+      env, execArgv: [], stdio: ['ignore', 'inherit', 'inherit', 'ipc'], windowsHide: true,
+    });
+    const tenMinutes = 600000;
+    const fullWindowsRun = process.platform === 'win32' && !args.includes('--match');
+    let completed = 0, timedOut = false;
+    function stop(reason) {
+      if (timedOut) return;
+      timedOut = true;
+      console.error(`Review feedback probe timed out (${reason}, ${completed} cases completed).`);
+      worker.kill('SIGKILL');
+    }
+    const idle = setTimeout(() => stop('no completed case'), tenMinutes);
+    const total = setTimeout(() => stop('total runtime'), fullWindowsRun ? 3 * tenMinutes : tenMinutes);
+    worker.on('message', count => {
+      if (count !== completed + 1) return;
+      completed = count;
+      idle.refresh();
+    });
+    try {
+      const [code] = await require('node:events').once(worker, 'close');
+      process.exitCode = code === 0 && !timedOut ? 0 : 1;
+    } finally {
+      clearTimeout(idle);
+      clearTimeout(total);
+    }
   } finally {
     const real = fs.realpathSync(arena); assert.equal(path.dirname(real).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
     assert.ok(path.basename(real).startsWith('leerness-review-feedback-')); removeTree(real, { recursive: true, force: true });
   }
+}
+if (!process.argv.includes('--worker')) {
+  runWorker(process.argv.slice(2)).catch(error => { console.error(error); process.exitCode = 1; });
   return;
 }
 const C = require('../lib/review-feedback-contract'), F = require('../lib/review-feedback'), L = require('../lib/role-fallback');
@@ -22,21 +48,31 @@ const cli = path.resolve(__dirname, '../bin/leerness.js'), arena = process.env.R
 const clone = x => JSON.parse(JSON.stringify(x)), hash = x => 'sha256:' + x.repeat(64);
 let passed = 0, failed = 0, n = 0;
 const filter = process.argv.includes('--match') ? process.argv[process.argv.indexOf('--match') + 1] : '';
-function test(name, fn) { if (filter && !name.includes(filter)) return; try { fn(); passed++; console.log('PASS ' + name); } catch (e) { failed++; console.error('FAIL ' + name + ': ' + e.stack); } }
+function test(name, fn) {
+  if (filter && !name.includes(filter)) return;
+  try { fn(); passed++; console.log('PASS ' + name); }
+  catch (e) { failed++; console.error('FAIL ' + name + ': ' + e.stack); }
+  if (process.send) process.send(passed + failed);
+}
 const reviewer = { provider: 'codex', model: 'review-model' };
+const normalFlow = { id: 'operational-impact', outcome: '정상 세션에서는 요청을 처리하고, 만료된 세션에서는 다시 로그인할 수 있다.' };
+const normalResult = () => ({ criterionId: normalFlow.id, status: 'passed', evidence: ['normal-input-control: valid session sends one request'] });
 function contract() { return { schema: C.CONTRACT, reviewId: 'review-1', taskId: 'T-1', reviewer, scope: '사용자 조회 요청만 검수',
-  criteria: [{ id: 'user-id', outcome: '유효한 userId에서만 API를 호출한다.' }], maxRounds: 3 }; }
+  criteria: [{ id: 'user-id', outcome: '유효한 userId에서만 API를 호출한다.' }, normalFlow], maxRounds: 3 }; }
 function issue(id = 'I-1', classification = 'blocking') { return { id, severity: 'high', classification, criterionId: classification === 'non-blocking' ? null : 'user-id',
   issue: '사용자 ID 없이 요청됨', evidence: ['src/user.js:12; test:no-id'], whyItFails: '인증되지 않은 요청이 발생할 수 있다.',
-  requiredOutcome: '유효한 ID가 없으면 요청을 보내지 않는다.', acceptanceCriteria: [{ id: 'null-id', outcome: 'null/undefined에서는 요청 0회' }],
+  requiredOutcome: '유효한 ID가 없으면 요청을 보내지 않는다.', acceptanceCriteria: [
+    { id: 'impact-refusal', outcome: 'null/undefined이면 요청 0회. 만료된 세션은 다시 로그인할 수 있다.' },
+    { id: 'normal-input-control', outcome: '정상 ID는 기존대로 요청' }],
   implementationHint: '호출 조건 분리 등을 고려. 방법은 작업자가 선택.' }; }
 function round(c = contract()) { return { schema: C.ROUND, reviewId: c.reviewId, roundId: 'round-1', expectedRound: 0, contractDigest: C.digest(c), reviewer,
   implementationAttemptId: 'impl-1', sourceRevision: hash('a'), verdict: 'FAIL', findings: [issue()], resolutions: [],
-  criteriaResults: [{ criterionId: 'user-id', status: 'failed', evidence: ['test:no-id fails'] }], regressionCheck: { status: 'passed', evidence: ['existing-flow test passes'] } }; }
+  criteriaResults: [{ criterionId: 'user-id', status: 'failed', evidence: ['test:no-id fails'] }, normalResult()], regressionCheck: { status: 'passed', evidence: ['existing-flow test passes'] } }; }
 function resolve(status = 'resolved', issueId = 'I-1') { return { issueId, status, evidence: ['test:no-id rerun'],
-  checks: [{ criterionId: 'null-id', status: status === 'resolved' ? 'passed' : 'failed', evidence: ['test:no-id actual result'] }] }; }
+  checks: [{ criterionId: 'impact-refusal', status: status === 'resolved' ? 'passed' : 'failed', evidence: ['test:no-id actual result'] },
+    { criterionId: 'normal-input-control', status: 'passed', evidence: ['test:normal ID sends a request'] }] }; }
 function second(c = contract()) { return { ...round(c), roundId: 'round-2', expectedRound: 1, sourceRevision: hash('b'), implementationAttemptId: 'impl-2', verdict: 'PASS',
-  findings: [], resolutions: [resolve()], criteriaResults: [{ criterionId: 'user-id', status: 'passed', evidence: ['test:no-id and normal-id pass'] }] }; }
+  findings: [], resolutions: [resolve()], criteriaResults: [{ criterionId: 'user-id', status: 'passed', evidence: ['test:no-id and normal-id pass'] }, normalResult()] }; }
 function terminal(task = 'T-1', attempt = 'impl-1') { return { event: 'execution.completed', taskId: task, attemptId: attempt,
   actualExecutor: { provider: 'claude', model: 'worker-model' }, executed: true, evidenceRefs: ['test:implementation'] }; }
 function fixture(c = contract()) { const root = path.join(arena, 'project-' + (++n)); fs.mkdirSync(root); fs.mkdirSync(path.join(root, '.leerness'));
@@ -127,7 +163,7 @@ test('NO GO exhausted budget cannot be reported as permission for one more autom
 });
 test('unreviewed work has no GO or NO GO verdict and retains pending fixed checks', () => {
   const root = fixture(), state = F.show(root, 'review-1');assert.equal(state.decision, 'NOT_REVIEWED');
-  assert.deepEqual(state.goRequirements.criterionIds, ['user-id']);assert.equal(state.goRequirements.regressionCheckRequired, true);
+  assert.deepEqual(state.goRequirements.criterionIds, ['user-id', 'operational-impact']);assert.equal(state.goRequirements.regressionCheckRequired, true);
   assert.equal(state.goRequirements.automaticRevisionAllowed, false);
 });
 for (const field of ['issue', 'evidence', 'whyItFails', 'requiredOutcome', 'acceptanceCriteria']) test('reject missing ' + field + ' without changing history', () => {
@@ -206,6 +242,25 @@ test('mandatory constraints need a supported reason and evidence; hints remain o
 test('missing/wrong task or unexecuted implementation is rejected', () => {
   const root = fixture(), r = round(); r.implementationAttemptId = 'missing'; reject(() => F.submit(root, r), 'feedback_implementation_missing');
   L.appendExecutionEvent(root, terminal('T-other', 'wrong')); r.implementationAttemptId = 'wrong'; reject(() => F.submit(root, r), 'feedback_implementation_missing');
+});
+test('a round whose implementation attempt is not in the ledger says which attempt to record and how', () => {
+  const root = fixture(), r = round(); r.implementationAttemptId = 'impl-missing';
+  assert.throws(() => F.submit(root, r), e => e.code === 'feedback_implementation_missing' && e.detail.includes('impl-missing')
+    && e.detail.includes('agents record completed') && e.detail.includes('--task T-1'));
+  L.appendExecutionEvent(root, terminal('T-other', 'impl-other')); r.implementationAttemptId = 'impl-other';
+  assert.throws(() => F.submit(root, r), e => e.code === 'feedback_implementation_missing' && e.detail.includes('T-other') && e.detail.includes('task T-1'));
+  const file = path.join(root, 'round.json'); fs.writeFileSync(file, JSON.stringify(r));
+  const out = cp.spawnSync(process.execPath, [cli, 'review-feedback', 'submit', '--file', file, '--path', root, '--json'], { cwd: root, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  const j = JSON.parse(out.stdout);
+  assert.equal(j.error.code, 'feedback_implementation_missing'); assert.equal(j.approvalGranted, false); assert.match(j.error.detail, /T-other/);
+});
+test('reviewer guidance judges blocking by the service data range and asks the user when that range decides', () => {
+  const g = require('../lib/review-feedback-guidance');
+  for (const s of ['documented normal range', 'a billion-item consumer order', 'is a low non-blocking note', 'still block',
+    'ask the user one question per decision and use NEEDS_DECISION']) assert.ok(g.REVIEW_GUIDANCE.includes(s), s);
+  for (const lang of ['en', 'ko']) assert.ok(g.projectGuidance(lang, { coverage: false }).includes(lang === 'en' ? 'documented normal range' : '서비스의 정상 범위'), lang);
+  for (const s of ['10억 개', 'low 비차단 의견', '그대로 차단', '결정마다 질문 하나'])
+    assert.ok(g.projectGuidance('ko').includes(s), s);
 });
 test('generic append cannot bypass feedback state guard', () => {
   const root = fixture(); F.submit(root, round()); const r = second(); r.expectedRound = 0;
@@ -314,9 +369,14 @@ test('generated instructions carry the protocol once, in AGENTS.md, in both lang
 test('actual CLI start freezes default budget and is idempotent', () => {
   const root = path.join(arena, 'cli-start'); fs.mkdirSync(root); const c = contract(); delete c.maxRounds;
   const result = command(root, ['start', '--stdin', '--json'], c); assert.equal(result.status, 0, result.stderr + result.stdout);
-  assert.equal(JSON.parse(result.stdout).result.contract.maxRounds, 3); const before = bytes(root);
+  assert.equal(JSON.parse(result.stdout).result.contract.maxRounds, 10); const before = bytes(root);
   assert.equal(command(root, ['start', '--stdin', '--json'], c).status, 0); assert.deepEqual(bytes(root), before);
   assert.ok(command(root, ['show', c.reviewId]).stdout.includes(c.criteria[0].outcome));
+  const oldRoot = fixture({ ...c, maxRounds: 3 });
+  const oldBytes = bytes(oldRoot);
+  assert.equal(F.start(oldRoot, c).contract.maxRounds, 3);
+  assert.deepEqual(bytes(oldRoot), oldBytes);
+  assert.throws(() => F.start(oldRoot, { ...c, maxRounds: 4 }), { code: 'feedback_contract_changed' });
 });
 test('two real CLI processes cannot submit the same next round twice', () => {
   const root = fixture(), a = round(), b = round(); b.roundId = 'other-round';
@@ -383,14 +443,14 @@ test('existing MCP record tool binds the structured feedback round', () => {
  
 const finalReviewer = { provider: 'codex', model: 'final-model' };
 function staged(finalBy = reviewer) { return { schema: C.CONTRACT_V2, reviewId: 'review-1', taskId: 'T-1', scope: '사용자 조회 요청만 검수',
-  criteria: [{ id: 'user-id', outcome: '유효한 userId에서만 API를 호출한다.' }],
+  criteria: [{ id: 'user-id', outcome: '유효한 userId에서만 API를 호출한다.' }, normalFlow],
   stages: [{ id: 'first', label: '1차 검수', reviewer, maxRounds: 3 }, { id: 'final', label: '최종 검수', reviewer: finalBy, maxRounds: 2 }] }; }
 function stagedRound(o) {
   const c = C.validateContract(o.contract || staged()), stage = c.stages.find(x => x.id === o.stageId), verdict = o.verdict || 'PASS';
   return { schema: C.ROUND_V2, reviewId: c.reviewId, roundId: o.roundId, expectedRound: o.expectedRound || 0, contractDigest: C.digest(c),
     stageId: o.stageId, reviewerSession: o.session, reviewer: o.reviewer || (stage ? stage.reviewer : reviewer),
     implementationAttemptId: o.attempt || 'impl-1', sourceRevision: hash(o.rev || 'a'), verdict, findings: o.findings || [], resolutions: o.resolutions || [],
-    criteriaResults: [{ criterionId: 'user-id', status: verdict === 'PASS' ? 'passed' : 'failed', evidence: ['test:user-id'] }],
+    criteriaResults: [{ criterionId: 'user-id', status: verdict === 'PASS' ? 'passed' : 'failed', evidence: ['test:user-id'] }, normalResult()],
     regressionCheck: { status: 'passed', evidence: ['existing flow passes'] } };
 }
 function stagedFixture(c = staged()) {
@@ -401,7 +461,10 @@ function stagedFixture(c = staged()) {
 }
 const rejectAny = fn => assert.throws(fn, e => /^feedback_/.test(e.code || ''), 'expected a feedback_* rejection');
 test('staged contract validates ordered stages, freezes them and never mixes with single-reviewer rounds', () => {
-  const c = staged(); delete c.stages[1].maxRounds; assert.equal(C.validateContract(c).stages[1].maxRounds, 3);
+  const c = staged(); delete c.stages[1].maxRounds; assert.equal(C.validateContract(c).stages[1].maxRounds, 7);
+  delete c.stages[0].maxRounds;
+  assert.deepEqual(C.validateContract(c).stages.map(s => s.maxRounds), [5, 5]);
+  assert.deepEqual(C.validateContract(c, { legacyDefaults: true }).stages.map(s => s.maxRounds), [3, 3]);
   const bad = (mutate, code) => { const x = staged(); mutate(x); reject(() => C.validateContract(x), code); };
   bad(x => { x.stages = []; }, 'feedback_list_invalid');
   bad(x => { x.stages = Array.from({ length: 6 }, (_, i) => ({ id: 's' + i, label: 'stage ' + i, reviewer })); }, 'feedback_list_invalid');
@@ -485,27 +548,27 @@ test('a staged budget is per stage and its stop needs an owner decision, not ano
   reject(() => F.submit(root, stagedRound({ contract: c, stageId: 'final', roundId: 'f-2', expectedRound: 1, attempt: 'impl-2', rev: 'b', session: 'rev-2', resolutions: [resolve('resolved', 'F-1')] })), 'feedback_review_stopped');
 });
 test('the GO route lists each blocker check with its latest status, the reviews left and ordered steps', () => {
-  const two = { ...issue('I-1'), acceptanceCriteria: [{ id: 'null-id', outcome: 'null/undefined에서는 요청 0회' }, { id: 'valid-id', outcome: '정상 ID는 기존대로 요청' }] };
-  const empty = { ...issue('I-2'), issue: '빈 문자열 ID도 요청됨', acceptanceCriteria: [{ id: 'empty-id', outcome: '빈 문자열에서는 요청 0회' }] };
+  const two = { ...issue('I-1'), acceptanceCriteria: [{ id: 'impact-refusal', outcome: 'null/undefined에서는 요청 0회' }, { id: 'normal-input-control', outcome: '정상 ID는 기존대로 요청' }] };
+  const empty = { ...issue('I-2'), issue: '빈 문자열 ID도 요청됨', acceptanceCriteria: [{ id: 'impact-refusal', outcome: '빈 문자열에서는 요청 0회. 다시 로그인할 수 있다.' }, issue().acceptanceCriteria[1]] };
   const root = stagedFixture();
   let s = F.submit(root, stagedRound({ stageId: 'first', roundId: 'r-1', session: 'rev-1', verdict: 'FAIL', findings: [two, empty] })), g = s.goRoute;
   assert.equal(g.decision, 'NO GO'); assert.deepEqual(g.stage, { id: 'first', label: '1차 검수', index: 1, total: 2, reviewer, status: 'FAIL' });
   assert.deepEqual(g.budget, { roundsUsed: 1, maxRounds: 3, remaining: 2 }); assert.deepEqual(g.passedStages, []);
   assert.deepEqual(g.laterStages, [{ id: 'final', label: '최종 검수', reviewer }]);
-  assert.deepEqual(g.blockers.map(b => [b.id, b.requiredOutcome, b.checks.map(c => c.status)]), [['I-1', two.requiredOutcome, ['not-rechecked', 'not-rechecked']], ['I-2', empty.requiredOutcome, ['not-rechecked']]]);
-  assert.deepEqual(g.criteria.map(c => [c.id, c.status]), [['user-id', 'failed']]); assert.equal(g.regression.status, 'passed');
+  assert.deepEqual(g.blockers.map(b => [b.id, b.requiredOutcome, b.checks.map(c => c.status)]), [['I-1', two.requiredOutcome, ['not-rechecked', 'not-rechecked']], ['I-2', empty.requiredOutcome, ['not-rechecked', 'not-rechecked']]]);
+  assert.deepEqual(g.criteria.map(c => [c.id, c.status]), [['user-id', 'failed'], ['operational-impact', 'passed']]); assert.equal(g.regression.status, 'passed');
   assert.deepEqual(g.steps.map(x => x.code), ['implement', 'record-attempt', 'request-review', 'submit-round', 'record-review']);
   assert.deepEqual(g.steps[0].issueIds, ['I-1', 'I-2']);
-  const request = g.steps[2]; assert.deepEqual([request.stageId, request.expectedRound, request.remainingRounds, request.newSession, request.reuseAttempt], ['first', 1, 2, true, false]);
+  const request = g.steps[2]; assert.deepEqual([request.stageId, request.expectedRound, request.remainingRounds, request.newSession, request.reuseAttempt], ['first', 1, 2, false, false]);
   const partial = { issueId: 'I-1', status: 'unresolved', evidence: ['test:null-id and valid-id rerun'], checks: [
-    { criterionId: 'null-id', status: 'passed', evidence: ['0 requests for null'] }, { criterionId: 'valid-id', status: 'failed', evidence: ['normal ID sends nothing'] }] };
-  const fixed = { issueId: 'I-2', status: 'resolved', evidence: ['test:empty-id rerun'], checks: [{ criterionId: 'empty-id', status: 'passed', evidence: ['0 requests for empty'] }] };
+    { criterionId: 'impact-refusal', status: 'passed', evidence: ['0 requests for null'] }, { criterionId: 'normal-input-control', status: 'failed', evidence: ['normal ID sends nothing'] }] };
+  const fixed = { issueId: 'I-2', status: 'resolved', evidence: ['test:empty-id rerun'], checks: [{ criterionId: 'impact-refusal', status: 'passed', evidence: ['0 requests for empty'] }, resolve().checks[1]] };
   s = F.submit(root, stagedRound({ stageId: 'first', roundId: 'r-2', expectedRound: 1, attempt: 'impl-2', rev: 'b', session: 'rev-1', verdict: 'FAIL', resolutions: [partial, fixed] })); g = s.goRoute;
   assert.equal(s.status, 'FAIL'); assert.deepEqual(g.budget, { roundsUsed: 2, maxRounds: 3, remaining: 1 });
   assert.deepEqual(g.blockers.map(b => b.id), ['I-1']);
-  assert.deepEqual(g.blockers[0].checks.map(c => [c.id, c.status, c.evidence]), [['null-id', 'passed', ['0 requests for null']], ['valid-id', 'failed', ['normal ID sends nothing']]]);
+  assert.deepEqual(g.blockers[0].checks.map(c => [c.id, c.status, c.evidence]), [['impact-refusal', 'passed', ['0 requests for null']], ['normal-input-control', 'failed', ['normal ID sends nothing']]]);
   const en = require('../lib/review-feedback-transport').summarize(s, 'en');
-  for (const line of ['[GO_ROUTE] What GO needs', 'Stage 1/2: 1차 검수', 'round 2/3, 1 review(s) left', '[x] null-id', '[ ] valid-id: 정상 ID는 기존대로 요청 — failed: normal ID sends nothing',
+  for (const line of ['[GO_ROUTE] What GO needs', 'Stage 1/2: 1차 검수', 'round 2/3, 1 review(s) left', '[x] impact-refusal', '[ ] normal-input-control: 정상 ID는 기존대로 요청 — failed: normal ID sends nothing',
     'Change the implementation for I-1.', 'Record the implementation attempt: leerness agents record completed',
     "Request the review from codex/review-model (1차 검수, first): next round expectedRound=2, continuing this stage's session rev-1 where available (otherwise a session not used by another stage or the implementation).",
     'leerness review-feedback show review-1 --json', 'leerness agents record reviewed', 'After this stage\'s GO: 최종 검수']) assert.ok(en.includes(line), line + '\n' + en);
@@ -531,7 +594,7 @@ function fillTemplate(t, answers, skip) {
   for (const p of placeholders(t)) {
     if (p.join('.') === skip) continue;
     const key = p.at(-1), parent = p.slice(0, -1).reduce((o, k) => o[k], x), value = parent[key];
-    parent[key] = key === 'evidence' ? ['observed ' + p.join('.')] : value === '<resolved|unresolved|disputed>' ? 'resolved'
+    parent[key] = key === 'evidence' ? (parent.criterionId === normalFlow.id ? normalResult().evidence : ['observed ' + p.join('.')]) : value === '<resolved|unresolved|disputed>' ? 'resolved'
       : value === '<passed|failed|unverified>' ? 'passed' : answers[key];
   }
   return x;
@@ -543,7 +606,8 @@ test('the next-round skeleton is rejected until every placeholder is filled, the
       answers: { roundId: 'r-2', reviewerSession: 'rev-1b', implementationAttemptId: 'impl-2', sourceRevision: hash('b'), verdict: 'PASS' } },
   ];
   const decided = ['implementationAttemptId', 'sourceRevision', 'verdict', 'resolutions.0.status', 'resolutions.0.evidence', 'resolutions.0.checks.0.status',
-    'resolutions.0.checks.0.evidence', 'criteriaResults.0.status', 'criteriaResults.0.evidence', 'regressionCheck.status', 'regressionCheck.evidence'];
+    'resolutions.0.checks.0.evidence', 'resolutions.0.checks.1.status', 'resolutions.0.checks.1.evidence', 'criteriaResults.0.status', 'criteriaResults.0.evidence',
+    'criteriaResults.1.status', 'criteriaResults.1.evidence', 'regressionCheck.status', 'regressionCheck.evidence'];
   for (const k of cases) {
     const t = F.submit(k.root, k.first).nextRoundTemplate, before = bytes(k.root), paths = placeholders(t).map(p => p.join('.'));
      
@@ -555,12 +619,12 @@ test('the next-round skeleton is rejected until every placeholder is filled, the
     assert.equal(k.name === 'staged' ? s.stages[0].status : s.status, 'PASS', k.name); assert.equal(s.issues[0].status, 'resolved');
   }
    
-  const root = stagedFixture(), two = { ...issue('I-2'), acceptanceCriteria: [{ id: 'empty-id', outcome: '빈 문자열에서는 요청 0회' }] };
+  const root = stagedFixture(), two = { ...issue('I-2'), issue: '빈 문자열에서도 요청이 발생한다.' };
   F.submit(root, stagedRound({ stageId: 'first', roundId: 'r-1', session: 'rev-1', verdict: 'FAIL', findings: [issue(), two] }));
   const t = F.submit(root, stagedRound({ stageId: 'first', roundId: 'r-2', expectedRound: 1, attempt: 'impl-2', rev: 'b', session: 'rev-1', verdict: 'FAIL',
-    resolutions: [resolve(), { ...resolve('unresolved', 'I-2'), checks: [{ criterionId: 'empty-id', status: 'failed', evidence: ['still sends'] }] }] })).nextRoundTemplate;
+    resolutions: [resolve(), resolve('unresolved', 'I-2')] })).nextRoundTemplate;
   assert.deepEqual(t.resolutions.map(x => [x.issueId, x.status, x.checks.map(c => c.status), x.evidence.length]),
-    [['I-1', 'resolved', ['passed'], 0], ['I-2', '<resolved|unresolved|disputed>', ['<passed|failed|unverified>'], 0]]);
+    [['I-1', 'resolved', ['passed', 'passed'], 0], ['I-2', '<resolved|unresolved|disputed>', ['<passed|failed|unverified>', '<passed|failed|unverified>'], 0]]);
   assert.equal(t.implementationAttemptId.startsWith('<'), true); assert.equal(t.expectedRound, 2); assert.equal(t.stageId, 'first');
 });
 test('human GO route follows --language, then LEERNESS_LANG, then the project language, then Korean', () => {
@@ -586,6 +650,22 @@ test('human GO route follows --language, then LEERNESS_LANG, then the project la
   assert.ok(JSON.parse(show(['--json', '--language', 'en']).stdout).result.goRoute.steps.length > 0);
 });
  
+test('argument errors say what was wrong, and a bare call or per-operation --help prints the usage', () => {
+  const raw = args => cp.spawnSync(process.execPath, [cli, 'review-feedback', ...args], { cwd: arena, encoding: 'utf8', timeout: 60000, windowsHide: true });
+  for (const args of [[], ['start', '--help'], ['show', '-h']]) {
+    const r = raw(args);
+    assert.ok(r.stdout.includes('Usage: leerness review-feedback'), args.join(' ') + '\n' + r.stdout);
+    assert.equal(r.status, args.length ? 0 : 2, args.join(' '));
+  }
+  for (const [args, re] of [[['list', '--json'], /unknown operation "list"/], [['submit', '--json'], /exactly one of --stdin or --file/],
+    [['start', '--file=contract.json'], /unexpected argument "--file=contract\.json"/], [['show', '--json'], /show needs a REVIEW-ID/],
+    [['submit', '--stdin', '--brief'], /--brief works only with show/]]) {
+    const r = raw(args), j = JSON.parse(r.stdout);
+    assert.equal(r.status, 2, args.join(' ')); assert.equal(j.error.code, 'feedback_cli_arguments'); assert.equal(j.approvalGranted, false);
+    assert.match(j.error.detail, re); assert.equal(j.error.help, 'leerness review-feedback --help');
+  }
+});
+
 const ROUTE_WORDS = {
   en: { record: 'agents record completed', submit: 'review-feedback submit', review: 'agents record reviewed',
     attempt: { 'what changed': 'guard the missing id', 'attempt id': 'impl-3', provider: 'claude', model: 'worker-model', 'changed files or test output': 'test:no-id' },
@@ -605,7 +685,7 @@ function routeProject(lang) {
   const t = JSON.parse(show(true)).result.nextRoundTemplate, pass = { status: 'passed', evidence: ['test:no-id rerun'] };
   const filled = { ...t, roundId: 'round-2', implementationAttemptId: 'impl-3', sourceRevision: hash('c'), verdict: 'PASS',
     resolutions: t.resolutions.map(x => ({ ...x, status: 'resolved', evidence: ['test:no-id rerun'], checks: x.checks.map(c => ({ ...c, ...pass })) })),
-    criteriaResults: t.criteriaResults.map(c => ({ ...c, ...pass })), regressionCheck: { ...pass } };
+    criteriaResults: t.criteriaResults.map(c => c.criterionId === normalFlow.id ? normalResult() : { ...c, ...pass }), regressionCheck: { ...pass } };
   const roundFile = path.join(root, 'round 파일 2.json'); fs.writeFileSync(roundFile, JSON.stringify(filled));
   return { root, text: show(false), roundFile, w: ROUTE_WORDS[lang] };
 }
@@ -850,5 +930,7 @@ test('reviewer guidance names staged sessions and the numbered route to GO in bo
 require('./review-feedback-resume-cases')({ test, C, F, L, contract, round, second, fixture, resumeFirst, resumeDecision,
   bytes, reject, staged, stagedFixture, stagedRound, finalReviewer, cli, command, hash, resolve });
 require('./review-feedback-loop-cases')({ test, C, F, L, contract, round, second, fixture, issue, reject, staged, stagedFixture, stagedRound,
-  command, resolve });
+  command, resolve, normalResult });
+require('./review-feedback-impact-cases')({ test, C, F, L, contract, staged, stagedFixture, stagedRound, round, second, fixture, issue,
+  resolve, reject, command, bytes, hash, arena });
 console.log(`${passed}/${passed + failed} passed`); process.exitCode = failed ? 1 : 0;

@@ -55,7 +55,42 @@ function makeIncompatible(root) {
   }));
 }
 
-function compileRepl(root, observations) {
+const PINNED = { 'pinned-cli': { provider: 'codex', model: 'fixture-model' }, 'pinned-ollama': { provider: 'ollama', model: 'fixture-model' } };
+const ENTRY = {
+  'entry-id-other': ['agent', '--interactive', '--provider', 'ollama', '--model', 'model-b', '--id', 'T-existing'],
+  'entry-id-same': ['agent', '--interactive', '--provider', 'ollama', '--id', 'T-existing'],
+  'entry-id-padded': ['agent', '--interactive', '--provider', 'ollama', '--id', ' T-existing '],
+  'entry-roles-http': ['agent', '--interactive', '--role', 'reviewer', '--id', 'T-existing'],
+  'entry-approved-http': ['agent', '--interactive', '--provider', 'ollama', '--model', 'model-b', '--id', 'T-existing'],
+  'entry-id-empty': ['agent', '--interactive', '--provider', 'ollama', '--id', ''],
+  'entry-retry-reselect': ['agent', '--interactive', '--provider', 'ollama', '--model', 'fixture-model'],
+};
+ENTRY['entry-id-other-http'] = ENTRY['entry-id-other'];
+ENTRY['entry-id-same-http'] = ENTRY['entry-id-same'];
+const HTTP_LABELS = new Set(['entry-roles-http', 'entry-approved-http', 'entry-id-other-http', 'entry-id-same-http']);
+const SCENARIOS = ['healthy', 'blocked-save', 'blocked-close', 'blocked-unsaved-save', ...Object.keys(PINNED), ...Object.keys(ENTRY)];
+const readLedger = root => {
+  const file = path.join(root, '.leerness', 'execution-ledger.jsonl');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
+};
+async function httpStub(root) {
+  const s = { requests: [] };
+  s.server = require('http').createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      let payload = {}; try { payload = JSON.parse(body); } catch {}
+      const { model, prompt } = payload;
+      s.requests.push({ method: req.method, url: req.url, model, prompt, ledgerAtCall: readLedger(root).map(row => [row.event, row.taskId]) });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(req.url === '/api/generate' ? { model: `${model}:latest`, response: REPLY } : { models: [] }));
+    });
+  });
+  await new Promise(resolve => s.server.listen(0, '127.0.0.1', resolve));
+  s.url = `http://127.0.0.1:${s.server.address().port}`;
+  return s;
+}
+function compileRepl(root, observations, label) {
   const runtime = require('../lib/runtime-writes');
   const compiled = new Module(CLI, module);
   compiled.filename = CLI;
@@ -74,18 +109,23 @@ function compileRepl(root, observations) {
   compiled._compile(fs.readFileSync(CLI, 'utf8') + `
     module.exports.__replProbe = {
       run: _agentRepl,
-      provider: fn => { _cliChat = fn; _cliChatStream = fn; _ollamaChat = fn; }
+      entry: agentCmd,
+      provider: fn => { _cliChat = fn; _cliChatStream = fn; _ollamaGenerate = fn; },
+      ready: () => { _checkAgent = agent => ({ id: agent.id, status: 'ready', installed: true, enabled: true }); }
     };`, CLI);
-  compiled.exports.__replProbe.provider(async () => {
+  if (!HTTP_LABELS.has(label)) compiled.exports.__replProbe.provider(async (...args) => {
     observations.providerStubs++;
-    return { ok: true, response: REPLY };
+    if (label === 'pinned-ollama') return { ok: false, error: 'timeout' };
+    if (label === 'entry-retry-reselect') return { ok: false, error: 'HTTP 500 stub failure', model: args[1] };
+    return { ok: true, response: REPLY, model: args[1], reportedModel: typeof args[1] === 'string' ? `${args[1]}:latest` : null };
   });
-  return compiled.exports.__replProbe.run;
+  if (label === 'pinned-ollama' || label === 'entry-retry-reselect') compiled.exports.__replProbe.ready();
+  return ENTRY[label] ? compiled.exports.__replProbe.entry : compiled.exports.__replProbe.run;
 }
 async function childMain(root) {
   assertArena(path.dirname(root));
   assert.strictEqual(fs.realpathSync.native(root), root);
-  assert(/^(healthy|blocked-save|blocked-close|blocked-unsaved-save)$/.test(path.basename(root)));
+  assert(SCENARIOS.includes(path.basename(root)));
   const environmentBefore = { ...process.env };
   const observations = { admissions: [], providerStubs: 0, startupContextStubs: 0, gitQueries: 0, forbiddenProcesses: 0 };
   const spawnSync = cp.spawnSync;
@@ -108,12 +148,20 @@ async function childMain(root) {
       && args.length === 1 && args[0] === 'git') return spawnSync(command, args, options);
     return rejectProcess();
   };
-  const repl = compileRepl(root, observations);
+  const label = path.basename(root);
+  const repl = compileRepl(root, observations, label);
   const runtime = require('../lib/runtime-writes');
-   
-  const session = runtime.withRuntimeWrites(root, () => repl(root, {
-    provider: 'codex', model: 'fixture-model', stream: false, autoFallback: false,
-  }));
+
+  if (label.startsWith('entry-id-')) require('../lib/model-pin').ensurePin(root, { taskId: 'T-existing', provider: 'ollama', model: 'model-a', request: 'seeded request' });
+  if (ENTRY[label]) {
+    process.argv = [process.execPath, CLI, ...ENTRY[label]];
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+  }
+  const session = ENTRY[label]
+    ? runtime.withRuntimeWrites(root, () => repl(root))
+    : runtime.withRuntimeWrites(root, () => repl(root, PINNED[label]
+      ? { ...PINNED[label], stream: false, autoFallback: true }
+      : { provider: 'codex', stream: false, autoFallback: false }));
   process.send({ phase: 'ready' });
   await session;
   const environmentUnchanged = Object.keys(process.env).length === Object.keys(environmentBefore).length
@@ -124,9 +172,11 @@ async function childMain(root) {
   process.disconnect();
 }
 
-function launch(root) {
+function launch(root, extraEnv = {}) {
+  const env = { ...process.env, ...extraEnv };
+  if (ENTRY[path.basename(root)]) { delete env.LEERNESS_NO_PROMPT; delete env.LEERNESS_REPL_AUTO_FALLBACK; }
   const child = cp.spawn(process.execPath, [__filename, '--child', root], {
-    cwd: root, stdio: ['pipe', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    cwd: root, stdio: ['pipe', 'pipe', 'pipe', 'ipc'], windowsHide: true, env,
   });
   const state = { child, stdout: '', stderr: '', messages: [], exited: false, code: null, error: null };
   child.stdout.on('data', data => { state.stdout += data; });
@@ -172,25 +222,145 @@ async function stop(state) {
   await until(state, () => state.exited, 'owned child termination', 3000);
 }
 
+async function entryScenario(state, root, fullLabel, http) {
+  const label = fullLabel.replace(/-http$/, '');
+  const report = () => state.messages.find(message => message.phase === 'done');
+  const refusal = { 'entry-id-other': /model_pin_(needs_decision|change_requires_approval)/, 'entry-id-padded': /--id " T-existing " is not the id the ledger stores \("T-existing"\)/, 'entry-id-empty': /--id requires a non-empty value/ }[label];
+  if (refusal) {
+    await until(state, () => state.exited, 'refusal before the REPL starts', 15000);
+    assert.strictEqual(state.code, 1, state.stdout.slice(-1500) + state.stderr);
+    assert.match(state.stdout + state.stderr, refusal);
+    assert.strictEqual(report().observations.providerStubs, 0);
+    assert.strictEqual(report().observations.forbiddenProcesses, 0);
+    if (http) assert.deepStrictEqual(http.requests, [], 'a refused REPL entry reached the provider over HTTP');
+    const rows = readLedger(root);
+    assert.deepStrictEqual(rows.map(row => row.event), ['model.pinned'], JSON.stringify(rows.map(row => [row.event, row.taskId])));
+    assert.strictEqual(rows[0].pin.model, 'model-a');
+    return;
+  }
+  await until(state, () => prompts(state) >= 1, 'first prompt', 15000);
+  if (label === 'entry-roles' || label === 'entry-approved') {
+    const calls = () => http.requests.filter(request => request.url === '/api/generate');
+    if (label === 'entry-roles') {
+      for (const line of [MESSAGE, ':role actor', 'worker turn', ':role reviewer', 'review again']) await sendLine(state, line);
+      assert.deepStrictEqual(calls().map(call => call.model), ['review-model', 'model-a', 'review-model']);
+      const rows = readLedger(root);
+      assert.strictEqual(rows.filter(row => row.event === 'model.pinned').length, 2);
+      const ends = rows.filter(row => row.event === 'execution.completed');
+      assert.deepStrictEqual(ends.map(row => row.actualExecutor.model), ['review-model', 'model-a', 'review-model']);
+      for (const end of ends.filter(row => row.actualExecutor.model === 'review-model')) {
+        assert.strictEqual(end.requestedRole, 'reviewer');
+        assert(rows.some(row => row.event === 'execution.started' && row.requestedRole === 'reviewer' && row.eventId === end.parentAttemptId && row.attemptId === end.attemptId));
+      }
+    } else {
+      const changed = 'different fixture request';
+      await sendLine(state, changed);
+      assert.strictEqual(calls().length, 0);
+      assert.strictEqual(readLedger(root).filter(row => row.event === 'execution.started').length, 0);
+      await sendLine(state, MESSAGE);
+      await sendLine(state, MESSAGE);
+      assert.deepStrictEqual(calls().map(call => call.model), ['model-b']);
+      assert(calls()[0].prompt.includes(MESSAGE) && !calls()[0].prompt.includes(changed));
+      const starts = readLedger(root).filter(row => row.event === 'execution.started');
+      assert.strictEqual(starts.length, 1);
+      assert.strictEqual(starts[0].requestDigest, require('../lib/model-pin').requestDigest(MESSAGE));
+    }
+    state.child.stdin.end();
+    await until(state, () => state.exited, 'scoped REPL close', 15000);
+    assert.strictEqual(state.code, 0, state.stderr);
+    assert.strictEqual(report().observations.forbiddenProcesses, 0);
+    return;
+  }
+  if (label === 'entry-id-same') {
+    await sendLine(state, MESSAGE);
+    assert(state.stdout.includes(REPLY), state.stdout.slice(-1500));
+  } else {
+    for (const line of ['m1', 'm2', 'm3', 'm4', ':model fixture-model', 'm5', ':model other-model', ':model fixture-model', 'm6']) await sendLine(state, line);
+    assert((state.stdout.match(/model_pin_retry_limit/g) || []).length >= 3, state.stdout.slice(-2500));
+  }
+  state.child.stdin.end();
+  await until(state, () => state.exited, 'entry EOF close', 15000);
+  assert.strictEqual(state.code, 0, state.stderr);
+  const done = report();
+  assert(done, state.stderr || 'missing completed lifecycle report');
+  assert.strictEqual(done.observations.forbiddenProcesses, 0);
+  const rows = readLedger(root);
+  const runs = rows.filter(row => row.event.startsWith('execution.'));
+  if (label === 'entry-id-same') {
+    assert.strictEqual(done.observations.providerStubs, http ? 0 : 1);
+    if (http) {
+      const calls = http.requests.filter(request => request.method === 'POST' && request.url === '/api/generate');
+      assert.strictEqual(calls.length, 1, JSON.stringify(http.requests));
+      assert.strictEqual(calls[0].model, 'model-a');
+      assert.deepStrictEqual(calls[0].ledgerAtCall, [['model.pinned', 'T-existing'], ['execution.started', 'T-existing']]);
+    }
+    assert.deepStrictEqual(rows.map(row => row.event), ['model.pinned', 'execution.started', 'execution.completed']);
+    assert(rows.every(row => row.taskId === 'T-existing'), JSON.stringify(rows.map(row => row.taskId)));
+    assert.strictEqual(rows[1].attemptId, rows[2].attemptId);
+    assert.strictEqual(rows[2].actualExecutor.model, 'model-a');
+  } else {
+    assert.strictEqual(done.observations.providerStubs, 3);
+    assert.strictEqual(rows.filter(row => row.event === 'model.pinned').length, 1);
+    assert.strictEqual(runs.filter(row => row.event === 'execution.started').length, 3);
+    assert.strictEqual(runs.filter(row => row.event === 'execution.failed').length, 3);
+    assert.strictEqual(new Set(runs.map(row => row.taskId)).size, 1);
+  }
+}
+
 async function scenario(arena, label) {
   const root = makeFixture(arena, label);
-  const state = launch(root);
+  if (label === 'entry-roles-http' || label === 'entry-approved-http') {
+    const { ensurePin } = require('../lib/model-pin');
+    const pin = (scope, model) => ensurePin(root, { taskId: 'T-existing', scope, provider: 'ollama', model, request: MESSAGE });
+    pin('execution', 'model-a');
+    if (label === 'entry-roles-http') {
+      pin('review', 'review-model');
+    } else {
+      const approve = args => cp.spawnSync(process.execPath, [CLI, 'agents', 'approve-model-change', '--id', 'T-existing', ...args, '--json'], { cwd: root, encoding: 'utf8', windowsHide: true });
+      const requested = approve(['--provider', 'ollama', '--model', 'model-b']);
+      assert.strictEqual(requested.status, 1, requested.stdout + requested.stderr);
+      const challenge = JSON.parse(requested.stdout);
+      const confirmed = approve(['--request', challenge.requestId, '--human-reply', challenge.confirmationPhrase]);
+      assert.strictEqual(confirmed.status, 0, confirmed.stdout + confirmed.stderr);
+    }
+  }
+  const http = HTTP_LABELS.has(label) ? await httpStub(root) : null;
+  const state = launch(root, http ? { LEERNESS_OLLAMA_BASE_URL: http.url, OLLAMA_HOST: http.url } : {});
   try {
     await until(state, () => state.messages.some(message => message.phase === 'ready'), 'readline ready');
+    if (ENTRY[label]) { await entryScenario(state, root, label, http); return; }
     await sendLine(state, MESSAGE);
+    if (PINNED[label]) {
+      assert(!state.stdout.includes(REPLY), 'a pinned model produced a reply through a path that cannot carry it');
+      assert(label === 'pinned-cli' ? /고정 모델 fixture-model: codex CLI 경로는 모델을 전달하지 못해 호출하지 않았습니다/.test(state.stdout)
+        : /auto-fallback 생략: 모델 fixture-model 고정/.test(state.stdout), state.stdout.slice(-1500));
+      state.child.stdin.end();
+      await until(state, () => state.exited, 'pinned EOF close');
+      assert.strictEqual(state.code, 0, state.stderr);
+      const pinnedReport = state.messages.find(message => message.phase === 'done');
+      assert(pinnedReport, state.stderr || 'missing completed lifecycle report');
+      assert.strictEqual(pinnedReport.observations.providerStubs, label === 'pinned-cli' ? 0 : 1);
+      assert.strictEqual(pinnedReport.observations.forbiddenProcesses, 0);
+      const ledgerFile = path.join(root, '.leerness', 'execution-ledger.jsonl');
+      const rows = fs.existsSync(ledgerFile) ? fs.readFileSync(ledgerFile, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
+      assert.deepStrictEqual(rows.map(row => row.event), label === 'pinned-cli' ? [] : ['model.pinned', 'execution.started', 'execution.failed']);
+      if (label === 'pinned-ollama') {
+        assert.strictEqual(rows[1].attemptId, rows[2].attemptId);
+        assert.strictEqual(rows[2].actualExecutor.model, 'fixture-model');
+      }
+      return;
+    }
     assert(state.stdout.includes(REPLY), 'local provider stub did not reply');
-    const saved = label !== 'blocked-unsaved-save';
+    const saved = label !== 'blocked-unsaved-save' && label !== 'healthy';
     if (saved) { await sendLine(state, '/save'); assertConversation(sessionFile(root)); }
     const outputStart = state.stdout.length;
     if (label === 'healthy') {
-      const file = sessionFile(root);
-      const before = signature(file);
-      await delay(30);
-      state.child.stdin.end();  
+      const directory = path.join(root, '.leerness/cache/agent-sessions');
+      assert(!fs.existsSync(directory) || fs.readdirSync(directory).length === 0, 'session was written before close');
+      state.child.stdin.end();
       await until(state, () => state.exited, 'healthy EOF close');
       assert.strictEqual(state.code, 0, state.stderr);
-      assertConversation(file);
-      assert.notDeepStrictEqual(signature(file), before, 'healthy close did not write the session');
+      assertConversation(sessionFile(root));
     } else {
       makeIncompatible(root);  
       const before = snapshot(root);
@@ -210,10 +380,10 @@ async function scenario(arena, label) {
     assert.strictEqual(report.observations.startupContextStubs, 1);
     assert.strictEqual(report.observations.forbiddenProcesses, 0);
     assert(report.observations.gitQueries > 0, 'real compatibility discovery did not run');
-    const expectedAdmissions = label === 'blocked-save' ? 4 : 3;
+    const expectedAdmissions = label === 'blocked-save' ? 4 : label === 'healthy' ? 2 : 3;
     assert.strictEqual(report.observations.admissions.length, expectedAdmissions);
     assert(report.observations.admissions.every(entry => entry.fresh && entry.ownRoot), 'each actual line/close event needs fresh admission');
-  } finally { await stop(state); }
+  } finally { await stop(state); if (http) http.server.close(); }
 }
 function windowsTempAliasControl() {
   const environmentBefore = { ...process.env };
@@ -231,7 +401,7 @@ function windowsTempAliasControl() {
     cwd: path.dirname(CLI), env, encoding: 'utf8', timeout: 45000, windowsHide: true,
   });
   assert.strictEqual(result.status, 0, result.stderr || result.stdout || String(result.error));
-  assert(result.stdout.includes('RUNTIME_REPL_PROBE 4/4 passed; skipped 0'));
+  assert(result.stdout.includes('RUNTIME_REPL_PROBE ' + SCENARIOS.length + '/' + SCENARIOS.length + ' passed; skipped 0'));
   assert(Object.keys(process.env).length === Object.keys(environmentBefore).length
     && Object.entries(environmentBefore).every(([key, value]) => process.env[key] === value),
   'temp alias control changed the parent environment');
@@ -244,14 +414,14 @@ async function main() {
   let failed = 0;
   let skipped = 0;
   try {
-    for (const label of ['healthy', 'blocked-save', 'blocked-close', 'blocked-unsaved-save']) {
+    for (const label of SCENARIOS) {
       try { await scenario(arena, label); passed++; console.log(`PASS REPL ${label}`); }
       catch (error) { failed++; console.error(`FAIL REPL ${label}: ${error.stack}`); }
     }
     if (process.argv[2] !== '--temp-alias-control') {
       if (process.platform !== 'win32') { skipped++; console.log('SKIP REPL Windows temp path alias: Windows only'); }
       else {
-        try { windowsTempAliasControl(); passed++; console.log('PASS REPL Windows temp path alias (4 lifecycle controls)'); }
+        try { windowsTempAliasControl(); passed++; console.log('PASS REPL Windows temp path alias (all lifecycle controls)'); }
         catch (error) { failed++; console.error(`FAIL REPL Windows temp path alias: ${error.stack}`); }
       }
     }

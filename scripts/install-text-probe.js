@@ -2,19 +2,8 @@
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { createHash } = require('crypto');
-const { removeTree } = require('./temp-cleanup');
 if (!process.argv.includes('--worker')) {
-  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-install-text-'));
-  try {
-    const env = { ...process.env, INSTALL_PROBE_ROOT: arena };
-    for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key]); }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { encoding: 'utf8', timeout: 600000, windowsHide: true, env });
-    process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');if (r.error) process.stderr.write(r.error.message + '\n');
-    process.exitCode = r.status === 0 && !r.error ? 0 : 1;
-  } finally {
-    const resolved = fs.realpathSync(arena);assert.strictEqual(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(resolved).startsWith('leerness-install-text-'));removeTree(resolved, { recursive: true, force: true });
-  }
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-install-text-', 'INSTALL_PROBE_ROOT', 600000);
   return;
 }
 const arena = process.env.INSTALL_PROBE_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');
@@ -40,7 +29,7 @@ io.read=function(p){const result=read(p);if(mode==='after-capture')inject(p);ret
 const mod=require(path.join(base,'managed-text')),capture=mod.captureTextEdit,publish=mod.publishTextEdit;let publications=0;
 mod.captureTextEdit=function(p){if(mode==='before-capture')inject(p);const result=capture(p);if(mode==='after-capture')inject(p);return result;};
 mod.publishTextEdit=function(s,p,t){if(p===target){publications++;if(mode==='copy-failure'&&publications===2)throw Error('injected config copy refusal');if(mode==='surrogate')t+='\uD800';if(mode==='oversize')t='a'.repeat(4*1024*1024+1);}return publish(s,p,t);};
-const rename=fs.renameSync.bind(fs);fs.renameSync=function(a,b){if(mode==='publication'&&a===target)inject(a);return rename(a,b);};
+const rename=fs.renameSync.bind(fs);fs.renameSync=function(a,b){if(mode==='archive-publication' && path.basename(a).startsWith('.building-') && path.basename(b).startsWith('leerness-compact-')) throw Error('injected archive publication failure');if(mode==='publication'&&a===target)inject(a);return rename(a,b);};
 const open=fs.openSync.bind(fs);fs.openSync=function(p,flags,...rest){if(mode==='publication'&&p===target&&flags==='wx')inject(p);return open(p,flags,...rest);};
 const spawn=cp.spawnSync.bind(cp);cp.spawnSync=function(a,b,o){if(o?.env?.LEERNESS_REPLACE_TO===target){if(mode==='publication')inject(target);return spawn(a,b,o);}return spawn(a,b,o);};
 const link=fs.linkSync.bind(fs);fs.linkSync=function(a,b){if(mode==='publication')inject(b);return link(a,b);};
@@ -58,7 +47,16 @@ const text = file => fs.readFileSync(file, 'utf8'), success = r => assert.strict
 function failure(r) { assert.notStrictEqual(r.status, 0, r.stdout + r.stderr);return r; }
 function rejectUnchanged(f, args, opts) { const before = state(f.file), r = call(f, args, opts);assert.deepStrictEqual(state(f.file), before, 'original bytes and mtime must survive refusal');failure(r);return r; }
 const targets = ['.gitignore', '.gitattributes', '.env.example', '.env', 'README.md', '.leerness/migration-report.md'];
-for (const name of targets) test('rejects malformed ' + name, () => { rejectUnchanged(fixture(name, Buffer.concat([Buffer.from(authored), Buffer.from([0xff])]))); });
+const envFiles = ['.env.example', '.env'], written = targets.filter(name => !envFiles.includes(name));
+const nonsecretEnv = 'LEERNESS_OLLAMA_MODEL=' + sample + '\n' + authored;
+for (const name of targets.filter(name => name !== '.env.example')) test('rejects malformed ' + name, () => { rejectUnchanged(fixture(name, Buffer.concat([Buffer.from(authored), Buffer.from([0xff])]))); });
+test('installer and migration leave owner environment files byte-identical', () => {
+  const f = fixture('.env', '﻿LEERNESS_NPM_TOKEN=fixture-only\r\nAPP_FLAG=1\r\n' + authored), example = path.join(f.dir, '.env.example');
+  fs.writeFileSync(example, Buffer.concat([Buffer.from('OWNER_ONLY=\n' + authored), Buffer.from([0xff])]));
+  const before = [state(f.file), state(example)];
+  success(call(f));success(call(f, ['migrate', f.dir, '--yes', '--no-setup-agents', '--no-mcp', '--no-auto-update', '--no-auto-roadmap', '--no-official-skills', '--no-enforce', '--no-banner']));
+  assert.deepStrictEqual([state(f.file), state(example)], before);
+});
 test('rejects malformed env during skipped environment generation', () => {
   const f = fixture('.env', Buffer.concat([Buffer.from('LEERNESS_ENABLE_CODEX=0\n' + authored), Buffer.from([0xff])]));rejectUnchanged(f, [...init(f), '--no-env']);
 });
@@ -77,14 +75,14 @@ test('migrate --no-env leaves the existing example untouched and does not create
 for (const name of targets) test('preserves UTF-8 signature in ' + name, () => {
   const f = fixture(name, '\uFEFF' + authored);success(call(f));assert.ok(text(f.file).startsWith('\uFEFF'));if (!name.endsWith('migration-report.md')) assert.ok(text(f.file).includes(sample));
 });
-for (const name of targets) test('rejects stale snapshot for ' + name, () => {
-  const f = fixture(name);failure(call(f, undefined, { mode: 'after-capture' }));assert.strictEqual(text(f.file), 'competing ' + sample);
+for (const name of targets.filter(name => name !== '.env.example')) test('rejects stale snapshot for ' + name, () => {
+  const f = fixture(name, name === '.env' ? nonsecretEnv : authored);failure(call(f, undefined, { mode: 'after-capture' }));assert.strictEqual(text(f.file), 'competing ' + sample);
 });
 for (const name of ['.gitignore', '.env', 'README.md']) test('unchanged repeat preserves mtime for ' + name, () => {
   const f = fixture(name);success(call(f));const before = state(f.file);success(call(f));assert.deepStrictEqual(state(f.file), before);
 });
-test('environment merge keeps existing key values and multilingual comments', () => {
-  const f = fixture('.env', '\uFEFFLEERNESS_NPM_TOKEN=fixture-only\r\n' + authored);success(call(f));const result = text(f.file);assert.ok(result.startsWith('\uFEFFLEERNESS_NPM_TOKEN=fixture-only\r\n'));assert.strictEqual(result.split('LEERNESS_NPM_TOKEN=').length, 2);assert.ok(result.includes(sample));
+test('nonsecret migration keeps other environment values and multilingual comments', () => {
+  const f = fixture('.env', '\uFEFFLEERNESS_NPM_TOKEN=fixture-only\r\n' + nonsecretEnv);success(call(f));const result = text(f.file);assert.ok(result.startsWith('\uFEFFLEERNESS_NPM_TOKEN=fixture-only\r\n'));assert.strictEqual(result.split('LEERNESS_NPM_TOKEN=').length, 2);assert.ok(result.includes(sample));assert.ok(!result.includes('LEERNESS_OLLAMA_MODEL='));
   if (process.platform !== 'win32') assert.strictEqual(fs.statSync(f.file).mode & 0o777, 0o600);
 });
 test('README synchronization preserves text outside managed section', () => {
@@ -100,7 +98,19 @@ test('README refuses truncated and UTF-16 source data', () => { for (const bytes
 test('oversized line source is refused', () => { rejectUnchanged(fixture('.gitignore', 'a'.repeat(4 * 1024 * 1024 + 1))); });
 test('invalid or oversized generated text is refused', () => { for (const mode of ['surrogate', 'oversize']) rejectUnchanged(fixture('README.md'), undefined, { mode }); });
 test('hard-linked README is refused without changing its alias', () => { const f = fixture('README.md'), alias = path.join(f.dir, 'alias');fs.linkSync(f.file, alias);const before = state(alias);rejectUnchanged(f);assert.deepStrictEqual(state(alias), before); });
-test('fresh installer produces each selected file', () => { const f = fixture('README.md', null);success(call(f, init(f, true)));for (const name of targets) assert.ok(fs.statSync(path.join(f.dir, name)).isFile(), name); });
+test('re-running init and migrate keeps the permission mode and allow list the owner set', () => {
+  const f = fixture('README.md', null);success(call(f, init(f, true)));
+  const perm = path.join(f.ws, 'agent-permissions.json');
+  success(call(f, ['permissions', 'set', 'extended', '--path', f.dir]));
+  const owned = JSON.parse(text(perm));owned.shell.allowList.push('owner-tool');fs.writeFileSync(perm, JSON.stringify(owned, null, 2) + '\n');
+  const before = state(perm);
+  for (const args of [init(f, true), ['migrate', f.dir, '--yes', '--no-banner']]) success(call(f, args));
+  assert.deepStrictEqual(state(perm), before, 'agent-permissions.json was rewritten: ' + text(perm));
+});
+test('fresh installer produces each selected file and no environment file', () => {
+  const f = fixture('README.md', null);success(call(f, init(f, true)));for (const name of written) assert.ok(fs.statSync(path.join(f.dir, name)).isFile(), name);
+  for (const name of envFiles) assert.ok(!fs.existsSync(path.join(f.dir, name)), name + ' must not be generated');
+});
 test('dry-run preserves malformed targets and the entire project tree', () => {
   const tree = dir => fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).map(e => [e.name, e.isDirectory() ? tree(path.join(dir, e.name)) : state(path.join(dir, e.name))]);
   const f = fixture('.env', Buffer.from([0xff]));for (const name of targets.filter(x => x !== '.env')) fs.writeFileSync(path.join(f.dir, name), Buffer.from([0xff]));const before = tree(f.dir);success(call(f, [...init(f, true), '--dry-run']));assert.deepStrictEqual(tree(f.dir), before);
@@ -137,4 +147,137 @@ test('migration command refuses malformed README bytes and reports partial work'
   const f = fixture('README.md', Buffer.from([0xff])), r = rejectUnchanged(f, ['migrate', f.dir, '--yes', '--no-setup-agents', '--no-auto-roadmap', '--no-mcp', '--no-official-skills']);assert.match(r.stdout + r.stderr, /README.md.*not rolled back/);
 });
 test('README directory target remains intact on refusal', () => { const f = fixture('README.md', null);fs.mkdirSync(f.file);const child = path.join(f.file, 'keep.txt');fs.writeFileSync(child, sample);const before = state(child);failure(call(f));assert.deepStrictEqual(state(child), before); });
+test('compact migration snapshots restore independently, share repeated bytes, and retain legacy backups', () => {
+  const f = fixture('README.md'), archive = path.join(f.ws, 'archive');
+  const bin = path.join(f.ws, 'evidence', '샘플.bin');
+  const copy = path.join(f.ws, 'evidence', 'duplicate.bin');
+  fs.mkdirSync(path.dirname(bin));
+  const bytes = Buffer.concat([require('crypto').randomBytes(1024 * 1024), Buffer.alloc(256 * 1024, 42)]);
+  const changed = Buffer.from(bytes);
+  changed[changed.length - 1] = 11;
+  fs.writeFileSync(bin, bytes);
+  fs.writeFileSync(copy, bytes);
+  const legacy = path.join(archive, 'leerness-1.0-legacy', 'original');
+  fs.mkdirSync(path.dirname(legacy), { recursive: true });
+  fs.writeFileSync(legacy, 'legacy');
+  const compact = () => fs.readdirSync(archive).filter(name => name.startsWith('leerness-compact-')).sort();
+  const migrate = (...options) => {
+    const r = call(f, ['migrate', f.dir, '--force', '--minimal', '--yes', '--no-mcp', '--no-setup-agents', '--no-auto-roadmap', '--no-official-skills', ...options]);
+    assert.strictEqual(r.status, 0, r.stderr + r.stdout.slice(-1000));
+  };
+  migrate('--dry-run');
+  assert.deepStrictEqual(compact(), []);
+  migrate();
+  const first = path.join(archive, compact()[0]);
+  fs.writeFileSync(bin, changed);
+  migrate();
+  const second = path.join(archive, compact()[1]);
+  const index = snapshot => JSON.parse(fs.readFileSync(path.join(snapshot, 'packed-files.json'), 'utf8')).files;
+  const blob = (snapshot, digest) => path.join(snapshot, 'objects', digest + '.gz');
+  const original = index(first).find(row => row.path.includes('샘플.bin'));
+  const modified = index(second).find(row => row.path.includes('샘플.bin'));
+  assert.deepStrictEqual(original.blocks, index(first).find(row => row.path.includes('duplicate.bin')).blocks);
+  assert.strictEqual(original.blocks[0], modified.blocks[0]);
+  assert.notStrictEqual(original.blocks[1], modified.blocks[1]);
+  const supportsLinks = path.join(arena, 'capability-link');
+  try { fs.linkSync(f.file, supportsLinks); } catch {}
+  if (fs.existsSync(supportsLinks)) {
+    fs.unlinkSync(supportsLinks);
+    const st = p => fs.statSync(p, { bigint: true });
+    assert.strictEqual(st(blob(first, original.blocks[0])).ino, st(blob(second, original.blocks[0])).ino);
+    assert(st(blob(second, original.blocks[0])).nlink >= 2n);
+  }
+  const extract = (snapshot, name, expected) => {
+    const destination = path.join(arena, name);
+    const run = cp.spawnSync(process.execPath, [path.join(snapshot, 'restore.cjs'), destination], { encoding: 'utf8', windowsHide: true });
+    assert.strictEqual(run.status, 0, run.stderr);
+    assert(fs.readFileSync(path.join(destination, 'files', ...modified.path)).equals(expected));
+    assert(fs.existsSync(path.join(destination, 'files', 'README.md')));
+    const repeat = cp.spawnSync(process.execPath, [path.join(snapshot, 'restore.cjs'), destination], { encoding: 'utf8', windowsHide: true });
+    assert.notStrictEqual(repeat.status, 0);
+  };
+  extract(first, 'first-restored', bytes);
+  const beforeFailure = fs.readdirSync(archive).sort();
+  const interrupted = call(f, [...init(f), '--force', '--keep', '1'], { mode: 'archive-publication' });
+  assert.notStrictEqual(interrupted.status, 0);
+  assert.match(interrupted.stderr + interrupted.stdout, /injected archive publication failure/);
+  assert.deepStrictEqual(fs.readdirSync(archive).sort(), beforeFailure);
+  const future = new Date(Date.now() + 86400000);
+  fs.utimesSync(second, future, future);
+  const abandonedName = '.building-leerness-v2-' + require('crypto').randomUUID();
+  const abandoned = path.join(archive, abandonedName);
+  fs.mkdirSync(abandoned);
+  fs.writeFileSync(path.join(abandoned, '.leerness-migration-stage.json'), abandonedName + '\n');
+  fs.writeFileSync(path.join(abandoned, 'partial'), bytes);
+  const userDir = path.join(archive, '.building-leerness-v2-' + require('crypto').randomUUID());
+  fs.mkdirSync(userDir);
+  migrate('--keep', '1');
+  assert(!fs.existsSync(abandoned));
+  assert(fs.statSync(userDir).isDirectory());
+  assert.strictEqual(compact().length, 1);
+  const last = path.join(archive, compact()[0]);
+  extract(last, 'after-retention', changed);
+  assert.strictEqual(fs.readFileSync(legacy, 'utf8'), 'legacy');
+  const concurrent = cp.spawnSync(process.execPath, ['-e', `
+    const cp = require('child_process');
+    for (let i = 0; i < 2; i++) {
+      const child = cp.spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', windowsHide: true });
+      child.on('exit', code => { if (code !== 0) process.exitCode = 1; });
+    }
+  `, cli, ...init(f), '--force', '--keep', '1'], {
+    cwd: f.dir, encoding: 'utf8', timeout: 120000, windowsHide: true,
+    env: { ...process.env, LEERNESS_OFFLINE: '1', LEERNESS_NO_STALE_CHECK: '1' },
+  });
+  assert.ifError(concurrent.error);
+  assert.strictEqual(concurrent.status, 0, concurrent.stderr);
+  assert.strictEqual(compact().length, 1);
+  const survivor = path.join(archive, compact()[0]);
+  extract(survivor, 'after-concurrent-install', changed);
+  migrate('--plain-backup', '--keep', '1');
+  assert.strictEqual(fs.readFileSync(legacy, 'utf8'), 'legacy');
+  const plain = fs.readdirSync(archive).find(n => n.startsWith('leerness-plain-'));
+  assert(fs.readFileSync(path.join(archive, plain, 'files', ...modified.path)).equals(changed));
+  const broken = blob(survivor, modified.blocks[0]);
+  fs.writeFileSync(broken, 'incomplete');
+  const target = path.join(arena, 'bad-restore');
+  assert.throws(() => require('../lib/migration-archive').restore(survivor, target));
+  assert(!fs.existsSync(target));
+});
+
+test('compact migration works without hard links and rebuilds damaged previous blocks', () => {
+  const api = require('../lib/migration-archive');
+  const data = Buffer.alloc(3 * 1024 * 1024, 65);
+  const source = path.join(arena, 'large-note');
+  fs.writeFileSync(source, data);
+  function snapshot(id, previous) {
+    const dir = path.join(arena, id);
+    fs.mkdirSync(path.join(dir, 'files'), { recursive: true });
+    const packer = api.createPacker(dir, previous && path.join(previous, 'objects'));
+    packer.pack(source, 'large-note', fs.lstatSync(source));
+    assert(packer.finish());
+    const objects = fs.readdirSync(path.join(dir, 'objects'));
+    assert.strictEqual(objects.length, 1);
+    assert(fs.statSync(path.join(dir, 'objects', objects[0])).size < data.length / 50);
+    return dir;
+  }
+  const before = fs.lstatSync(source);
+  fs.truncateSync(source, 0);
+  assert.throws(() => api.createPacker(arena).pack(source, 'large-note', before), /source changed/);
+  fs.writeFileSync(source, data);
+  const initial = snapshot('initial-blocks');
+  const link = fs.linkSync;
+  let separate;
+  try {
+    fs.linkSync = () => { throw Object.assign(new Error('unavailable'), { code: 'ENOTSUP' }); };
+    separate = snapshot('separate-blocks', initial);
+  } finally { fs.linkSync = link; }
+  const object = fs.readdirSync(path.join(initial, 'objects'))[0];
+  fs.writeFileSync(path.join(initial, 'objects', object), 'damaged');
+  const rebuilt = snapshot('rebuilt-blocks', initial);
+  for (const dir of [separate, rebuilt]) {
+    api.restore(dir, dir + '-restored');
+    assert(fs.readFileSync(path.join(dir + '-restored', 'files/large-note')).equals(data));
+  }
+});
+
 console.log(`Tests: ${passed}/${passed + failed} passed`);process.exitCode = failed ? 1 : 0;

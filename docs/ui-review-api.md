@@ -2,7 +2,7 @@
 
 The login-free [CLI](ui-review-cli.md) exposes packet preparation and original/current assessment through `ui review packet|assess --stdin`. It preserves the unverified declaration boundary described below.
 
-UIB-04A adds a read-only CommonJS API for preparing a UI review packet and
+A read-only CommonJS API for preparing a UI review packet and
 evaluating a declared review against its original and current material bindings.
 It reuses the [review snapshot](review-snapshot-api.md), [checkpoint](review-checkpoint-api.md),
 [UI review finding contract](ui-boundary-contracts.md) and existing role independence policy.
@@ -170,8 +170,9 @@ paths, transcripts and identity values are not copied into the assessment.
 Errors are `UiReviewInputError` with fixed `ui_review_*` codes and schema paths.
 `node scripts/ui-review-probe.js` or `npm run test:ui-boundary` exercises the
 contract with synthetic declarations. Tests do not constitute actual independent
-review or measured semantic accuracy. No CLI/MCP command or persistent store is
-added, and legacy checkpoint/snapshot/role schemas are unchanged.
+review or measured semantic accuracy. No MCP tool or persistent store is added;
+the `ui review packet|assess` CLI routes ([UI checks without a login](ui-review-cli.md))
+call this API on supplied JSON. Legacy checkpoint/snapshot/role schemas are unchanged.
 
 ## Checked byte observations
 

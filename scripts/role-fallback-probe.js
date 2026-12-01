@@ -188,6 +188,14 @@ test('approval and risk normalization reject punctuation and Unicode invisible b
   assert.strictEqual(applyDeclaredRiskFloor(downgrade, { approvedBy: 'owner', reason: '!!!' }).tier, 'high-risk');
 });
 
+test('Korean tiny-task signals classify like their English counterparts', () => {
+  for (const [ko, en] of [['변수명 바꾸기', 'rename a variable'], ['함수명 정리', 'rename a function'], ['버튼 색상 조정', 'adjust button css'], ['테스트 1건 추가', 'add a test'], ['테스트 한 개 추가', 'add one test']]) {
+    assert.strictEqual(classify(en).tier, 'tiny', en);
+    assert.strictEqual(classify(ko).tier, 'tiny', ko);
+  }
+  assert.ok(!classify('테스트 한글 깨짐 수정').signals.some(s => s.id === 'single-test'));
+});
+
 test('stored role validation rejects malformed nested policy input instead of weakening it', () => {
   assert.strictEqual(validateRoleDefinitionShape('coder', { provider: 'codex', model: null }).ok, true);
   assert.strictEqual(validateRoleDefinitionShape('coder', { primary: { provider: 'codex' }, fallbackPolicy: 'strict' }).ok, true);
@@ -1335,6 +1343,12 @@ test('actual multi and bench paths write provider-level provenance once per sett
           has: flag => flag === '--execute' || flag === '--json',
           _cliChat: async () => ({ ok: false, response: '', error: 'synthetic preflight rejection', executed: false }),
         });
+        for (const value of ['abc', '0', '3601', '1.5']) {
+          process.exitCode = 0;
+          await agentsCmd(root, 'multi', ['synthetic multi bad timeout'], { ...base, arg: (flag, fallback = null) => flag === '--timeout' ? value : base.arg(flag, fallback), has: flag => flag === '--execute' || flag === '--json' });
+          if (process.exitCode !== 1) process.exit(11);
+        }
+        process.exitCode = 0;
         process.env.LEERNESS_ENABLE_CODEX = '1';
         await agentsCmd(root, 'bench', ['synthetic bench'], { ...base, has: flag => flag === '--json', _spawnPortable: fakeChild });
         process.exitCode = 0;
@@ -1351,6 +1365,7 @@ test('actual multi and bench paths write provider-level provenance once per sett
         const terminal = history.events.filter(event => event.task === 'synthetic bench error' && event.event === 'benchmark.failed');
         const batches = history.events.filter(event => event.task === 'synthetic bench error' && event.event === 'benchmark.batch.started');
         if (terminal.length !== 1 || batches.length !== 1 || terminal[0].executed !== false) process.exit(6);
+        if (history.events.some(event => event.task === 'synthetic multi bad timeout')) process.exit(12);
         for (const task of ['synthetic multi', 'synthetic multi preflight', 'synthetic bench', 'synthetic bench error']) {
           const events = history.events.filter(event => event.task === task);
           if (!events.length || events.some(event => typeof event.taskId !== 'string' || !event.taskId)) process.exit(8);
@@ -1471,7 +1486,8 @@ try {
       },
     },
   }, null, 2));
-  const env = { LEERNESS_ENABLE_DEAD: '0', LEERNESS_ENABLE_LIVE: '1' };
+  const trustEnv = require('./provider-probe-fixture').approveVersionProbes(fixture, [['live', 'node', 'LEERNESS_ENABLE_LIVE']]);
+  const env = { ...trustEnv, LEERNESS_ENABLE_DEAD: '0', LEERNESS_ENABLE_LIVE: '1' };
 
   test('CLI agents resolve returns structured choices and writes routing provenance', () => {
     const result = run(['agents', 'resolve', '작은 API 수정', '--role', 'coder', '--path', fixture, '--json'], { env });
@@ -1651,6 +1667,7 @@ try {
     const result = run(['agents', 'dispatch', '작은 API 수정', '--role', 'architect', '--to', 'live', '--path', fixture, '--json'], { env });
     assert.strictEqual(result.status, 1, result.stderr || result.stdout);
     assert.strictEqual(json(result).code, 'role_unconfigured');
+    assert.match(String(json(result).error || ''), /roles set architect --provider/);
   });
 
   test('CLI successful direct dispatch emits one valid JSON document and records prepared-not-executed provenance', () => {

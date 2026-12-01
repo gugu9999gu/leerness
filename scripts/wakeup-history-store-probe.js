@@ -3,7 +3,7 @@ require('./temp-cleanup').trackTemp(module);
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),Module=require('node:module'),vm=require('node:vm');
 const source=path.resolve(process.env.LEERNESS_STORE_TEST_SOURCE||path.join(__dirname,'..')),cli=path.join(source,'bin/leerness.js'),version=require(path.join(source,'package.json')).version;
 const compiled=new Module(cli,module);compiled.filename=cli;compiled.paths=Module._nodeModulePaths(path.dirname(cli));compiled._compile(fs.readFileSync(cli,'utf8')+'\nmodule.exports.historyProbe={_loadWakeupHistory,_recordWakeupFire,_loadAutoResumePlan,_writeAutoResumePlan,_recordWakeup};',cli);
-const api=compiled.exports.historyProbe,{projectWriter}=require(path.join(source,'lib/runtime-writes')),store=require(path.join(source,'lib/resume-store'));
+const api=compiled.exports.historyProbe,{projectWriter}=require(path.join(source,'lib/runtime-writes'));
 const arena=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'t0101-')),valid={schemaVersion:1,fires:[{at:'2026-01-01T00:00:00Z',kind:'user-trigger',extension:'entry'}],override:900,extension:{keep:'한글'}};
 let seq=0;
 function fixture(bytes=JSON.stringify(valid)){const root=path.join(arena,'p'+seq++),ws=path.join(root,'.leerness');fs.mkdirSync(ws,{recursive:true});fs.writeFileSync(path.join(ws,'HARNESS_VERSION'),version+'\n');fs.writeFileSync(path.join(ws,'LANGUAGE'),'en\n');const file=path.join(ws,'wakeup-history.json');if(bytes!==undefined)fs.writeFileSync(file,bytes);return {root,ws,file};}

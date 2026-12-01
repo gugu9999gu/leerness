@@ -124,13 +124,17 @@ try {
     assert.deepEqual(healthy.handoff.calls.map(c => c.options.timeout), [60000, 15000]);
     assert.equal(healthy.handoff.calls[0].options.stdio, 'ignore');
     assert.deepEqual(healthy.surface.calls.map(c => c.options.timeout), [SELFTEST_SPAWN_MS, 15000]);
-    const bin = fs.readFileSync(CLI, 'utf8');
-    const internal = bin.slice(bin.indexOf('function _doctorSelftestReport()'), bin.indexOf('function doctorCmd('));
-    const budgets = [...internal.matchAll(/timeout:\s*(\d+)/g)];
-    assert.equal(budgets.length, 1, 'doctor internal timeout marker drift');
-    assert.equal(Number(budgets[0][1]), 900000);
+    let doctorBudget;
+    const report = require(CLI)._doctorSelftestReport((program, args, options) => {
+      assert.equal(program, process.execPath);
+      assert.deepEqual(args, [CLI, 'selftest', '--json']);
+      doctorBudget = options.timeout;
+      return { status: 0, stdout: JSON.stringify({ ok: true, pass: 1, total: 1, results: [{ ok: true }] }) };
+    });
+    assert.equal(report.ok, true);
+    assert.equal(doctorBudget, 900000);
     assert.equal(healthy.json.calls.length, 16); assert.equal(healthy.json.calls[0].options.timeout, 300000);
-    for (const call of healthy.json.calls.slice(1)) assert.equal(call.options.timeout, call.command === 'doctor' ? Number(budgets[0][1]) + 90000 : 180000, call.command + ' timeout');
+    for (const call of healthy.json.calls.slice(1)) assert.equal(call.options.timeout, call.command === 'doctor' ? doctorBudget + 90000 : 180000, call.command + ' timeout');
     assert.equal(healthy.json.calls.filter(c => c.command === 'doctor').length, 1);
   });
   for (const name of Object.keys(blocks)) check(name + ' actual timeout remains failure with diagnostics', () => {

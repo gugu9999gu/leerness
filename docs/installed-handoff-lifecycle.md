@@ -1,7 +1,7 @@
 # Installed handoff test lifecycle
 
-This test-harness followup is separate from the frozen 1.36.189 candidate. It
-does not change product CLI commands, session storage or runtime migration.
+This test harness does not change product CLI commands, session storage or
+runtime migration.
 
 The four parallel handoffs in `scripts/installed-cleanroom-probe.js` use Node's
 built-in `execFile`: shell-free argv, isolated session environment, a 180-second

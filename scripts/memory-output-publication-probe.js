@@ -265,7 +265,7 @@ try {
       const f = fixture(surface);
       fs.writeFileSync(f.archive, restoreArchive(surface));
       const competitor = externalArchive(surface);
-      const r = run(f.project, ['memory', 'restore', surface, 'restore-me'], { target: f.archive, bytes: competitor });
+      const r = run(f.project, ['memory', 'restore', surface, 'restore-me', '--archive-group'], { target: f.archive, bytes: competitor });
       assertNotSilentLoss(r, f.project, f.archive, competitor);
     });
 

@@ -34,7 +34,7 @@ for(const s of ['decisions','lessons'])for(const scenario of ['update','new','dr
     const gone=renderLosslessArchiveEntries(s,[rows[1]]);
     candidate=[rows[0]];operation={kind:'drop',archiveText:(scenario==='new-archive'?header:'')+'\n## 제거 '+today()+' (target: "selected")\n'+archiveCheckLine(1,gone)+gone+'\n'};args=[noun,'drop','selected'];
   }else if(scenario.startsWith('restore')){
-    candidate=[...rows,...restored];operation={kind:'restore',archiveText:header+(scenario==='restore-all'?'':kept)};args=['memory','restore',s,'restore-me'];
+    candidate=[...rows,...restored];operation={kind:'restore',archiveText:header+(scenario==='restore-all'?'':kept)};args=['memory','restore',s,'restore-me', '--archive-group'];
   }else{
     candidate=[...(scenario==='new'?[]:rows),{...row(s,'new-entry'),date:today()}];operation={kind:'update',archiveText:null};args=[noun,s==='decisions'?'add':'save','new-entry'];
   }

@@ -65,9 +65,9 @@ const write = (root, relative, body) => {
   fs.writeFileSync(file, body, 'utf8');
 };
 
-const git = (root, args) => {
+const git = (root, args, timeout = 30000) => {
   const result = cp.spawnSync('git', ['-C', root, ...args], {
-    env, encoding: 'utf8', timeout: 30000, windowsHide: true, shell: false,
+    env, encoding: 'utf8', timeout, windowsHide: true, shell: false,
   });
   assert.strictEqual(result.status, 0, `fixture git ${args.join(' ')}: ${result.stderr || result.error || result.stdout}`);
   return String(result.stdout || '').trim();
@@ -252,7 +252,8 @@ try {
 
   const superproject = directory('superproject');
   seed(superproject);
-  git(superproject, ['-c', 'protocol.file.allow=always', 'submodule', 'add', mainRoot, 'modules/child']);
+  git(superproject, ['-c', 'protocol.file.allow=always', 'submodule', 'add', mainRoot, 'modules/child'],
+    process.platform === 'win32' ? 90000 : 30000);
   check('an actual submodule uses its own worktree and module Git metadata', () => {
     const child = path.join(superproject, 'modules', 'child');
     const parentReport = inspect(superproject);
@@ -322,7 +323,7 @@ try {
     assert(calls.every(call => /^(git|git\.exe|where\.exe)$/i.test(path.basename(call.file))), 'a non-Git/provider process was launched');
     const call = actualGit[0];
     assert.strictEqual(call.options.shell, false);
-    assert.strictEqual(call.options.timeout, 5000);
+    assert.strictEqual(call.options.timeout, process.platform === 'win32' ? 15000 : 5000);
     assert.strictEqual(call.options.maxBuffer, 65536);
     assert(call.args.includes('--no-optional-locks'));
     assert(!Object.keys(call.options.env).some(gateway._shouldDrop));

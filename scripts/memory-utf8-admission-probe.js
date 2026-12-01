@@ -93,8 +93,8 @@ function operations(surface) {
     { name: 'duplicate no-op', args: [singular, add, 'survivor'], expected: ['survivor', 'selected'], noOp: true },
     { name: 'forced duplicate', args: [singular, add, 'survivor', '--force'], expected: ['survivor', 'selected', 'survivor'] },
     { name: 'drop', args: [singular, 'drop', 'selected'], expected: ['survivor'] },
-    { name: 'restore', args: ['memory', 'restore', surface, 'restore-me'], expected: ['survivor', 'selected', 'archived'] },
-    { name: 'forced restore', args: ['memory', 'restore', surface, 'restore-me', '--force'], expected: ['survivor', 'selected', 'archived'] },
+    { name: 'restore', args: ['memory', 'restore', surface, 'restore-me', '--archive-group'], expected: ['survivor', 'selected', 'archived'] },
+    { name: 'forced restore', args: ['memory', 'restore', surface, 'restore-me', '--archive-group', '--force'], expected: ['survivor', 'selected', 'archived'] },
   ];
 }
 try {

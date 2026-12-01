@@ -15,7 +15,6 @@ const assert = require('assert'), fs = require('fs'), path = require('path'), os
 const { removeTree } = require('./temp-cleanup');
 const CLI = path.resolve(__dirname, '../bin/leerness.js'), LIB = path.resolve(__dirname, '../lib');
 const observe = fn => { try { fn(); return null; } catch (e) { return { code: e && e.code, message: e && e.message }; } };
-const observeAsync = async fn => { try { await fn(); return null; } catch (e) { return { code: e && e.code, message: e && e.message }; } };
 
  
  
@@ -544,14 +543,9 @@ const partial = [
   ['session close: session-handoff.md was saved, current-state.md was not', P => (
     { args: ['session', 'close', '--path', P, '--no-suggest', '--no-record'], extra: before(ws(P, 'current-state.md')),
       expected: lang => TEXT.input(lang, 'changed', ws(P, 'current-state.md')) + note(lang, 'sessionClose', 'session-handoff.md') })],
-  ['init: the .env merge step stopped', P => {
-    fs.writeFileSync(path.join(P, '.env'), 'LEERNESS_OLLAMA_MODEL=probe-model\n');
-    return { args: ['init', P, '--yes', '--no-setup-agents', '--no-mcp', '--no-auto-roadmap', '--no-official-skills', '--no-banner'], extra: before(path.join(P, '.env')),
-      expected: lang => TEXT.input(lang, 'changed', path.join(P, '.env')) + note(lang, 'installation', '.env', N, N) };
-  }],
   ['init: the nonsecret configuration was saved, .env was not', P => {
     fs.writeFileSync(path.join(P, '.env'), 'LEERNESS_OLLAMA_MODEL=probe-model\n');
-    return { args: ['init', P, '--yes', '--no-setup-agents', '--no-mcp', '--no-auto-roadmap', '--no-official-skills', '--no-banner'], extra: before(path.join(P, '.env'), 2),
+    return { args: ['init', P, '--yes', '--no-setup-agents', '--no-mcp', '--no-auto-roadmap', '--no-official-skills', '--no-banner'], extra: before(path.join(P, '.env')),
       expected: lang => TEXT.input(lang, 'changed', path.join(P, '.env')) + note(lang, 'nonsecret') + note(lang, 'installation', '.env nonsecret migration', N, N) };
   }],
   ['init: file generation stopped at AGENTS.md', P => {

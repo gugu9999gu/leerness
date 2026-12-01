@@ -86,13 +86,37 @@ function spawnCli(args, env, nodeArgs = []) {
     let stdout = '', stderr = '';
     child.stdout.on('data', chunk => { stdout += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
+    child.once('error', error => resolve({ status: null, error: error.message, stdout, stderr }));
     child.on('close', status => resolve({ status, stdout, stderr }));
   });
 }
 
-async function waitForJson(file, timeoutMs = 10000) {
+function requireInstalling(result) {
+  if (result) throw new Error(`enforce install exited before probe observation (exit ${result.status})\n${result.error || ''}\n${result.stdout || ''}\n${result.stderr || ''}`);
+}
+
+function hookFingerprint(file) {
+  try {
+    const stat = fs.statSync(file, { bigint: true });
+    return `${stat.dev}:${stat.ino}:${stat.mtimeNs}:${stat.size}`;
+  } catch (error) { if (error.code === 'ENOENT') return null;throw error; }
+}
+
+async function waitForHook(file, before, installResult, timeoutMs = 90000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    requireInstalling(installResult());
+    const current = hookFingerprint(file);
+    if (current !== null && current !== before) return;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error(`timed out waiting for pre-commit generation: ${file}`);
+}
+
+async function waitForJson(file, timeoutMs = 10000, installResult = () => null) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    requireInstalling(installResult());
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
     await new Promise(resolve => setTimeout(resolve, 20));
   }
@@ -180,9 +204,13 @@ async function waitForJson(file, timeoutMs = 10000) {
     LOCKPROBE_STALL_MS: '3000',
     LOCKPROBE_READY_FILE: readyFile
   };
+  const preCommitPath = path.resolve(root, git(['rev-parse', '--git-path', 'hooks/pre-commit']).trim());
+  const beforePreCommit = hookFingerprint(preCommitPath);
+  let installResult = null;
   const installPromise = spawnCli(['enforce', 'install', '--path', root, '--json'], observedEnv,
-    ['--require', LOCK_PROBE]);
-  const during = await waitForJson(readyFile);
+    ['--require', LOCK_PROBE]).then(result => (installResult = result));
+  await waitForHook(preCommitPath, beforePreCommit, () => installResult);
+  const during = await waitForJson(readyFile, 10000, () => installResult);
   const duringSyntheticStat = fs.statSync(syntheticMarker);
   assert('enforce verification uses a reserved per-invocation marker while installation is still running',
     /^cache\/handoffs\/leerness-internal-probe-[a-f0-9]{24}\.json$/.test(during.target || ''), during);

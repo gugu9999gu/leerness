@@ -52,7 +52,7 @@ combining grapheme joiner, a bare CR or U+2028 inside a marker still hides it).
 
 ## Syntax policy
 
-Scanner version `leerness.ui-boundary-scanner/v2` (1.36.288). Rules run on a matching view of
+Scanner version `leerness.ui-boundary-scanner/v2`. Rules run on a matching view of
 each surface in which full-width ASCII becomes ASCII, non-breaking and wide spaces become
 spaces, and zero-width characters are removed, so `ＴＯＤＯ：`, an indented `\u00A0TODO:` or
 `TO\u200BDO:` are still markers. The view is used only for matching: findings, digests and
@@ -95,8 +95,7 @@ telling an instruction to the builder from an instruction to the user needs the 
 context. Those types are covered by prevention guidance for the UI-building agent
 (`.leerness/ui-copy-boundary.md`) and by review (`leerness ui review packet`). Bare TODO words
 (a to-do app), bare `Todo`/`할 일` labels and arbitrary exception classes also stay unmatched.
-Measured recall and false alerts are recorded in the 1.36.288 implementation report; they are
-finite-corpus results, not production rates.
+Recall and false-alert measurements on a finite test corpus are not production rates.
 
 ## Security and duplicate policy
 

@@ -2,19 +2,8 @@
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { createHash } = require('crypto');
-const { removeTree } = require('./temp-cleanup');
 if (!process.argv.includes('--worker')) {
-  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-audit-readme-'));
-  try {
-    const env = { ...process.env, AUDIT_README_ROOT: arena };
-    for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key]); }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { encoding: 'utf8', timeout: 600000, windowsHide: true, env });
-    process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');if (r.error) process.stderr.write(r.error.message + '\n');
-    process.exitCode = r.status === 0 && !r.error ? 0 : 1;
-  } finally {
-    const resolved = fs.realpathSync(arena);assert.strictEqual(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(resolved).startsWith('leerness-audit-readme-'));removeTree(resolved, { recursive: true, force: true });
-  }
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-audit-readme-', 'AUDIT_README_ROOT', 600000);
   return;
 }
 const arena = process.env.AUDIT_README_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');
@@ -25,7 +14,7 @@ const body = {
   stamp: '# Project README\r\nLast synced by Leerness v0.0.1: 2000-01-01\r\n\r\n## Notes\r\n' + sample + '\r\n'
 };
 function fixedBody(key, value = body[key], projectVersion = '7.8.9') {
-  return key === 'badge' ? value.replace(/badge\/version-[\d.]+-(green|blue|red)/g, () => 'badge/version-' + projectVersion + '-green') : value.replace(/Last synced by Leerness v\d+\.\d+\.\d+/g, () => 'Last synced by Leerness v' + version);
+  return key === 'badge' ? value.replace(/badge\/version-[\d.]+-(green|blue|red)/g, () => 'badge/version-' + projectVersion + '-green') : value.replace(/Last synced by Leerness v[^:\s]+(?=:)/g, () => 'Last synced by Leerness v' + version);
 }
 let sequence = 0, passed = 0, failed = 0;
 const at = process.argv.indexOf('--match'), filter = at < 0 ? '' : process.argv[at + 1];
@@ -261,6 +250,38 @@ test('absent README or package is not created', () => {
 test('first matching version keeps existing trigger policy', () => {
   const f = fixture(), value = fixedBody('badge') + body.badge + fixedBody('stamp') + body.stamp;fs.writeFileSync(f.readme, value);const before = snapshot(f.readme);
   assert.strictEqual(success(call(f)).fixed, 0);assert.deepStrictEqual(snapshot(f.readme), before);
+});
+test('a legacy prerelease stamp is replaced in full and the next audit is a no-op', () => {
+  const f = fixture('stamp');
+  const original = body.stamp.replace('v0.0.1:', 'v0.0.1-rc.2+build.4:');
+  fs.writeFileSync(f.readme, original);
+  assert.strictEqual(success(call(f)).fixed, 1);
+  assert.strictEqual(text(f.readme), original.replace('v0.0.1-rc.2+build.4:', 'v' + version + ':'));
+  const before = snapshot(f.readme);
+  assert.strictEqual(success(call(f)).fixed, 0);
+  assert.deepStrictEqual(snapshot(f.readme), before);
+});
+test('prerelease project badges retain the complete version across audit and readme sync', () => {
+  const f = fixture();
+  const current = '7.8.9-rc.10+build.12';
+  const old = '7.8.9-rc.2+build.4';
+  fs.writeFileSync(f.pkg, JSON.stringify({ name: 'example-app', version: current }));
+  const input = 'badge/version-' + old + '-blue.svg\r\n' + sample + '\r\n';
+  fs.writeFileSync(f.readme, input);
+  assert.strictEqual(success(call(f)).fixed, 1);
+  const expected = input.replace(old + '-blue', current + '-green');
+  assert.strictEqual(text(f.readme), expected);
+  const before = snapshot(f.readme);
+  const after = success(call(f));
+  assert.strictEqual(after.fixed, 0);
+  assert.ok(!after.findings.some(item => item.kind === 'readme_version_mismatch'));
+  assert.deepStrictEqual(snapshot(f.readme), before);
+  fs.writeFileSync(f.readme, input);
+  const sync = cp.spawnSync(process.execPath, [cli, 'readme', 'sync', f.dir], {
+    cwd: f.dir, encoding: 'utf8', env: { ...process.env, LEERNESS_OFFLINE: '1' },
+  });
+  assert.strictEqual(sync.status, 0, sync.stderr);
+  assert.ok(text(f.readme).startsWith(expected.trimEnd() + '\n\n<!-- leerness:project-readme:start -->'));
 });
 test('all supported badge colors and stamp occurrences follow existing replacement policy', () => {
   const f = fixture(), value = body.badge + 'badge/version-0.0.2-red\r\nbadge/version-0.0.3-green\r\nbadge/version-0.0.4-orange\r\n' + body.stamp + body.stamp;

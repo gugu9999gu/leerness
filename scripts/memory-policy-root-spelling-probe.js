@@ -39,14 +39,14 @@ const spellings = [
   ]),
 ];
 function restoreCli(spelled, s) {
-  const r = cp.spawnSync(process.execPath,[entry,'memory','restore',s,'recover','--path',spelled,'--write-policy-json',policy,'--json'],
+  const r = cp.spawnSync(process.execPath,[entry,'memory','restore',s,'recover', '--archive-group','--path',spelled,'--write-policy-json',policy,'--json'],
     { cwd: spelled, env, encoding: 'utf8', timeout: 60000, maxBuffer: 1048576, windowsHide: true });
   assert(!r.error && !r.signal, r.error && r.error.message);
   return r;
 }
 function restoreMcp(spelled, s) {
   const request = { jsonrpc: '2.0', id: 1, method: 'tools/call',
-    params: { name: 'leerness_memory_restore', arguments: { surface: s, target: 'recover', path: spelled, writePolicyJson: policy } } };
+    params: { name: 'leerness_memory_restore', arguments: { surface: s, target: 'recover', archiveGroup: true, path: spelled, writePolicyJson: policy } } };
   const r = cp.spawnSync(process.execPath,[entry,'mcp','serve','--profile','full'],
     { cwd: spelled, env, input: JSON.stringify(request)+'\n', encoding: 'utf8', timeout: 60000, maxBuffer: 1048576, windowsHide: true });
   assert(!r.error && !r.signal, r.error && r.error.message); assert.equal(r.status,0,r.stderr);

@@ -65,7 +65,7 @@ function fixture(surface) {
 const commands = surface => ({
   add: [surface === 'decisions' ? 'decision' : 'lesson', surface === 'decisions' ? 'add' : 'save', 'fresh'],
   drop: [surface === 'decisions' ? 'decision' : 'lesson', 'drop', 'selected'],
-  restore: ['memory', 'restore', surface, 'restore-me'],
+  restore: ['memory', 'restore', surface, 'restore-me', '--archive-group'],
   backfill: ['migrate', 'apply', '--yes'],
 });
 const suffix = '\n<!-- raw user notes -->\n보존할 문단\r\n- lower-case producer: 그대로\n\ufeff끝\n';

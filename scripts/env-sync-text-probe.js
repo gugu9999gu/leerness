@@ -1,18 +1,8 @@
 'use strict';
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
-const { removeTree } = require('./temp-cleanup');
 if (!process.argv.includes('--worker')) {
-  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-env-sync-'));
-  try {
-    const env = { ...process.env, ENV_SYNC_ROOT: arena };
-    for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key]); }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { encoding: 'utf8', timeout: 240000, windowsHide: true, env });
-    process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');if (r.error) process.stderr.write(r.error.message + '\n');process.exitCode = r.status === 0 && !r.error ? 0 : 1;
-  } finally {
-    const resolved = fs.realpathSync(arena);assert.strictEqual(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(resolved).startsWith('leerness-env-sync-'));removeTree(resolved, { recursive: true, force: true });
-  }
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-env-sync-', 'ENV_SYNC_ROOT', 240000);
   return;
 }
 const arena = process.env.ENV_SYNC_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');
@@ -52,10 +42,10 @@ const managed=require(${JSON.stringify(path.resolve(__dirname, '../lib/managed-t
 managed.captureTextEdit=function(file,opts){if(file===target&&mode==='lock-check')require('assert').ok(locks.isStateLockHeld(file));return take(file,opts);};
 let checks=0;managed.assertTextEditCurrent=function(edit,file,text){const result=preflight(edit,file,text);if(file===target&&++checks===2&&mode==='source-after-preflight')fs.writeFileSync(source,'REPLACED=private-fixture\\n');return result;};
 `);
-function call(f, { mode = '', winner = '# Competing notes ' + sample + '\n', args = [], json = false } = {}) {
-  const r = cp.spawnSync(process.execPath, [...(mode ? ['--require', hook] : []), cli, 'env', 'sync', f.dir, ...args, ...(json ? ['--json'] : [])], {
+function call(f, { mode = '', winner = '# Competing notes ' + sample + '\n', args = [], json = false, command = 'sync', lang = '' } = {}) {
+  const r = cp.spawnSync(process.execPath, [...(mode ? ['--require', hook] : []), cli, 'env', command, f.dir, ...args, ...(json ? ['--json'] : [])], {
     cwd: f.dir, encoding: 'utf8', timeout: 45000, windowsHide: true, env: { ...process.env,
-      LEERNESS_INTERNAL: '1', LEERNESS_HOOK: '', LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_NO_PATH_CHECK: '1',
+      LEERNESS_INTERNAL: '1', LEERNESS_HOOK: '', LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_NO_PATH_CHECK: '1', LEERNESS_LANG: lang,
       ENV_SYNC_MODE: mode, ENV_SYNC_TARGET: f.file, ENV_SYNC_SOURCE: f.env, ENV_SYNC_WINNER: Buffer.from(winner).toString('base64') }
   });assert.ifError(r.error);assert.ok(!(r.stdout + r.stderr).includes(privateValue), 'private values in output');return r;
 }
@@ -86,6 +76,7 @@ for (const eol of ['\n', '\r\n']) for (const bom of ['', '\uFEFF']) test('preser
 test('append separates a final unterminated comment', () => {
   const f = fixture('# Last note ' + sample);success(call(f));const saved = fs.readFileSync(f.file, 'utf8');
   assert.ok(saved.startsWith('# Last note ' + sample + '\n\n'));assert.ok(/^EXISTING=$/m.test(saved));assert.ok(/^ADDED=$/m.test(saved));
+  assert.ok(/^# leerness env sync: .*$/m.test(saved));assert.ok(!/\d+\.\d+\.\d+/.test(saved.slice(('# Last note ' + sample).length)), 'version label in the user file');
 });
 test('existing grammar, case, order and duplicate behavior stay unchanged', () => {
   const source = '# NOTE=value\nEXISTING=' + privateValue + '\nADDED=one\nADDED=two\nlower=three\nLower=four\nexport EXPORTED=ignored\n1INVALID=ignored\n';
@@ -97,6 +88,18 @@ for (const source of [null, '', 'EXISTING=' + privateValue + '\n']) test('no-op 
 });
 test('second sync is a no-op', () => { const f = fixture();success(call(f));const before = state(f.file);success(call(f));assert.deepStrictEqual(state(f.file), before); });
 test('missing example is not created even with force', () => { const f = fixture(null), source = state(f.env);reject(call(f, { args: ['--force'] }));assert.ok(!fs.existsSync(f.file));assert.deepStrictEqual(state(f.env), source);assert.deepStrictEqual(fs.readdirSync(f.dir), ['.env']); });
+for (const lang of ['ko', 'en']) test('missing example asks for a manual file, not init, and the advice works: ' + lang, () => {
+  const f = fixture(null), source = state(f.env), r = call(f, { json: true, lang });reject(r);
+  const out = JSON.parse(r.stdout);assert.strictEqual(out.code, 'E_ENV_EXAMPLE_MISSING');assert.strictEqual(out.file, f.file);
+  assert.ok(out.error.includes('.env.example') && !/leerness init|init \./.test(out.error), out.error);
+  assert.strictEqual(/[가-힣]/.test(out.error), lang === 'ko', out.error);
+  const check = call(f, { command: 'check', lang }), hint = (check.stdout + check.stderr).split(/\r?\n/).filter(line => line.startsWith('💡'));
+  assert.strictEqual(hint.length, 1, check.stdout);assert.ok(hint[0].includes('.env.example') && !hint[0].includes('자동 동기화'), hint[0]);
+  assert.deepStrictEqual(fs.readdirSync(f.dir), ['.env']);assert.deepStrictEqual(state(f.env), source);
+  fs.writeFileSync(f.file, '');success(call(f));const saved = fs.readFileSync(f.file, 'utf8');
+  assert.ok(/^EXISTING=$/m.test(saved) && /^ADDED=$/m.test(saved) && !saved.includes(privateValue), saved);
+  assert.deepStrictEqual(state(f.env), source);
+});
 test('missing project directory is not created', () => { const f = { dir: path.join(arena, 'never-created'), file: path.join(arena, 'never-created', '.env.example'), env: path.join(arena, 'never-created', '.env') };fs.mkdirSync(f.dir);fs.rmdirSync(f.dir);const r = cp.spawnSync(process.execPath, [cli, 'env', 'sync', f.dir, '--json'], { cwd: arena, encoding: 'utf8', env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_NO_AUTOCHCP: '1' } });assert.ifError(r.error);reject(r);assert.ok(!fs.existsSync(f.dir)); });
 for (const source of ['EXISTING=value\n', 'ADDED=value\n']) test('dry-run has no project mutation: ' + (source.startsWith('EXISTING') ? 'no-op' : 'change'), () => {
   const f = fixture(original, source), before = state(f.file), listing = fs.readdirSync(f.dir), r = call(f, { args: ['--dry-run'] });

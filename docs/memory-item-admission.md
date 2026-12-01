@@ -1,6 +1,6 @@
 # Memory writer item admission
 
-Local development behavior, introduced in unreleased 1.36.195.
+This validation behavior is included in Leerness 2.0.0.
 Decision add/drop, lesson save/drop, and decision/lesson restore validate every
 active item before duplicate checks, selection, rendering or domain publication.
 The two shared save functions also validate candidate arrays before serialization.

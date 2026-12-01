@@ -2,20 +2,8 @@
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { createHash } = require('crypto');
-const { removeTree } = require('./temp-cleanup');
 if (!process.argv.includes('--worker')) {
-  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-context-current-'));
-  try {
-    const env = { ...process.env, CONTEXT_PROBE_ROOT: arena };
-    for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key]); }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { encoding: 'utf8', timeout: 240000, windowsHide: true, env });
-    process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');
-    if (r.error) process.stderr.write(r.error.message + '\n');
-    process.exitCode = r.status === 0 && !r.error ? 0 : 1;
-  } finally {
-    const resolved = fs.realpathSync(arena);assert.strictEqual(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(resolved).startsWith('leerness-context-current-'));removeTree(resolved, { recursive: true, force: true });
-  }
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-context-current-', 'CONTEXT_PROBE_ROOT', 240000);
   return;
 }
 const arena = process.env.CONTEXT_PROBE_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');
@@ -38,7 +26,7 @@ function fixture(values = {}) {
   return { dir, ws, file: name => path.join(ws, name) };
 }
 function state(file) { const s = fs.statSync(file, { bigint: true });return { sha256: createHash('sha256').update(fs.readFileSync(file)).digest('hex'), mtime: String(s.mtimeNs) }; }
-function tree(dir) { return fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).map(e => [e.name, e.isDirectory() ? tree(path.join(dir, e.name)) : state(path.join(dir, e.name))]); }
+function tree(dir, ignored = new Set()) { return fs.readdirSync(dir, { withFileTypes: true }).filter(e => !ignored.has(path.join(dir, e.name))).sort((a, b) => a.name.localeCompare(b.name)).map(e => [e.name, e.isDirectory() ? tree(path.join(dir, e.name), ignored) : state(path.join(dir, e.name))]); }
 const hook = path.join(arena, 'read-boundary.cjs');
 fs.writeFileSync(hook, String.raw`
 const fs=require('fs'),cp=require('child_process'),path=require('path'),mode=process.env.CONTEXT_READ_MODE;
@@ -47,9 +35,9 @@ for(const name of ['readFileSync','openSync']){const original=fs[name];fs[name]=
 cp.spawnSync=()=>{throw Error('Unexpected child process');};
 if(mode==='changed'){const mod=require(path.join(process.env.CONTEXT_LIB,'memory-input')),capture=mod.captureCheckedFileInput;let fired=false;mod.captureCheckedFileInput=function(p,o){const value=capture(p,o);if(!fired&&p.endsWith('progress-tracker.md')){fired=true;fs.appendFileSync(p,'\nConcurrent source winner\n');}return value;};}
 `);
-function call(f, args, { human = false, mode = '', positional = false, cwd = f.dir } = {}) {
+function call(f, args, { human = false, mode = '', positional = false, cwd = f.dir, language = 'en' } = {}) {
   const r = cp.spawnSync(process.execPath, [...(mode ? ['--require', hook] : []), cli, ...args, ...(positional ? [f.dir] : ['--path', f.dir]), ...(human ? [] : ['--json'])], { cwd, encoding: 'utf8', timeout: 45000, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
-    env: { ...process.env, LEERNESS_LANG: 'en', LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_NO_PATH_CHECK: '1', CONTEXT_READ_MODE: mode, CONTEXT_LIB: path.resolve(__dirname, '../lib') } });
+    env: { ...process.env, LEERNESS_LANG: language, LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_NO_PATH_CHECK: '1', CONTEXT_READ_MODE: mode, CONTEXT_LIB: path.resolve(__dirname, '../lib') } });
   assert.ifError(r.error);return r;
 }
 function good(r) { assert.strictEqual(r.status, 0, r.stdout + r.stderr);return JSON.parse(r.stdout); }
@@ -119,7 +107,10 @@ test('missing required rules fail rather than implying no rules', () => {
   const f = fixture({ 'rules.md': null });bad(call(f, ['context', 'current']), 'context_source_missing');
 });
 test('duplicate and malformed task rows refuse misleading totals', () => {
-  for (const extra of [row('T-0001', 'done'), '| T-0003 | broken |\n']) { const f = fixture({ 'progress-tracker.md': tracker + extra });bad(call(f, ['context', 'current']), 'context_source_invalid'); }
+  for (const text of ['', '# Progress\n', tracker + row('T-0001', 'done'), tracker + '| T-0003 | broken |\n']) {
+    const f = fixture({ 'progress-tracker.md': text }), before = tree(f.dir);
+    bad(call(f, ['context', 'current']), 'context_source_invalid');assert.deepStrictEqual(tree(f.dir), before);
+  }
 });
 test('source changes during capture fail without overwriting the winner', () => {
   const f = fixture();bad(call(f, ['context', 'current'], { mode: 'changed' }), 'E_STORE_CHANGED');assert.ok(fs.readFileSync(f.file('progress-tracker.md'), 'utf8').includes('Concurrent source winner'));
@@ -129,6 +120,149 @@ test('source digest changes after an actual rule edit', () => {
 });
 test('human output exposes required reads, full rules and overflow', () => {
   const f = fixture({ 'rules.md': rules.repeat(200) });const r = call(f, ['context', 'current'], { human: true });assert.strictEqual(r.status, 0);assert.ok(r.stdout.includes('OVER'));assert.ok(r.stdout.includes('Explicit') || r.stdout.includes('AGENTS.md'));assert.ok(r.stdout.includes(rules.repeat(200)));
+});
+for (const language of ['en', 'ko']) test('waiting navigation labels conditions and preserves historical fields: ' + language, () => {
+  const statuses = ['waiting', 'on-hold', 'blocked', 'requested', 'planned', 'in-progress', 'incomplete', 'needs-owner', 'done', 'dropped'];
+  const f = fixture({ LANGUAGE: language, 'progress-tracker.md': header + statuses.map((status, index) => row('T-' + String(index + 1).padStart(4, '0'), status)).join('') });
+  const before = tree(f.dir), data = good(call(f, ['context', 'current'], { language }));
+  assert.deepStrictEqual(data.tasks.map(r => r.status), statuses.slice(0, -2));
+  for (const r of data.tasks) {
+    assert.strictEqual(r.nextAction, 'next-' + r.id);
+    assert.strictEqual(r.evidence, 'source-' + r.id);
+  }
+  const labels = language === 'en'
+    ? ['Resume condition', 'Hold note', 'Blocker note', 'Next', 'Next', 'Next', 'Next', 'Recorded note', 'Historical note', 'Historical note']
+    : ['재개 조건', '보류 사항', '차단 사항', '다음', '다음', '다음', '다음', '기록 사항', '당시 기록', '당시 기록'];
+  const defaultText = call(f, ['context', 'current'], { language, human: true });
+  assert.strictEqual(defaultText.status, 0, defaultText.stdout + defaultText.stderr);
+  for (let index = 0; index < statuses.length - 2; index++) assert.ok(defaultText.stdout.includes(labels[index] + ': next-T-' + String(index + 1).padStart(4, '0')), defaultText.stdout);
+  for (let index = statuses.length - 2; index < statuses.length; index++) {
+    const id = 'T-' + String(index + 1).padStart(4, '0');
+    const selected = current.currentContext(f.dir, { task: id }, (_root, text) => require('../lib/progress-rows').parseProgressRows(text));
+    const rendered = require('../lib/error-language').withErrorLanguage(language, () => current.renderCurrent(selected));
+    assert.ok(rendered.includes(labels[index] + ': next-' + id), rendered);
+    const exact = selected.tasks[0];
+    assert.strictEqual(exact.status, statuses[index]);assert.strictEqual(exact.nextAction, 'next-' + id);assert.strictEqual(exact.evidence, 'source-' + id);
+  }
+  assert.deepStrictEqual(tree(f.dir), before);
+});
+test('waiting compact handoff retains bounded condition references and full JSON fields', () => {
+  const next = sample.repeat(30);
+  const f = fixture({ 'rules.md': '# Rules\n', 'progress-tracker.md': header + Array.from({ length: 12 }, (_, index) => row('T-' + String(index + 1).padStart(4, '0'), 'waiting')).join('').replace(/next-T-\d+/g, next) });
+  const before = tree(f.dir), result = call(f, ['handoff', '--compact'], { human: true });
+  assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+  const lines = result.stdout.split('\n').filter(line => line.startsWith('Resume condition: '));
+  assert.strictEqual(lines.length, 10);assert.ok(lines.every(line => line.length <= 200));
+  assert.ok(result.stdout.includes('Resume conditions 10/12'));assert.ok(!/^Next:/m.test(result.stdout));
+  const data = good(call(f, ['handoff']));assert.strictEqual(data.nextTask, null);assert.strictEqual(data.memorySurface.tasks.byStatus.waiting, 12);
+  const selected = current.currentContext(f.dir, {}, (_root, text) => require('../lib/progress-rows').parseProgressRows(text));assert.strictEqual(selected.tasks.length, 12);assert.strictEqual(selected.tasks[0].nextAction, next);
+  assert.deepStrictEqual(tree(f.dir), before);
+});
+for (const language of ['en', 'ko']) test('task drop preserves waiting history and makes retries read-only: ' + language, () => {
+  const request = 'Investigate the original failure ' + sample;
+  const evidence = 'Original investigation; same-source control passed; cause unknown ' + sample;
+  const condition = 'Await the original stderr and failure receipt ' + sample;
+  const reason = 'Owner dropped | reproduction unavailable\nContinue product development ' + sample;
+  const storedReason = 'Owner dropped | reproduction unavailable Continue product development ' + sample;
+  const supplement = 'Additional owner note: keep the earlier investigation';
+  const sourceRow = (id, status, text, proof, next) => `| ${id} | ${status} | ${text} | ${proof} | ${next} | 2026-11-30 |\n`;
+  const controls = sourceRow('T-0002', 'in-progress', 'Runnable control', 'control evidence', 'Run the focused product test')
+    + sourceRow('T-0003', 'waiting', 'Waiting control', 'other evidence', 'Await another source');
+  const f = fixture({ LANGUAGE: language, 'rules.md': '# Rules\n', 'progress-tracker.md': header + sourceRow('T-0001', 'waiting', request, evidence, condition) + controls });
+  const exact = () => good(call(f, ['context', 'current', '--task', 'T-0001'], { language })).tasks[0];
+  const drop = flags => good(call(f, ['task', 'drop', 'T-0001', ...flags], { language }));
+  const matchesStored = (result, stored) => {
+    for (const key of ['id', 'status', 'evidence', 'nextAction']) assert.strictEqual(result[key], stored[key], 'drop JSON differs from stored ' + key);
+  };
+  const first = drop(['--reason', reason]), saved = exact();
+  assert.strictEqual(saved.request, request);assert.strictEqual(saved.status, 'dropped');
+  assert.ok(saved.evidence.includes(evidence), 'drop erased original investigation evidence: ' + JSON.stringify(saved));
+  assert.ok(saved.evidence.includes(condition), 'drop erased the previous resume condition: ' + JSON.stringify(saved));
+  assert.ok(saved.evidence.includes(storedReason), 'drop omitted the explicit reason: ' + JSON.stringify(saved));
+  assert.strictEqual(saved.nextAction, language === 'en' ? 'none' : '없음');matchesStored(first, saved);
+  const others = () => fs.readFileSync(f.file('progress-tracker.md'), 'utf8').split('\n').filter(line => /^\| T-000[23] \|/.test(line)).join('\n') + '\n';
+  assert.strictEqual(others(), controls);
+  const active = good(call(f, ['context', 'current'], { language }));
+  assert.deepStrictEqual(active.tasks.map(task => task.id), ['T-0002', 'T-0003']);
+  assert.strictEqual(good(call(f, ['handoff'], { language })).nextTask.id, 'T-0002');
+  const ignored = new Set([f.file('cache/usage-stats.json')]);
+  for (const flags of [['--reason', reason], []]) {
+    const before = tree(f.dir, ignored), retry = drop(flags);
+    matchesStored(retry, saved);assert.deepStrictEqual(exact(), saved);
+    assert.deepStrictEqual(tree(f.dir, ignored), before, 'repeated drop rewrote project files');
+  }
+  const extra = drop(['--reason', supplement]), supplemented = exact();matchesStored(extra, supplemented);
+  assert.strictEqual(supplemented.request, request);assert.strictEqual(supplemented.status, 'dropped');
+  assert.strictEqual(supplemented.nextAction, saved.nextAction);
+  for (const retained of [evidence, condition, storedReason, supplement]) {
+    assert.ok(supplemented.evidence.includes(retained), 'supplement erased history: ' + retained);
+    assert.strictEqual(supplemented.evidence.split(retained).length - 1, 1, 'drop duplicated history: ' + retained);
+  }
+  const beforeMissing = tree(f.dir, ignored);
+  bad(call(f, ['task', 'drop', 'T-9999', '--reason', reason], { language }), 'task_not_found');
+  assert.deepStrictEqual(tree(f.dir, ignored), beforeMissing);assert.strictEqual(others(), controls);
+  assert.strictEqual(good(call(f, ['handoff'], { language })).nextTask.id, 'T-0002');
+});
+for (const legacyFields of [false, true]) test('task drop preserves empty or legacy records: ' + (legacyFields ? 'legacy dropped' : 'empty waiting'), () => {
+  const evidence = legacyFields ? 'Prior investigation in an older dropped record' : '';
+  const condition = legacyFields ? 'Previous resume condition from the older record' : '';
+  const request = 'Retained original request ' + sample, reason = 'Owner confirms the drop';
+  const f = fixture({ 'rules.md': '# Rules\n', 'progress-tracker.md': header + `| T-0001 | ${legacyFields ? 'dropped' : 'waiting'} | ${request} | ${evidence} | ${condition} | 2026-11-18 |\n` });
+  const result = good(call(f, ['task', 'drop', 'T-0001', '--reason', reason]));
+  const saved = good(call(f, ['context', 'current', '--task', 'T-0001'])).tasks[0];
+  assert.strictEqual(saved.request, request);assert.strictEqual(saved.status, 'dropped');assert.strictEqual(saved.nextAction, 'none');
+  for (const retained of [evidence, condition, reason].filter(Boolean)) assert.ok(saved.evidence.includes(retained), 'drop erased legacy history: ' + retained);
+  for (const key of ['id', 'status', 'evidence', 'nextAction']) assert.strictEqual(result[key], saved[key]);
+  const ignored = new Set([f.file('cache/usage-stats.json')]), before = tree(f.dir, ignored);
+  good(call(f, ['task', 'drop', 'T-0001']));assert.deepStrictEqual(tree(f.dir, ignored), before);
+  assert.strictEqual(good(call(f, ['handoff'])).nextTask, null);
+});
+test('waiting drop and candidate-only evidence never revive operational recommendations in either language', () => {
+  const language = 'en';
+  const operation = 'Apply changes to the example service';
+  const condition = 'Resume after the owner approves remote access';
+  const reason = '2000-01-02 dropped fixture-drop; #9001 dropped; no operational next action';
+  const candidate = 'Candidate-only validation approved; #9002 tests passed and merged fixture-merge; production writes excluded';
+  const sourceRow = (id, status, request, evidence, next) => `| ${id} | ${status} | ${request} | ${evidence} | ${next} | 2000-01-03 |\n`;
+  const plan = '<!-- leerness:owner-priorities:start -->\n1. Operational work T-9001\n2. Waiting control T-9002\n3. Executable control T-0001\n<!-- leerness:owner-priorities:end -->\n';
+  const f = fixture({ LANGUAGE: language, 'rules.md': '# Rules\n', 'plan.md': plan, 'progress-tracker.md': header + sourceRow('T-9001', 'in-progress', operation, 'original request', operation) + sourceRow('T-9002', 'waiting', 'Waiting control', 'preserved waiting evidence', condition) });
+  good(call(f, ['task', 'drop', 'T-9001', '--reason', reason], { language }));
+  good(call(f, ['task', 'update', 'T-9001', '--memo', candidate], { language }));
+  good(call(f, ['task', 'update', 'T-9001', '--evidence', reason + '; ' + candidate], { language }));
+  const original = state(f.file('progress-tracker.md'));
+  const beforeRead = tree(f.dir);
+  const all = { tasks: require('../lib/progress-rows').parseProgressRows(fs.readFileSync(f.file('progress-tracker.md'), 'utf8')) };
+  const dropped = all.tasks.find(r => r.id === 'T-9001');assert.strictEqual(dropped.status, 'dropped');assert.strictEqual(dropped.evidence, reason + '; ' + candidate);
+  assert.strictEqual(dropped.nextAction, language === 'en' ? 'none' : '없음');
+  assert.ok(fs.readFileSync(f.file('task-log.md'), 'utf8').includes(candidate));
+  const view = good(call(f, ['context', 'current'], { language }));assert.deepStrictEqual(view.tasks.map(r => r.id), ['T-9002']);assert.strictEqual(view.tasks[0].nextAction, condition);
+  const exact = good(call(f, ['context', 'current', '--task', 'T-9001'], { language }));assert.deepStrictEqual(exact.tasks[0], dropped);
+  assert.strictEqual(good(call(f, ['handoff'], { language })).nextTask, null);
+  for (const textLanguage of ['en', 'ko']) for (const flags of [[], ['--compact']]) {
+    const result = call(f, ['handoff', ...flags], { language: textLanguage, human: true });assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+    assert.ok(result.stdout.includes((textLanguage === 'en' ? 'Resume condition: ' : '재개 조건: ') + 'T-9002 [waiting] ' + condition), result.stdout);
+    assert.ok(!/^(?:Next|다음):/m.test(result.stdout), result.stdout);
+  }
+  assert.deepStrictEqual(state(f.file('progress-tracker.md')), original);
+  assert.deepStrictEqual(tree(f.dir), beforeRead);
+  const usageStats = new Set([f.file('cache/usage-stats.json')]);
+  const beforeInvalid = tree(f.dir, usageStats);
+  for (const id of ['T-9001', 'T-9002']) {
+    assert.throws(() => require('../lib/session-next').selectNextTask(all.tasks, plan, id), { code: 'invalid_next_task' });
+  }
+  const rejected = bad(call(f, ['session', 'close', '--task', 'T-9001', '--no-suggest', '--no-record'], { language }), 'error');
+  assert.ok(JSON.stringify(rejected).includes('Selected next task is missing or not actionable: T-9001'));
+  assert.deepStrictEqual(tree(f.dir, usageStats), beforeInvalid);
+  let closed = good(call(f, ['session', 'close', '--no-suggest', '--no-record'], { language }));
+  assert.deepStrictEqual(closed.nextTask, { id: null, source: 'none' });assert.strictEqual(closed.nextExactStep, null);
+  let handoff = fs.readFileSync(f.file('session-handoff.md'), 'utf8');
+  assert.ok(handoff.includes('T-9002 Waiting control → ' + (language === 'en' ? 'resume condition' : '재개 조건') + ': ' + condition), handoff);
+  assert.ok(!handoff.split('## Next Exact Step\n')[1].includes(operation));
+  assert.deepStrictEqual(state(f.file('progress-tracker.md')), original);
+  fs.appendFileSync(f.file('progress-tracker.md'), sourceRow('T-0001', 'requested', 'Actionable control', 'candidate merged does not change status', 'Run focused control test'));
+  assert.strictEqual(good(call(f, ['handoff'], { language })).nextTask.id, 'T-0001');
+  closed = good(call(f, ['session', 'close', '--task', 'T-0001', '--no-suggest', '--no-record'], { language }));
+  assert.strictEqual(closed.nextTask.id, 'T-0001');assert.strictEqual(closed.nextExactStep, 'Run focused control test');
 });
 test('handoff preserves old frontmatter and custom prose across repeated updates', () => {
   const first = current.updateHandoff(legacy, '# Session Handoff\nfirst\n', 'fixture');

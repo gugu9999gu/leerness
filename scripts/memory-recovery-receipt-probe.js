@@ -190,7 +190,7 @@ try {
       const f = fixture(surface);
       fs.writeFileSync(f.archive, archiveText(surface, 'restored'));
       const beforeJson = fs.readFileSync(f.json), beforeMd = fs.readFileSync(f.md), beforeArchive = fs.readFileSync(f.archive);
-      const r = run(f.project, ['memory', 'restore', surface, 'restore-me'], f.md);
+      const r = run(f.project, ['memory', 'restore', surface, 'restore-me', '--archive-group'], f.md);
       const payload = parseFailure(r);
       const { receiptPath, receipt } = readReceipt(f.project, payload);
       assert.strictEqual(receipt.operation, 'restore-active');
@@ -210,7 +210,7 @@ try {
       const f = fixture(surface);
       fs.writeFileSync(f.archive, archiveText(surface, 'restored'));
       const beforeJson = fs.readFileSync(f.json), beforeMd = fs.readFileSync(f.md), beforeArchive = fs.readFileSync(f.archive);
-      const r = run(f.project, ['memory', 'restore', surface, 'restore-me'], f.archive);
+      const r = run(f.project, ['memory', 'restore', surface, 'restore-me', '--archive-group'], f.archive);
       const payload = parseFailure(r);
       const { receiptPath, receipt } = readReceipt(f.project, payload);
       assert.strictEqual(receipt.operation, 'restore');

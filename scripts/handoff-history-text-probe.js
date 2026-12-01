@@ -2,19 +2,8 @@
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { createHash } = require('crypto');
-const { removeTree } = require('./temp-cleanup');
 if (!process.argv.includes('--worker')) {
-  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-handoff-history-'));
-  try {
-    const env = { ...process.env, HISTORY_TEXT_ROOT: arena };
-    for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key]); }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { encoding: 'utf8', timeout: 600000, windowsHide: true, env });
-    process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');if (r.error) process.stderr.write(r.error.message + '\n');
-    process.exitCode = r.status === 0 && !r.error ? 0 : 1;
-  } finally {
-    const resolved = fs.realpathSync(arena);assert.strictEqual(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(resolved).startsWith('leerness-handoff-history-'));removeTree(resolved, { recursive: true, force: true });
-  }
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-handoff-history-', 'HISTORY_TEXT_ROOT', 600000);
   return;
 }
 const arena = process.env.HISTORY_TEXT_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');

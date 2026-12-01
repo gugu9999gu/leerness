@@ -1,6 +1,6 @@
 # Memory input and output preflight
 
-For the additional writer item precondition introduced in unreleased 1.36.195,
+For the additional writer item precondition,
 see [memory item admission](memory-item-admission.md). The earlier layers below
 remain in use; their original root-only scope is not the current full writer contract.
 

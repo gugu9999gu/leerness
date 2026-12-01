@@ -318,12 +318,27 @@ try {
     `exit=${normalMigrate.status} body=${(normalMigrate.stdout || normalMigrate.stderr || '').slice(0, 1200)}`,
   ) && passed;
 
-  const add = run(['task', 'add', 'canonical-only-write', '--path', legacy, '--status', 'in-progress', '--no-review', '--json']);
   const canonicalProgress = path.join(legacy, '.leerness', 'progress-tracker.md');
+  const migratedProgress = fs.readFileSync(canonicalProgress);
+  const backupProgress = path.join(legacy, '.leerness-backup', 'progress-tracker.md');
+  const backupBytes = fs.readFileSync(backupProgress);
+  const rejectedAdd = run(['task', 'add', 'must-not-overwrite-damaged-tracker', '--path', legacy, '--json']);
+  passed = check(
+    rejectedAdd.status === 1
+      && /progress-tracker\.md/.test(rejectedAdd.stdout + rejectedAdd.stderr)
+      && fs.readFileSync(canonicalProgress).equals(migratedProgress)
+      && fs.readFileSync(backupProgress).equals(backupBytes),
+    'post-migration-damaged-tracker-refused',
+    rollbackDiagnostics(rejectedAdd),
+  ) && passed;
+  write(canonicalProgress, migratedProgress.toString('utf8')
+    + '\n| ID | Status | Request | Evidence | Next Action | Updated |\n| --- | --- | --- | --- | --- | --- |\n');
+  const add = run(['task', 'add', 'canonical-only-write', '--path', legacy, '--status', 'in-progress', '--no-review', '--json']);
   passed = check(
     add.status === 0
       && fs.existsSync(canonicalProgress)
       && fs.readFileSync(canonicalProgress, 'utf8').includes('canonical-only-write')
+      && fs.readFileSync(backupProgress).equals(backupBytes)
       && !fs.existsSync(path.join(legacy, '.harness')),
     'post-migration-write-canonical',
     `exit=${add.status}`,
@@ -364,6 +379,37 @@ try {
       && !fs.existsSync(path.join(invalidGitignore, '.leerness')),
     'invalid-gitignore-rolls-back-and-keeps-legacy',
     rollbackDiagnostics(invalidGitignoreResult),
+  ) && passed;
+
+  const rewrittenThenBlocked = path.join(tempRoot, 'rewritten-then-blocked');
+  const identicalNote = 'see .harness/progress-tracker.md\n';
+  write(path.join(rewrittenThenBlocked, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
+  write(path.join(rewrittenThenBlocked, '.harness', 'progress-tracker.md'), '# legacy\n');
+  write(path.join(rewrittenThenBlocked, '.harness', 'handoff', 'note.md'), identicalNote);
+  write(path.join(rewrittenThenBlocked, '.leerness', 'handoff', 'note.md'), identicalNote);
+  fs.mkdirSync(path.join(rewrittenThenBlocked, '.gitignore'), { recursive: true });
+  const rewrittenThenBlockedResult = run(['migrate-workspace-dir', rewrittenThenBlocked, '--json']);
+  const rewrittenThenBlockedJson = json(rewrittenThenBlockedResult);
+  passed = check(
+    rewrittenThenBlockedResult.status !== 0
+      && rewrittenThenBlockedJson && rewrittenThenBlockedJson.blockedReason === 'workspace-dir-integration-invalid'
+      && fs.readFileSync(path.join(rewrittenThenBlocked, '.leerness', 'handoff', 'note.md'), 'utf8') === identicalNote
+      && fs.readFileSync(path.join(rewrittenThenBlocked, '.harness', 'handoff', 'note.md'), 'utf8') === identicalNote,
+    'rollback-restores-an-identical-file-after-its-references-were-rewritten',
+    rollbackDiagnostics(rewrittenThenBlockedResult),
+  ) && passed;
+
+  const bomProject = path.join(tempRoot, 'bom-kept');
+  const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+  write(path.join(bomProject, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
+  write(path.join(bomProject, '.harness', 'progress-tracker.md'), '# legacy\n');
+  fs.writeFileSync(path.join(bomProject, 'AGENTS.md'), Buffer.concat([bom, Buffer.from('Read .harness/session-workflow.md\r\n')]));
+  const bomResult = run(['migrate-workspace-dir', bomProject, '--json']);
+  passed = check(
+    bomResult.status === 0
+      && fs.readFileSync(path.join(bomProject, 'AGENTS.md')).equals(Buffer.concat([bom, Buffer.from('Read .leerness/session-workflow.md\r\n')])),
+    'reference-rewrite-keeps-the-byte-order-mark',
+    `exit=${bomResult.status} head=${fs.readFileSync(path.join(bomProject, 'AGENTS.md')).subarray(0, 8).toString('hex')}`,
   ) && passed;
 
   const linked = path.join(tempRoot, 'canonical-link-force');

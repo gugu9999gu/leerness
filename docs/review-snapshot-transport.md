@@ -1,6 +1,6 @@
 # Review snapshot CLI and MCP transport
 
-This is an unpublished development interface over the [pure snapshot binding contract](review-snapshot-api.md). It computes caller-supplied binding identities and differences. It does not inspect source files, persist records, verify evidence or actors, invoke models, change gates, or approve work.
+This opt-in interface is included in Leerness 2.0.0 and uses the [pure snapshot binding contract](review-snapshot-api.md). It computes caller-supplied binding identities and differences. It does not inspect source files, persist records, verify evidence or actors, invoke models, change gates, or approve work.
 
 ## CLI
 

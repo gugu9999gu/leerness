@@ -1,6 +1,6 @@
 # Past fixes at completion (bugfix areas)
 
-Local development behavior, unreleased 1.36.296 (T-0330).
+This behavior is included in Leerness 2.0.0.
 
 `leerness bugfix receipt <T-ID> --areas "lib/orders.js,src/sync"` declares the files or folders a fix is about.
 When a later task's evidence names a file inside one of those areas, `verify-claim` shows that bugfix: for one
@@ -76,6 +76,6 @@ code again.
   bugfix module's other messages are still Korean in English projects. Blank values of the receipt's other
   flags (`--root-cause`, `--siblings`, `--siblings-na`, `--previous-gap`) are still ignored as before.
 
-Run `node scripts/bugfix-areas-probe.js` (16 tests; `--match <text>` runs one, each on its own project) for the
+Run `node scripts/bugfix-areas-probe.js` (`--match <text>` runs one case, each on its own project) for the
 declaration rules, the lookup, status words and unreadable history, the advice in both languages and the unchanged
 verdict.

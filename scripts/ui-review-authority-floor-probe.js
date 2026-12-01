@@ -135,6 +135,13 @@ async function main() {
       F.cmd(root, ['update-ref', h.ctx.ref, initial.head]);
       F.cmd(root, ['symbolic-ref', h.ctx.ref, 'refs/heads/absent']); reject(h.open, 'ref_invalid');
     });
+    await test('initialization and open refuse a relative or non-string root with the same code', () => {
+      const h = make(root);
+      for (const bad of ['relative/repo', 5, root + '\0x']) {
+        reject(() => S.initializeUiReviewAuthorityFloor(bad, encode(h.anchor), encode(h.certificate)), 'root_invalid');
+        reject(() => S.openUiReviewAuthorityFloor(bad, encode(h.anchor)), 'root_invalid');
+      }
+    });
     await test('opaque floor handles and project scopes are pinned', () => {
       const h = make(root); h.init(); const other = make(root);
       reject(() => H.createUiReviewAuthorityHost(encode(other.anchor), () => '', h.open()), 'authority_floor_handle_invalid');

@@ -1,6 +1,6 @@
-# Review snapshot binding candidates (RB-02 prerequisite)
+# Review snapshot binding candidates
 
-`lib/review-snapshot.js` is a pure CommonJS API over bounded serialized JSON. It fingerprints caller-supplied review material bindings and compares two inputs. It does not collect source files, verify evidence, persist a record, accept a review, or authorize dispatch or release. This is not completion or activation of RB-02 storage/concurrency.
+`lib/review-snapshot.js` is a pure CommonJS API over bounded serialized JSON. It fingerprints caller-supplied review material bindings and compares two inputs. It does not collect source files, verify evidence, persist a record, accept a review, or authorize dispatch or release. It is not a review store or a concurrency control.
 
 ## API
 

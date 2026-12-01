@@ -1,18 +1,8 @@
 'use strict';
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
-const { removeTree } = require('./temp-cleanup');
 if (!process.argv.includes('--worker')) {
-  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-teams-text-'));
-  try {
-    const env = { ...process.env, TEAMS_TEXT_ROOT: arena };
-    for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key]); }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { encoding: 'utf8', timeout: 240000, windowsHide: true, env });
-    process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');if (r.error) process.stderr.write(r.error.message + '\n');process.exitCode = r.status === 0 && !r.error ? 0 : 1;
-  } finally {
-    const resolved = fs.realpathSync(arena);assert.strictEqual(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(resolved).startsWith('leerness-teams-text-'));removeTree(resolved, { recursive: true, force: true });
-  }
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-teams-text-', 'TEAMS_TEXT_ROOT', 240000);
   return;
 }
 const arena = process.env.TEAMS_TEXT_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');
@@ -104,6 +94,10 @@ test('partial save is not silently retried against a stale projection',()=>{cons
 test('multiline team values remain intact across successive edits',()=>{const teams=[{...initial[0],purpose:'첫 줄\r\n둘째 줄\nlast'}],f=fixture(teams);for(const file of [f.json,f.md])fs.writeFileSync(file,'\uFEFF'+fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n').replace(/\n/g,'\r\n'));success(call(f));success(call(f,['remove','new']));const stored=JSON.parse(fs.readFileSync(f.json,'utf8').replace(/^\uFEFF/,''));assert.deepStrictEqual(stored,teams);const md=fs.readFileSync(f.md,'utf8');assert.ok(!md.replace(/\r\n/g,'').includes('\r'));assert.strictEqual(md.slice(1).replace(/\r\n/g,'\n'),render(teams).replace(/\r\n/g,'\n'));});
 test('runtime-incompatible canonical target is refused',()=>{const f=fixture();fs.mkdirSync(path.join(f.ws,'cache'));fs.writeFileSync(path.join(f.ws,'cache/state-layout.json'),JSON.stringify({schema:'leerness.runtime-layout/v1',schemaVersion:1,scope:'project-local',generation:1,layout:'legacy',requiredWriterProtocol:2}));const before=pair(f);reject(call(f));assert.deepStrictEqual(pair(f),before);});
 test('concurrent add and remove retain both changes and matching projection',()=>{const f=fixture(),script=`const cp=require('child_process');Promise.all([['remove','original'],['add','survivor']].map(args=>new Promise((resolve,reject)=>{const p=cp.spawn(process.execPath,[process.argv[1],'team',...args,'--path',process.argv[2],'--json'],{windowsHide:true});let text='';p.stdout.on('data',x=>text+=x);p.stderr.on('data',x=>text+=x);p.on('error',reject);p.on('close',code=>code?reject(Error(text)):resolve());}))).catch(e=>{console.error(e.message);process.exitCode=1;});`;const r=cp.spawnSync(process.execPath,['-e',script,cli,f.dir],{cwd:f.dir,encoding:'utf8',timeout:60000,windowsHide:true,env:{...process.env,LEERNESS_INTERNAL:'1',LEERNESS_NO_AUTOCHCP:'1',LEERNESS_NO_STALE_CHECK:'1'}});assert.ifError(r.error);assert.strictEqual(r.status,0,r.stdout+r.stderr);const teams=JSON.parse(fs.readFileSync(f.json,'utf8'));assert.deepStrictEqual(teams.map(t=>t.id),['survivor']);assert.strictEqual(fs.readFileSync(f.md,'utf8'),render(teams));});
+test('JSON deploy honors --dry-run and still runs without it',()=>{const f=fixture([{...initial[0],deployCommand:`node -e "require('fs').writeFileSync(process.env.TEAMS_DEPLOY_MARK,'1')"`}]),mark=path.join(f.dir,'deployed.txt');
+const deploy=extra=>{const r=cp.spawnSync(process.execPath,[cli,'team','deploy','original','--yes','--json',...extra,'--path',f.dir],{cwd:f.dir,encoding:'utf8',timeout:45000,windowsHide:true,env:{...process.env,LEERNESS_INTERNAL:'1',LEERNESS_HOOK:'',LEERNESS_OFFLINE:'1',LEERNESS_NO_AUTOCHCP:'1',LEERNESS_NO_STALE_CHECK:'1',LEERNESS_NO_PATH_CHECK:'1',LEERNESS_TEAM_DEPLOY:'1',TEAMS_DEPLOY_MARK:mark}});assert.ifError(r.error);return r;};
+const dry=deploy(['--dry-run']);assert.strictEqual(dry.status,0,dry.stdout+dry.stderr);const data=JSON.parse(dry.stdout);assert.strictEqual(data.executed,false);assert.strictEqual(data.dryRun,true);assert.ok(!fs.existsSync(mark),'--dry-run ran the deploy command');
+const real=deploy([]);assert.strictEqual(real.status,0,real.stdout+real.stderr);assert.strictEqual(JSON.parse(real.stdout).executed,true);assert.ok(fs.existsSync(mark),'deploy without --dry-run did not run');});
 console.log('teams-text-probe: '+passed+'/'+(passed+failed)+' passed');
 if (!passed && !failed) throw Error('No selected tests');
 process.exitCode = failed ? 1 : 0;

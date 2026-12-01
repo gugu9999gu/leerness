@@ -1,6 +1,6 @@
 # Store diagnostics API v1
 
-Implementation candidate for T-0192 / P-0022. Publication is tracked separately.
+Available since Leerness 2.0.0 as `leerness state stores`.
 
 ```sh
 leerness state stores ./project --json

@@ -36,6 +36,7 @@ const sourceState = () => Object.fromEntries(sourceFiles.map(f => [f, fileState(
 const sourceBefore = sourceState();
 function run(project, args) {
   const started = Date.now();
+  if (args[0] === 'memory' && args[1] === 'restore') args = [...args, '--archive-group'];
   const result = cp.spawnSync(process.execPath, [cli, ...args, '--path', project, '--json'], {
     cwd: project, env, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024,
   });

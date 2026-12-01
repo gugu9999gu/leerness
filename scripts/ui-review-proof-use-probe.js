@@ -8,7 +8,6 @@ const path = require('node:path');
 const os = require('node:os');
 const cp = require('node:child_process');
 const G = require('../lib/review-control-git');
-const C = require('../lib/review-control-contract');
 const R = require('../lib/ui-review-run-contract');
 const H = require('../lib/ui-review-authority-host');
 const S = require('../lib/ui-review-authority-floor');

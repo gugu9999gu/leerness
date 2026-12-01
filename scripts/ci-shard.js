@@ -390,8 +390,148 @@ function shardLists(entries) {
   return { configs: [...groups.keys()], problems };
 }
 
-function main(argv) {
+function planLocal(scripts, name, jobs, weights, root = ROOT) {
+  if (!Number.isInteger(jobs) || jobs < 1 || jobs > 8) throw new Error('local jobs must be an integer from 1 to 8');
+  const leaves = npmLeaves(scripts, name);
+  if (!leaves.length) throw new Error('empty local suite');
+  const tasks = [];
+  for (const [index, leaf] of leaves.entries()) {
+    const file = path.resolve(root, leaf.file);
+    if (file === path.join(root, 'scripts', 'ci-shard.js') && leaf.args[0] === 'local') throw new Error('recursive local suite');
+    if (file === path.join(root, 'scripts', 'e2e.js') && !leaf.testRunner && !leaf.args.length) {
+      const plan = planE2e(fs.readFileSync(file, 'utf8'), jobs, weights);
+      if (plan.problems.length || !plan.cases.length) throw new Error(`invalid E2E partition: ${plan.problems.join('; ')}`);
+      for (let shard = 1; shard <= jobs; shard++) {
+        const cases = plan.cases.filter(c => c.shard === shard).map(c => c.key);
+        if (cases.length) tasks.push({ ...leaf, index, shard: `${shard}/${jobs}`, cases, weight: plan.load[shard - 1] });
+      }
+    } else tasks.push({ ...leaf, index, weight: weigh([leaf.text], weights.npm)[0].weight });
+  }
+  tasks.forEach((task, id) => { task.id = id; });
+  tasks.sort((a, b) => b.weight - a.weight || a.id - b.id);
+  return { name, jobs, leaves: leaves.length, tasks };
+}
+
+function localTempDir() {
+  const parent = process.platform === 'win32' ? path.dirname(os.tmpdir()) : os.tmpdir();
+  try { return fs.mkdtempSync(path.join(parent, 'l')); }
+  catch (error) {
+    if (parent === os.tmpdir() || !['EACCES', 'EPERM'].includes(error.code)) throw error;
+    return fs.mkdtempSync(path.join(os.tmpdir(), 'l'));
+  }
+}
+
+function localEnv(env, dir, temporaryDirectory = localTempDir()) {
+  const next = { ...env };
+  const directories = ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'TEMP', 'TMP', 'TMPDIR'];
+  const removed = new Set([...directories, 'LEERNESS_CACHE_DIR',
+    'LEERNESS_E2E_SHARD', 'LEERNESS_E2E_TIMES', 'LEERNESS_CI_SHARD_TIMES', 'NODE_TEST_CONTEXT', temp.RECORD_ENV]);
+  for (const key of Object.keys(next)) if (removed.has(key.toUpperCase())) delete next[key];
+  for (const key of directories) {
+    const folder = ['TEMP', 'TMP', 'TMPDIR'].includes(key) ? temporaryDirectory : path.join(dir, key.toLowerCase());
+    fs.mkdirSync(folder, { recursive: true });
+    next[key] = folder;
+  }
+  return next;
+}
+
+async function runLocal(name, jobs, opts = {}) {
+  const root = path.resolve(opts.root || ROOT);
+  const env = opts.env || process.env;
+  const plan = planLocal(opts.scripts || readScripts(), name, jobs, opts.weights || loadWeights(), root);
+  const parent = path.resolve(opts.outputParent || os.tmpdir());
+  const output = fs.mkdtempSync(path.join(parent, 'leerness-suite-'));
+  const log = opts.log || (line => process.stdout.write(line + '\n'));
+  const started = Date.now(), active = new Set(), results = [];
+  let cursor = 0, cancelled = null, infrastructureError = null;
+  fs.writeFileSync(path.join(output, 'plan.json'), JSON.stringify({ root, node: process.version, ...plan }, null, 2) + '\n');
+  const stop = signal => {
+    cancelled = signal;
+    for (const child of active) {
+      if (!child.pid) continue;
+      if (process.platform === 'win32') {
+        const killer = cp.spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'),
+          ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' });
+        killer.on('error', () => child.kill());
+      } else { try { process.kill(-child.pid, 'SIGTERM'); } catch { child.kill('SIGTERM'); } }
+    }
+  };
+  const interrupt = () => stop('SIGINT'), terminate = () => stop('SIGTERM');
+  process.on('SIGINT', interrupt); process.on('SIGTERM', terminate);
+  log(`ci-local: ${plan.leaves} leaves, ${plan.tasks.length} jobs, concurrency ${jobs}; evidence ${output}`);
+  async function worker() {
+    while (!cancelled && cursor < plan.tasks.length) {
+      const task = plan.tasks[cursor++];
+      const taskDir = path.join(output, String(task.id).padStart(3, '0'));
+      fs.mkdirSync(taskDir);
+      const command = task.testRunner ? ['--test', task.file] : [path.resolve(root, task.file), ...task.args];
+      const childEnv = localEnv(env, taskDir);
+      fs.writeFileSync(path.join(taskDir, 'context.json'), JSON.stringify({ temporaryDirectory: childEnv.TEMP,
+        home: childEnv.HOME, userProfile: childEnv.USERPROFILE, localAppData: childEnv.LOCALAPPDATA }, null, 2) + '\n');
+      if (task.shard) {
+        childEnv.LEERNESS_E2E_SHARD = task.shard;
+        childEnv.LEERNESS_E2E_TIMES = path.join(taskDir, 'e2e-times.json');
+      }
+      const began = Date.now();
+      const result = await new Promise(resolve => {
+        const fd = fs.openSync(path.join(taskDir, 'output.log'), 'wx');
+        let child, error = null;
+        try {
+          child = cp.spawn(process.execPath, command, { cwd: root, env: childEnv,
+            windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', fd, fd] });
+          active.add(child);
+          child.on('error', e => { error = String(e.code || e.message); });
+          child.on('close', (status, signal) => {
+            active.delete(child);
+            resolve({ status, signal, error });
+          });
+        } catch (e) { resolve({ status: null, signal: null, error: String(e.code || e.message) }); }
+        finally { fs.closeSync(fd); }
+      });
+      let coverageError = null;
+      if (task.shard) {
+        try {
+          const times = JSON.parse(fs.readFileSync(childEnv.LEERNESS_E2E_TIMES, 'utf8'));
+          if (JSON.stringify(Object.keys(times).sort()) !== JSON.stringify([...task.cases].sort())
+            || Object.values(times).some(t => typeof t !== 'number' || !Number.isFinite(t) || t < 0)) {
+            coverageError = 'E2E executed cases differ from planned cases';
+          }
+        } catch (e) { coverageError = `missing or invalid E2E execution record: ${e.message}`; }
+      }
+      const row = { id: task.id, index: task.index, text: task.text, shard: task.shard || null, temporaryDirectory: childEnv.TEMP,
+        ...result, coverageError, seconds: (Date.now() - began) / 1000,
+        ok: result.status === 0 && !result.signal && !result.error && !coverageError && !cancelled };
+      results.push(row);
+      fs.writeFileSync(path.join(taskDir, 'result.json'), JSON.stringify(row, null, 2) + '\n');
+      log(`ci-local: ${row.ok ? 'ok' : 'FAIL'} ${row.seconds.toFixed(1)} s ${task.text}${task.shard ? ` [${task.shard}]` : ''}`);
+    }
+  }
+  try {
+    await Promise.all(Array.from({ length: Math.min(jobs, plan.tasks.length) }, () => worker().catch(error => {
+      infrastructureError = String(error.stack || error);
+      stop('runner-error');
+    })));
+  }
+  finally { process.removeListener('SIGINT', interrupt); process.removeListener('SIGTERM', terminate); }
+  const ran = new Set(results.map(row => row.id));
+  for (const task of plan.tasks) if (!ran.has(task.id)) results.push({ id: task.id, index: task.index,
+    text: task.text, shard: task.shard || null, ok: false, error: 'not started', seconds: 0 });
+  results.sort((a, b) => a.id - b.id);
+  const failed = results.filter(row => !row.ok);
+  const ok = failed.length === 0 && !cancelled && !infrastructureError;
+  const report = { ok, name, output, node: process.version, jobs, leaves: plan.leaves, tasks: plan.tasks.length,
+    seconds: (Date.now() - started) / 1000, cancelled, infrastructureError, failed, results };
+  fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(report, null, 2) + '\n');
+  log(`ci-local: ${ok ? 'PASS' : 'FAIL'} ${results.length - failed.length}/${plan.tasks.length} jobs passed; ${plan.leaves} leaves; ${report.seconds.toFixed(1)} s; ${output}`);
+  return report;
+}
+
+async function main(argv) {
   const [cmd, ...rest] = argv;
+  if (cmd === 'local' && (rest.length === 2 || rest.length === 3)) {
+    const result = await runLocal(rest[0], Number(rest[1]), { outputParent: rest[2] });
+    return result.ok ? 0 : 1;
+  }
   if (cmd === 'npm' && rest.length === 2) {
     const r = runNpm(rest[0], parseShard(rest[1]));
     return r.failed.length ? 1 : 0;
@@ -418,13 +558,14 @@ function main(argv) {
     console.log(`ci-shard: ${updated} ${rest[0]} weights updated in ${path.relative(ROOT, WEIGHTS_FILE)}`);
     return 0;
   }
-  console.error('usage: ci-shard.js npm <script> <i>/<k> | plan npm <script> <k> | plan e2e <k> | weights e2e|npm <times.json>...');
+  console.error('usage: ci-shard.js local <script> <jobs:1-8> [output-parent] | npm <script> <i>/<k> | plan npm <script> <k> | plan e2e <k> | weights e2e|npm <times.json>...');
   return 2;
 }
 
 module.exports = { parseShard, assign, loadWeights, weigh, withMeasured, uniqueKeys, npmLeaves, planNpm, runNpm, e2eCases, planE2e, e2eShard,
-  workflowJobs, shardLists, WEIGHTS_FILE };
+  workflowJobs, shardLists, WEIGHTS_FILE, planLocal, localEnv, runLocal };
 
 if (require.main === module) {
-  try { process.exitCode = main(process.argv.slice(2)); } catch (e) { console.error(`ci-shard: ${e.message}`); process.exitCode = 2; }
+  main(process.argv.slice(2)).then(code => { process.exitCode = code; })
+    .catch(e => { console.error(`ci-shard: ${e.message}`); process.exitCode = 2; });
 }

@@ -1,6 +1,6 @@
 # State inspection API v1
 
-Available in v1.36.186. T-0174 / P-0020 is an additive inspection-only foundation.
+Available since v1.36.186 as an additive, inspection-only API.
 It does not move data or activate a new backend. The complete staged design is in
 [State scopes and migration](state-scopes.md).
 
@@ -79,8 +79,9 @@ Git failure never silently falls back to a different backend. Existing discovery
 are respected; nonexistent ceilings are ignored as Git does. Git location/config injection
 overrides are sanitized through the existing gateway, not through a duplicate subprocess wrapper.
 
-One Git topology query has a 5-second process timeout and 64-KiB output cap (Windows executable
-discovery is a separate bounded gateway step). Git must support `--path-format=absolute`.
+One Git topology query allows 15 seconds on Windows and 5 seconds on other platforms,
+with a 64-KiB output cap. Windows executable discovery has its own bounded lookup.
+Git must support `--path-format=absolute`.
 Workspace discovery reads immediate directory names; inventory uses a fixed set of leaves
 and cached parent metadata without contents or recursive traversal. Links are not followed
 for inventory. This is an observational, non-transactional filesystem snapshot; it is not

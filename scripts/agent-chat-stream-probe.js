@@ -19,7 +19,10 @@ if (!process.argv.includes('--worker')) {
 }
 const cli = path.resolve(__dirname, '../bin/leerness.js');
 const source = fs.readFileSync(cli, 'utf8');
-const body = source.slice(source.indexOf('async function _cliChatStream('), source.indexOf('// 1.9.149: observability lite'));
+const start = source.indexOf('async function _cliChatStream(');
+const end = source.indexOf('// 1.9.149: observability lite', start);
+assert.ok(start >= 0 && end > start, 'The CLI streaming function boundary changed; update this probe before accepting its result.');
+const body = source.slice(start, end);
 const sample = '한글 English 中文 日本語 🐝 e\u0301';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const delta = text => JSON.stringify({ type: 'content_block_delta', delta: { text } });
@@ -192,10 +195,13 @@ async function test(name, fn) {
   });
   await test('provider command contracts, scrubbed environment and cwd remain intact', async () => {
     for (const provider of ['claude', 'codex', 'agy', 'copilot']) {
-      const r = await invoke(c => { c.stdout.write(sample);close(c); }, { provider, json: provider !== 'claude', prompt: sample + ' $(unsafe);"' });success(r);
+      const r = await invoke(c => { c.stdout.write(provider === 'agy'
+        ? JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: sample } }) + '\n' : sample);close(c); }, { provider, json: provider !== 'claude', prompt: sample + ' $(unsafe);"' });success(r);
       const call = r.calls[0];assert.strictEqual(call.cwd, process.cwd());assert.deepStrictEqual(call.env, { PROBE: 'scrubbed' });
       assert.strictEqual(call.shell, undefined);
       if (['claude', 'codex'].includes(provider)) { assert.ok(!call.args.includes(sample + ' $(unsafe);"'));assert.strictEqual(r.stdin.toString(), sample + ' $(unsafe);"'); }
+      else if (provider === 'agy') { assert.deepStrictEqual(call.args, require('../lib/agy-input').flags);
+        assert.strictEqual(JSON.parse(r.stdin.toString()).message.content, sample + ' $(unsafe);"'); }
       else { assert.strictEqual(call.args.at(-1), sample + ' $(unsafe);"');assert.strictEqual(r.stdin.length, 0); }
     }
   });

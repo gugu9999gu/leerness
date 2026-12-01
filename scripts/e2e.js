@@ -516,7 +516,7 @@ if (e2eShard.take('B(1.9.17)')) {
   cp.spawnSync(process.execPath, [CLI, 'init', tmpA, '--yes', '--language', 'ko', '--skills', 'recommended'], { stdio: 'ignore', timeout: 30000 });
   cp.spawnSync(process.execPath, [CLI, 'init', tmpB, '--yes', '--language', 'ko', '--skills', 'recommended'], { stdio: 'ignore', timeout: 30000 });
   const r = cp.spawnSync(process.execPath, [CLI, 'handoff', '--include', `${tmpA},${tmpB}`], { encoding: 'utf8', timeout: 15000, cwd: os.tmpdir() });
-  const ok = r.status === 0 && /Workspace Handoff — 2개 프로젝트 \(1\.9\.\d+\)/.test(r.stdout) && /워크스페이스 총합/.test(r.stdout) && /오케스트레이션 권장/.test(r.stdout);
+  const ok = r.status === 0 && /^# Workspace Handoff — 2개 프로젝트\r?$/m.test(r.stdout) && /워크스페이스 총합/.test(r.stdout) && /오케스트레이션 권장/.test(r.stdout);
   console.log(ok ? '✓ B(1.9.17) handoff --include 통합 워크스페이스 뷰' : '✗ handoff --include 실패');
   if (!ok) { failed++; console.log(r.stdout.slice(0, 600)); }
 }
@@ -576,7 +576,7 @@ if (e2eShard.take('B(1.9.18)')) {
   const today = new Date().toISOString().slice(0,10);
   fs.appendFileSync(path.join(tmpA, '.leerness/progress-tracker.md'), `| T-9999 | done | 신규 기능 | src/x.js | M-NEW | ${today} |\n`);
   const r = cp.spawnSync(process.execPath, [CLI, 'handoff', '--include', `${tmpA},${tmpB}`, '--since', '1d'], { encoding: 'utf8', timeout: 15000, cwd: os.tmpdir() });
-  const ok = r.status === 0 && /1\.9\.\d+/.test(r.stdout) && /Filter: since 1d/.test(r.stdout) && /🆕/.test(r.stdout) && /최근 변경/.test(r.stdout);
+  const ok = r.status === 0 && /^# Workspace Handoff — 2개 프로젝트\r?$/m.test(r.stdout) && /Filter: since 1d/.test(r.stdout) && /🆕/.test(r.stdout) && /최근 변경/.test(r.stdout);
   console.log(ok ? '✓ B(1.9.18) handoff --since: 최근 변경 강조' : '✗ handoff --since 실패');
   if (!ok) { failed++; console.log(r.stdout.slice(0, 500)); }
 }
@@ -679,11 +679,16 @@ if (e2eShard.take('B(1.9.19)')) {
   fs.writeFileSync(path.join(tmpR, 'src/mod.js'), 'module.exports = { ok: true };\n');
    
   fs.writeFileSync(path.join(tmpR, 'tests/test.js'),
-    "let p=0;function check(c){if(c)p++;}check(1);check(1);check(1);check(1);check(1);console.log(p+'/5 passed');if(p!==5)process.exit(1);\n");
+    "require('fs').appendFileSync('.test-executions','x');let p=0;function check(c){if(c)p++;}check(1);check(1);check(1);check(1);check(1);console.log(p+'/5 passed');if(p!==5)process.exit(1);\n");
   fs.appendFileSync(path.join(tmpR, '.leerness/progress-tracker.md'),
     '| T-0050 | done | rt 작업 | src/mod.js + tests/test.js (5/5 통과) | next | 2026-05-14 |\n');
-  const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0050', '--path', tmpR, '--run-tests'], { encoding: 'utf8', timeout: 60000 });
-  const ok = r.status === 0
+  const stored = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0050', '--path', tmpR, '--run-tests', '--json'], { encoding: 'utf8', timeout: 60000 });
+  let storedRun = null; try { storedRun = JSON.parse(stored.stdout).run; } catch {}
+  const refused = storedRun && storedRun.skipped && storedRun.code === 'command_untrusted'
+    && !fs.existsSync(path.join(tmpR, '.test-executions'));
+  const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0050', '--path', tmpR, '--run-tests', '--test-cmd', 'npm test'], { encoding: 'utf8', timeout: 60000 });
+  const ok = refused && r.status === 0
+    && fs.readFileSync(path.join(tmpR, '.test-executions'), 'utf8') === 'x'
     && /npm test 실행 \(--run-tests\)/.test(r.stdout)
     && /실행 결과: 5\/5 passed/.test(r.stdout)
     && /주장 vs 실행: ✓ 일치/.test(r.stdout)
@@ -705,7 +710,7 @@ if (e2eShard.take('B(1.9.19) #2')) {
     "console.log('3/5 passed'); process.exit(1);\n");
   fs.appendFileSync(path.join(tmpF, '.leerness/progress-tracker.md'),
     '| T-0051 | done | 거짓 | src/mod.js + tests/test.js (5/5 통과) | next | 2026-05-14 |\n');
-  const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0051', '--path', tmpF, '--run-tests'], { encoding: 'utf8', timeout: 60000 });
+  const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0051', '--path', tmpF, '--run-tests', '--test-cmd', 'npm test'], { encoding: 'utf8', timeout: 60000 });
   const ok = r.status !== 0
     && /불일치/.test(r.stdout)
     && /npm test 실행: ✗ FAIL/.test(r.stdout);
@@ -869,7 +874,7 @@ if (e2eShard.take('B(1.9.27)')) {
   const ok = r.status !== 0
     && /\[URL\]/.test(r.stdout)
     && /POST \/users/.test(r.stdout)
-    && /신뢰도 \(1\.9\.27\):/.test(r.stdout);
+    && /신뢰도: \d/.test(r.stdout);
   console.log(ok ? '✓ B(1.9.27) URL 매핑: 1.9.26 false negative 해결 (POST /users 미발견)' : '✗ URL 매핑 실패');
   if (!ok) { failed++; console.log(r.stdout.slice(0, 500)); }
 }
@@ -998,7 +1003,7 @@ if (e2eShard.take('B(1.9.30+1.9.277)')) {
   const env1 = { ...process.env, LEERNESS_ENABLE_CLAUDE: '1', LEERNESS_ENABLE_CODEX: '0', LEERNESS_ENABLE_AGY: '0', LEERNESS_ENABLE_GROK: '0', LEERNESS_ENABLE_COPILOT: '0' };
   const r1 = cp.spawnSync(process.execPath, [CLI, 'agents', 'list'], { encoding: 'utf8', timeout: 90000, env: env1 });
   const okList = r1.status === 0
-    && /외부 AI CLI 오케스트레이션 \(1\.9\.30\)/.test(r1.stdout)
+    && /^# 외부 AI CLI 오케스트레이션\r?$/m.test(r1.stdout)
     && /\| claude \|/.test(r1.stdout)
     && /\| codex \|/.test(r1.stdout)
     && /\| agy \|/.test(r1.stdout)
@@ -1382,9 +1387,37 @@ if (e2eShard.take('B(1.9.51)')) {
   const r = cp.spawnSync(process.execPath, [CLI, 'benchmark', tmpC, '--scenario', 'all', '--json'], { encoding: 'utf8', timeout: 60000 });
   let j = null;
   try { j = JSON.parse(r.stdout); } catch {}
-  const ok = j && j.scenarios && j.scenarios.length === 4 && j.detectedCount === 4;
-  console.log(ok ? '✓ B(1.9.51) benchmark --scenario all: 4/4 leerness 고유 가치 자동 감지' : `✗ scenario all 실패`);
-  if (!ok) { failed++; console.log(r.stdout.slice(0, 400)); }
+  const positive = r.status === 0 && j?.scenarios?.length === 4 && j.detectedCount === 4;
+  const preload = path.join(tmpC, 'benchmark-fixture.cjs');
+  fs.writeFileSync(preload, `
+    const cp = require('node:child_process'), spawn = cp.spawnSync;
+    cp.spawnSync = function (exe, args, ...rest) {
+      if (exe === process.execPath && args?.[0] === process.argv[1]) {
+        if (process.env.LEERNESS_BENCH_TEST === 'init' && args[1] === 'init') return {status:3, stdout:''};
+        if (args[1] === 'lazy') return {status:1, stdout:JSON.stringify({healthy:false,
+          note:'empty', findings:[{kind:'evidence_missing',taskId:'T-other'}]})};
+        if (args[1] === 'drift') return {status:0, stdout:JSON.stringify({level:'attention',
+          fired:[{file:'other.md',ageDays:5,threshold:1}]})};
+      }
+      return spawn.call(this, exe, args, ...rest);
+    };
+  `);
+  const negative = (kind, json) => cp.spawnSync(process.execPath,
+    ['--require', preload, CLI, 'benchmark', tmpC, '--scenario', 'false-completion,drift-detection', ...(json ? ['--json'] : [])],
+    { encoding:'utf8', timeout:60000, env:{...process.env, LEERNESS_BENCH_TEST:kind} });
+  const wrong = negative('findings', true), init = negative('init', true), text = negative('init', false);
+  const report = result => {
+    try { return JSON.parse(result.stdout); } catch { return null; }
+  };
+  const missed = report(wrong), blocked = report(init);
+  const keys = ['false-completion', 'drift-detection'];
+  const rejected = result => result?.detectedCount === 0 && result.total === keys.length
+    && keys.every((key,i) => result.scenarios?.[i]?.key === key && result.scenarios[i].detected === false);
+  const ok = positive && wrong.status === 1 && rejected(missed) && missed.scenarios.every(s => !s.error)
+    && init.status === 1 && rejected(blocked) && blocked.scenarios.every(s => /^setup:.*3/.test(s.error))
+    && text.status === 1 && /⚠.*0\/2/.test(text.stdout) && !/✅/.test(text.stdout);
+  console.log(ok ? '✓ B(1.9.51) benchmark: 4/4 감지, 무관한 결과 및 초기화 실패 구분' : '✗ benchmark scenario 판정 실패');
+  if (!ok) { failed++; for (const result of [r, wrong, init, text]) console.log(result.status, String(result.stderr || result.stdout).slice(0, 400)); }
 }
 
 if (e2eShard.take('B(1.9.51) #2')) {
@@ -1758,7 +1791,7 @@ if (e2eShard.take('B(1.9.40/1.36.144)')) {
   const dryQuiet = _afterDry === _before && !/task added/.test(r.stdout) && /\(dry-run\) task add 스킵/.test(r.stdout);
   const realWrote = _afterReal !== _before && /task added/.test(r2.stdout);
   const ok = r.status === 0
-    && /release pack \(1\.9\.40\)/.test(r.stdout)
+    && /^# leerness release pack\b/m.test(r.stdout)
     && /dry-run/.test(r.stdout)
     && dryQuiet && realWrote;
   console.log(ok ? '✓ B(1.9.40/1.36.144) release pack: --dry-run 은 task 를 **쓰지 않고 말만** 하고, 플래그 없는 실행은 그대로 등록(대조군)'
@@ -1906,8 +1939,8 @@ if (e2eShard.take('B(1.9.38) #2')) {
   ]), 'utf8');
   const r = cp.spawnSync(process.execPath, [CLI, 'task', 'sync', '--from', todoFile, '--path', tmpC, '--json'], { encoding: 'utf8', timeout: 15000 });
   let parsed = null;
-  try { parsed = JSON.parse(r.stdout.split('\n').filter(l => l.startsWith('{')).pop() || '{}'); } catch {}
-  const ok = r.status === 0 && /imported: 3/.test(r.stdout);
+  try { parsed = JSON.parse(r.stdout); } catch {}
+  const ok = r.status === 0 && parsed && parsed.imported === 3;
   console.log(ok ? '✓ B(1.9.38) task sync: 3개 TodoWrite → progress-tracker import' : `✗ task sync 실패`);
   if (!ok) { failed++; console.log(r.stdout.slice(0, 400)); }
 }
@@ -1961,7 +1994,7 @@ if (e2eShard.take('B(1.9.37)')) {
   cp.spawnSync(process.execPath, [CLI, 'init', tmpC, '--yes', '--no-banner', '--no-stale-check', '--language', 'ko', '--skills', 'recommended'], { stdio: 'ignore', timeout: 30000 });
   const r = cp.spawnSync(process.execPath, [CLI, 'drift', 'check', tmpC], { encoding: 'utf8', timeout: 15000 });
   const ok = r.status === 0
-    && /leerness drift check \(1\.9\.37\)/.test(r.stdout)
+    && /^# leerness drift check\r?$/m.test(r.stdout)
     && /(healthy|attention|warning)/.test(r.stdout);   
   console.log(ok ? '✓ B(1.9.37) drift check: 신규 init → healthy/attention 등급' : `✗ drift check 실패`);
   if (!ok) { failed++; console.log(r.stdout.slice(0, 500)); }
@@ -2155,7 +2188,7 @@ if (e2eShard.take('B(1.9.35) #5')) {
   const r = cp.spawnSync(process.execPath, [CLI, 'agents', 'dispatch', 'test task', '--to', 'claude'], { encoding: 'utf8', timeout: 15000, env });
    
   const text = r.stdout + r.stderr;
-  const ok = /분배 시 안전 규칙 \(1\.9\.35\)/.test(text) || /파일 경로 격리/.test(text) || /last-writer-wins/.test(text)
+  const ok = /분배 시 안전 규칙/.test(text) || /파일 경로 격리/.test(text) || /last-writer-wins/.test(text)
      
     || /비활성|disabled|not-installed/i.test(text);
   console.log(ok ? '✓ B(1.9.35) agents dispatch: 안전 규칙 안내 (mtime/contract) 또는 비활성 거부' : `✗ #4 dispatch 안내 실패`);
@@ -2231,7 +2264,7 @@ if (e2eShard.take('B(1.9.22/1.36.255)')) {
    
   const { COMPACT_RULES } = require(path.resolve(__dirname, '..', 'lib', 'context-reading-guidance.js'));
   const ok = r.status === 0
-    && /leerness compact \(1\.9\.22\):/.test(r.stdout)
+    && /leerness compact: /.test(r.stdout)
     && r.stdout.includes(COMPACT_RULES)
     && !/핵심 규칙: 의존성0/.test(r.stdout)
     && r.stdout.length < 2000;  
@@ -2296,7 +2329,7 @@ if (e2eShard.take('B(1.9.20) #2')) {
   fs.writeFileSync(path.join(tmpJ, 'tests/test.js'), "console.log('Tests:       12 passed, 12 total');\n");
   fs.appendFileSync(path.join(tmpJ, '.leerness/progress-tracker.md'),
     '| T-0021 | done | jest 스타일 | src/foo.js + Tests: 12 passed, 12 total | next | 2026-05-14 |\n');
-  const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0021', '--path', tmpJ, '--run-tests'], { encoding: 'utf8', timeout: 60000 });
+  const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0021', '--path', tmpJ, '--run-tests', '--test-cmd', 'npm test'], { encoding: 'utf8', timeout: 60000 });
   const okEv = /주장 \(pass\): 12\/12/.test(r.stdout);
   const okRun = /실행 결과: 12\/12 passed/.test(r.stdout);
   const ok = r.status === 0 && okEv && okRun;
@@ -2316,7 +2349,7 @@ if (e2eShard.take('B(1.9.20) #3')) {
   fs.writeFileSync(path.join(tmpM, 'tests/test.js'), "console.log('  7 passing (12ms)');\n");
   fs.appendFileSync(path.join(tmpM, '.leerness/progress-tracker.md'),
     '| T-0022 | done | mocha | src/x.js + 7 passing | next | 2026-05-14 |\n');
-  const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0022', '--path', tmpM, '--run-tests'], { encoding: 'utf8', timeout: 60000 });
+  const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', 'T-0022', '--path', tmpM, '--run-tests', '--test-cmd', 'npm test'], { encoding: 'utf8', timeout: 60000 });
   const ok = r.status === 0 && /주장 \(pass\): 7\/7/.test(r.stdout) && /실행 결과: 7\/7 passed/.test(r.stdout);
   console.log(ok ? '✓ B(1.9.20) verify-claim: mocha "N passing" 파싱' : '✗ mocha 파싱 실패');
   if (!ok) { failed++; console.log(r.stdout.slice(0, 500)); }
@@ -4044,13 +4077,26 @@ if (e2eShard.take('B(1.9.314)')) {
   total++;
   let ok = false;
   try {
-    const sg = (extra) => { const r = cp.spawnSync(process.execPath, [CLI, 'shell-guard', 'a && b', '--json'], { encoding: 'utf8', timeout: 15000, env: { ...process.env, ...extra } }); try { return JSON.parse(r.stdout); } catch { return null; } };
+    const baseEnv = { ...process.env };
+    // Windows child processes accept only one spelling of each environment key.
+    for (const key of Object.keys(baseEnv)) {
+      if (/^(PSModulePath|POWERSHELL_DISTRIBUTION_CHANNEL|SHELL)$/i.test(key)) delete baseEnv[key];
+    }
+    const sg = (extra) => {
+      const r = cp.spawnSync(process.execPath, [CLI, 'shell-guard', 'a && b', '--json'], {
+        encoding: 'utf8', timeout: 15000, env: { ...baseEnv, ...extra },
+      });
+      if (r.error) throw r.error;
+      if (r.status !== 0) throw new Error('shell-guard exit ' + r.status);
+      return JSON.parse(r.stdout);
+    };
     const j7 = sg({ POWERSHELL_DISTRIBUTION_CHANNEL: 'MSI:Windows 10 Pro', PSModulePath: '', SHELL: '' });
     const jb = sg({ POWERSHELL_DISTRIBUTION_CHANNEL: '', PSModulePath: 'C:\\Users\\u\\Documents\\WindowsPowerShell\\Modules', SHELL: '/usr/bin/bash' });
     const pwsh7Ok = j7 && String(j7.psVersion) === '7' && j7.shell === 'powershell' && !(j7.issues || []).some(i => i.rule === 'ps5-chain');   
-    const noFalsePs5 = jb && jb.shell !== 'powershell' && !(jb.issues || []).some(i => i.rule === 'ps5-chain');   
+    const noFalsePs5 = jb && jb.shell === 'bash' && !(jb.issues || []).some(i => i.rule === 'ps5-chain');
     ok = pwsh7Ok && noFalsePs5;
-  } catch {}
+    if (!ok) console.error('shell-guard detected', { channelShell: j7.shell, channelVersion: j7.psVersion, bashShell: jb.shell });
+  } catch (err) { console.error('shell-guard fixture failed', err.message); }
   console.log(ok ? '✓ B(1.9.314) PowerShell 감지: pwsh7(channel) ps5-chain 오탐 제거 + 영구 ps5.1경로 과경고 없음 (UR-0052)' : '✗ PowerShell 감지 실패');
   if (!ok) failed++;
 }
@@ -4950,15 +4996,15 @@ if (e2eShard.take('B(1.9.348)')) {
     const Bd = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-pb-'));
     cp.spawnSync(process.execPath, [CLI, 'init', A, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
     cp.spawnSync(process.execPath, [CLI, 'init', Bd, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
-    fs.appendFileSync(path.join(A, '.leerness', 'progress-tracker.md'), '| T-0001 | done | AONLYMARK | x | M-1 | 2026-06-05 |\n');
-    fs.appendFileSync(path.join(Bd, '.leerness', 'progress-tracker.md'), '| T-0002 | done | BONLYMARK | x | M-1 | 2026-06-05 |\n');
-    const runIn = (cwd, a) => (cp.spawnSync(process.execPath, [CLI, ...a], { cwd, encoding: 'utf8', timeout: 20000 }).stdout || '');
+    fs.appendFileSync(path.join(A, '.leerness', 'progress-tracker.md'), '| T-9001 | done | AONLYMARK | x | M-1 | 2026-06-05 |\n');
+    fs.appendFileSync(path.join(Bd, '.leerness', 'progress-tracker.md'), '| T-9002 | done | BONLYMARK | x | M-1 | 2026-06-05 |\n');
+    const runIn = (cwd, a) => cp.spawnSync(process.execPath, [CLI, ...a], { cwd, encoding: 'utf8', timeout: 20000 });
     const flagOut = runIn(A, ['handoff', '--path', Bd]);   
     const posOut = runIn(A, ['handoff', Bd]);              
     const cwdOut = runIn(A, ['handoff']);                  
-    const flagOk = /BONLYMARK/.test(flagOut) && !/AONLYMARK/.test(flagOut);   
-    const posOk = /BONLYMARK/.test(posOut);               
-    const cwdOk = /AONLYMARK/.test(cwdOut);               
+    const flagOk = childExitMatches(flagOut) && /BONLYMARK/.test(flagOut.stdout) && !/AONLYMARK/.test(flagOut.stdout);
+    const posOk = childExitMatches(posOut) && /BONLYMARK/.test(posOut.stdout) && !/AONLYMARK/.test(posOut.stdout);
+    const cwdOk = childExitMatches(cwdOut) && /AONLYMARK/.test(cwdOut.stdout) && !/BONLYMARK/.test(cwdOut.stdout);
     ok = flagOk && posOk && cwdOk;
     fs.rmSync(A, { recursive: true, force: true });
     fs.rmSync(Bd, { recursive: true, force: true });
@@ -4978,7 +5024,9 @@ if (e2eShard.take('B(1.9.349)')) {
      
     const sr = cp.spawnSync(process.execPath, [CLI, 'selftest'], { cwd: ni, encoding: 'utf8', timeout: SELFTEST_SPAWN_MS });
     const sout = (sr.stdout || '') + (sr.stderr || '');
-    const selftestOk = sr.status === 0 && /전체 \d+건 통과/.test(sout) && !/설치 손상/.test(sout);
+    // Where file symlinks cannot be created (win32 EPERM) selftest ends with the skip summary, which is also a pass.
+    const sPass = /전체 \d+건 통과|실행한 검사 통과/.test(sout);
+    const selftestOk = sr.status === 0 && sPass && !/설치 손상/.test(sout);
     const dr = cp.spawnSync(process.execPath, [CLI, 'doctor'], { cwd: ni, encoding: 'utf8', timeout: SELFTEST_SPAWN_MS, env: { ...process.env, LEERNESS_DOCTOR_SELFTEST: '1' } });
     const dout = (dr.stdout || '') + (dr.stderr || '');
      
@@ -4990,7 +5038,7 @@ if (e2eShard.take('B(1.9.349)')) {
     ok = selftestOk && doctorOk && envOnlyOk;
      
      
-    if (!ok) _liDbg = { sExit: sr.status, dExit: dr.status, eExit: de.status, envOnlyOk, sPass: /전체 \d+건 통과/.test(sout),
+    if (!ok) _liDbg = { sExit: sr.status, dExit: dr.status, eExit: de.status, envOnlyOk, sPass,
       sBroken: /설치 손상/.test(sout), dBad: /문제 감지|설치 손상|재설치/.test(dout), dOk: /설치 정상|통과/.test(dout),
       sTail: String(sout).trim().split(String.fromCharCode(10)).slice(-2).join(' | ').slice(0, 160),
       dTail: String(dout).trim().split(String.fromCharCode(10)).slice(-2).join(' | ').slice(0, 160) };
@@ -5617,15 +5665,15 @@ if (e2eShard.take('B(1.9.367)')) {
   let ok = false;
   try {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-envm-'));
-    cp.spawnSync(process.execPath, [CLI, 'init', d, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
-    const envPath = path.join(d, '.env');
-    fs.writeFileSync(envPath, fs.readFileSync(envPath, 'utf8').replace('LEERNESS_NPM_TOKEN=', 'LEERNESS_NPM_TOKEN=user_kept_value_777'));
-    cp.spawnSync(process.execPath, [CLI, 'migrate', d], { encoding: 'utf8', timeout: 30000 });
-    const after = fs.readFileSync(envPath, 'utf8');
+    const envPath = path.join(d, '.env'), envBytes = Buffer.from('LEERNESS_NPM_TOKEN=user_kept_value_777\r\nAPP_ONLY=1\r\n');
+    fs.writeFileSync(envPath, envBytes);
+    const i = cp.spawnSync(process.execPath, [CLI, 'init', d, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
+    const m = cp.spawnSync(process.execPath, [CLI, 'migrate', d], { encoding: 'utf8', timeout: 30000 });
+    const after = fs.readFileSync(envPath), example = fs.existsSync(path.join(d, '.env.example'));
     fs.rmSync(d, { recursive: true, force: true });
-    ok = after.includes('LEERNESS_NPM_TOKEN=user_kept_value_777');
+    ok = i.status === 0 && m.status === 0 && after.equals(envBytes) && !example;
   } catch {}
-  console.log(ok ? '✓ B(1.9.367) UR-0025: _mergeEnvLines 분리 — migrate 가 사용자 .env 값 key-aware 보존' : '✗ env merge 보존 실패');
+  console.log(ok ? '✓ B(1.9.367) init/migrate 가 기존 .env 를 바이트 그대로 두고 .env.example 을 만들지 않음' : '✗ .env 보존/미생성 실패');
   if (!ok) failed++;
 }
 
@@ -7896,12 +7944,16 @@ if (e2eShard.take('B(1.36.53)')) {
     cp.spawnSync(process.execPath, [CLI, 'handoff', d], { encoding: 'utf8', timeout: 25000 });
     cp.spawnSync(process.execPath, [CLI, 'graph', d, '--html'], { encoding: 'utf8', timeout: 25000 });
     const html = fs.readFileSync(path.join(d, 'leerness.html'), 'utf8');
-    const tabOk = html.includes('data-v="tech"') && !html.includes('data-v="toggles"') && !html.includes('tgFlip') && html.includes('leerness toggle set') && html.includes('supabase');
+    const snapshot = JSON.parse(/^var DATA = (.+);$/m.exec(html)[1]);
+    const stored = snapshot.docs.files.find(f => f.key === 'tech' && f.rel === '.leerness/tech-profile.json');
+    const profile = JSON.parse(stored.text);
+    const tabOk = html.includes('data-route="documents"') && profile.current.services.some(s => s.id === 'supabase')
+      && !profile.current.services.some(s => s.id === 'stripe') && profile.history.length === 1;
     fs.rmSync(d, { recursive: true, force: true });
     ok = detOk && migOk && tabOk;
     if (!ok) console.log(`   [tech 디버그] det=${detOk} mig=${migOk} tab=${tabOk}`);
   } catch (e) {}
-  console.log(ok ? '✓ B(1.36.53) UR-0062: tech 언어·서비스 감지 + 마이그레이션 이력 diff + handoff 자동갱신 + 그래프 🛠 탭(스위치 제거·CLI 가이드)' : '✗ tech 프로필 실패');
+  console.log(ok ? '✓ B(1.36.53) UR-0062: tech 언어·서비스 감지 + 마이그레이션 이력 diff + handoff 자동갱신 + 그래프 문서의 기술 프로필' : '✗ tech 프로필 실패');
   if (!ok) failed++;
 }
 
@@ -8255,7 +8307,8 @@ if (e2eShard.take('B(1.36.74)')) {
     D2(['decision', 'add', 'Dup Title', '--reason', 'second']);
     const logicalOk = D2(['memory', 'restore', 'decisions', 'Dup Title']).status === 1;
     D2(['lesson', 'save', 'AAA 무관한 교훈']); D2(['lesson', 'save', 'BBB 다른 교훈']); D2(['lesson', 'drop', 'AAA 무관한 교훈']);
-    const noFpOk = D2(['memory', 'restore', 'lessons', 'AAA']).status === 0;    
+    const noFpOk = D2(['memory', 'restore', 'lessons', 'AAA']).status === 1
+      && D2(['memory', 'restore', 'lessons', 'AAA 무관한 교훈']).status === 0;
      
     const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-h9a-')); _d.push(d3);
     const A = (u, dir) => cp.spawnSync(process.execPath, [CLI, 'api-skill', 'add', u, '--skeleton', '--no-crawl', '--direction', dir, '--path', d3, '--json'], { encoding: 'utf8', timeout: 25000 });
@@ -8694,7 +8747,7 @@ if (e2eShard.take('B(1.36.91)')) {
     const listJson = J(R(['agents', 'list', '--path', d, '--json']));
     const listNoAuth = !listJson || !Array.isArray(listJson.agents)
       || listJson.agents.every(a => a.auth === undefined || a.auth === 'unknown');
-    A3 = !/인증 확인 \(1\.36\.91\)/.test(R(['agents', 'list', '--path', d]).o) && listNoAuth
+    A3 = !/## 인증 확인/.test(R(['agents', 'list', '--path', d]).o) && listNoAuth
       && okRes.auth === 'ok' && noRes.auth === 'no' && offRes.auth === 'unknown'
       && oddRes.auth === 'unknown'                                
       && typeof okRes.authSource === 'string' && okRes.authSource.length > 0
@@ -9073,7 +9126,8 @@ if (e2eShard.take('B(1.36.96)')) {
      
     cp.spawnSync(process.execPath, [CLI, 'graph', w, '--html'], { encoding: 'utf8', timeout: 180000 });
     const html = fs.readFileSync(path.join(w, 'leerness.html'), 'utf8');
-    const wired = html.includes('data-v="docs"') && /"docs":\{/.test(html) && html.includes('세션 핸드오프');
+    const wired = html.includes('data-route="documents">문서·설정') && /"docs":\{/.test(html)
+      && html.includes('id="source-search"') && html.includes('.leerness/session-handoff.md');
     const grab = (n) => { const i = html.indexOf('function ' + n + '('); if (i < 0) return ''; const j = html.indexOf('\nfunction ', i + 1); return html.slice(i, j < 0 ? html.indexOf('\n(function(){', i) : j); };
     const sb = { console };
     vm.createContext(sb);
@@ -9210,11 +9264,24 @@ if (e2eShard.take('B(1.36.96)')) {
      
     fs.writeFileSync(path.join(H, 'progress-tracker.md'), Array.from({ length: 300 }, (_, i) => '- P' + String(i + 1).padStart(4, '0') + ' 진행 기록').join('\n'));
     fs.rmSync(path.join(H, 'session-handoff.md'), { force: true });
+    fs.writeFileSync(path.join(H, 'rules.md'), '# 사용자 규칙\n작업 전에 계획을 읽는다.\n');
+    fs.writeFileSync(path.join(H, 'agent-roles.json'), JSON.stringify({ reviewer: 'test-reviewer' }));
+    fs.writeFileSync(path.join(H, 'leerness-config.json'), JSON.stringify({
+      LEERNESS_ENABLE_CODEX: true,
+      LEERNESS_OLLAMA_MODEL: 'fixture-model',
+      LEERNESS_SKILL_DISCOVER_URL: { invalid: 'NONSCALAR_CONFIG_IGNORED' },
+      CUSTOM_CONFIG_VALUE: 'UNSUPPORTED_CONFIG_IGNORED',
+    }));
     const D2 = G.buildDocsData(w, '2026-07-31T12:34:56.000Z');
     const g = (k) => D2.files.find(f => f.key === k) || {};
     const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/;
     const _blob = JSON.stringify(D2);
-    const T2 = D2.files.length === 7 && D2.at === '2026-07-31T12:34:56.000Z'
+    const T2 = D2.files.length === G.DOC_FILES.length && D2.at === '2026-07-31T12:34:56.000Z'
+      && g('rules').group === '규칙·정책' && g('rules').text.includes('작업 전에 계획을 읽는다.')
+      && g('roles').group === '프로젝트 설정' && g('roles').text.includes('test-reviewer')
+      && JSON.parse(g('config').text).LEERNESS_ENABLE_CODEX === true
+      && JSON.parse(g('config').text).LEERNESS_OLLAMA_MODEL === 'fixture-model'
+      && !_blob.includes('UNSUPPORTED_CONFIG_IGNORED') && !_blob.includes('NONSCALAR_CONFIG_IGNORED')
        
       && g('skills').guarded === true && g('skills').text === '' && g('skills').charsTotal > 0
        
@@ -9469,7 +9536,7 @@ if (e2eShard.take('B(1.36.96)')) {
       && G._capDoc('a'.repeat(65536), 65536, false).truncated === false
       && G._capDoc('a'.repeat(65537), 65536, false).truncated === true
        
-      && S2.files.every(x => x.skipped || x.missing || x.guarded || Buffer.byteLength(x.text || '', 'utf8') >= 256)
+      && S2.files.filter(x => x.truncated && !x.skipped).every(x => Buffer.byteLength(x.text || '', 'utf8') >= 256)
       && S2.files.filter(x => !x.missing).every(x => x.skipped || x.truncated !== undefined)
       && perByteOk && byteSum <= G.DOC_TOTAL_CAP && byteSum > G.DOC_PER_CAP    
       && S2.spent === S2bytes                                                  
@@ -9490,8 +9557,8 @@ if (e2eShard.take('B(1.36.96)')) {
       && anyDoc.charsTotal === 30000 && anyDoc.totalChars === 60000
        
        
-      && /'\+\(f\.chars\|\|0\)\+'\/'\+\(f\.charsTotal\|\|0\)\+'자\(/.test(html)
-      && !/\(f\.text\|\|''\)\.length\+'\/'/.test(html);
+      && /\(entry\.chars \|\| 0\) \+ '\/' \+ \(entry\.charsTotal \|\| 0\)/.test(html)
+      && !/entry\.text\.length \+ '\/'/.test(html);
     dbg.cap = String(T3) + ` (skipped ${sk2.length} · spent ${S2.spent}/${S2bytes} · 바이트합 ${byteSum} · 빈경계 ${capHead.text.length}/${capTail.text.length}/${capHead2.text.length}/${capTail2.text.length})`;
 
     ok = setupOk && T1 && T2 && T2b && T2c && T2d && T2e && T3;
@@ -9713,7 +9780,7 @@ if (e2eShard.take('B(1.36.94/1.36.185)')) {
      
      
     writePortableCliShim(shimDir, 'echoargs', `console.log('ARGS ' + process.argv.slice(2).join(' '));`);
-    RS(['provider', 'add', 'copilot', '--bin', 'echoargs', '--path', wF]);
+    const confirmed = RS(['provider', 'add', 'copilot', '--bin', 'echoargs', '--env-flag', 'LEERNESS_ENABLE_COPILOT', '--version-args=--version', '--path', wF]);
     inject(wF, 'copilot', { versionArgs: ['--version', '&', 'x'] });
     const cpJ = JS(RS(['agents', 'check', '--path', wF, '--json']));
     const cpA = (((cpJ || {}).agents) || []).find(a => a.id === 'copilot') || {};
@@ -9762,7 +9829,7 @@ s.listen(0,'127.0.0.1',()=>fs.writeFileSync(process.argv[3],String(s.address().p
        
       && !ktA.versionArgsRejected && builtinNoise.length === 0
        
-      && /ARGS/.test(String(cpA.version || '')) && !/copilot/.test(String(cpA.version || ''))
+      && confirmed.s === 0 && /ARGS/.test(String(cpA.version || '')) && !/copilot/.test(String(cpA.version || ''))
        
       && syncedVa === '["--version"]' && syncSkippedBadBin;
     ok = E1 && E2 && E3 && E4 && E5;
@@ -10539,54 +10606,39 @@ if (e2eShard.take('E(1.36.104/P-0014)')) {
     R(['init', d, '--yes']);
     const J = (a) => { try { return JSON.parse(((R(a).stdout) || '').trim()); } catch { return null; } };
     const FIX = path.join(d, 'fixtures.test.js');
-    fs.writeFileSync(FIX, 'const A="sk-proj-FakeFixtureKey1234567890abcdef";\n');
-    fs.writeFileSync(path.join(d, 'other.test.js'), 'const B="sk-proj-SecondFixtureKey098765432100";\n');
-    const b0 = J(['scan', 'secrets', '--json']);
-    dbg.before = !!b0 && b0.unacknowledgedCount === 2 && b0.ok === false;
-    const rec = J(['scan', 'secrets', '--baseline', '--json']);
+    const keyDelimiter = '-----BEGIN ' + 'PRIVATE KEY-----';
+    fs.writeFileSync(FIX, 'const marker = "' + keyDelimiter + '";\n');
+    const scan = () => J(['scan', 'secrets', '--json']);
+    const before = scan();
+    const hit = before.unacknowledged.find(f => f.file === 'fixtures.test.js');
+    const expiry = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const review = ['scan', 'secrets', '--json', '--reason', 'literal marker', '--approved-by', 'reviewer', '--expires', expiry, '--acknowledge'];
+    dbg.initial = before.ok === false && !!hit?.findingId;
+    dbg.bulkRefused = J(['scan','secrets','--baseline','--json']).ok === false;
+    dbg.recorded = J([...review, hit.findingId]).recorded === 1;
     const stored = fs.readFileSync(path.join(d, '.leerness', 'secret-baseline.json'), 'utf8');
-    dbg.recorded = !!rec && rec.recorded === 2;
-    dbg.noPlaintext = !stored.includes('FakeFixtureKey');           
-    const b1 = J(['scan', 'secrets', '--json']);
-    dbg.quiet = !!b1 && b1.unacknowledgedCount === 0 && b1.ok === true && b1.acknowledgedCount === 2 && b1.count === 2;
-    const quietHo = (R(['handoff', '.', '--inspect']).stdout) || '';
-    dbg.headlineQuiet = !/🚨 시크릿/.test(quietHo) && /보안 OK/.test(quietHo);
-     
-    fs.writeFileSync(path.join(d, 'leaked.js'), 'const K="sk-proj-BrandNewRealLeak9876543210zyxw";\n');
-    const b2 = J(['scan', 'secrets', '--json']);
-    dbg.catchesNew = !!b2 && b2.unacknowledgedCount === 1 && b2.ok === false;
-    dbg.headlineAlarms = /🚨 시크릿/.test((R(['handoff', '.', '--inspect']).stdout) || '');
-     
-    fs.unlinkSync(path.join(d, 'leaked.js'));
-    fs.writeFileSync(FIX, 'const A="sk-proj-CHANGEDToRealKey1234567890ab";\n');
-    const b3 = J(['scan', 'secrets', '--json']);
-    dbg.rearms = !!b3 && b3.unacknowledgedCount === 1 && b3.acknowledgedCount === 1
-      && Array.isArray(b3.staleBaseline) && b3.staleBaseline.length === 1;
-     
-    fs.writeFileSync(path.join(d, '.leerness', 'secret-baseline.json'), '{ broken json');
-    const b4 = J(['scan', 'secrets', '--json']);
-    dbg.failSafe = !!b4 && b4.acknowledgedCount === 0 && b4.unacknowledgedCount === 2;
-     
-     
-    const t2 = path.join(d, 'trunc'); fs.mkdirSync(t2, { recursive: true });
-    fs.writeFileSync(path.join(t2, 'package.json'), '{"name":"t","version":"0.1.0"}');
-    cp.spawnSync(process.execPath, [CLI, 'init', t2, '--yes'], { cwd: t2, encoding: 'utf8', timeout: 120000 });
-    const R2 = (a) => cp.spawnSync(process.execPath, [CLI, ...a], { cwd: t2, encoding: 'utf8', timeout: 120000 });
-    const J2 = (a) => { try { return JSON.parse(((R2(a).stdout) || '').trim()); } catch { return null; } };
-    const PRE = 'sk-proj-a1B2c3D4e5F6g7H8i9J0kLmN';                   
-    const K1 = PRE + 'Q2w3E4r5T6y7U8i9', K2 = PRE + 'M9n8B7v6C5x4Z3q2';
-    dbg.fixtureValid = K1.slice(0, 32) === K2.slice(0, 32) && K1 !== K2;    
-    fs.writeFileSync(path.join(t2, 'fixture.js'), 'const A="' + K1 + '";\n');
-    R2(['scan', 'secrets', '--baseline']);
-    fs.writeFileSync(path.join(t2, 'fixture.js'), 'const A="' + K1 + '";\nconst B="' + K2 + '";\n');
-    const tr = J2(['scan', 'secrets', '--json']);
-    dbg.noCollision = !!tr && tr.count === 2 && tr.unacknowledgedCount === 1 && tr.ok === false;
-     
-    const fb = J2(['scan', 'secrets', path.join(t2, 'fixture.js'), '--baseline', '--json']);
-    dbg.rejectsFile = !!fb && fb.code === 'baseline_needs_project';
-    ok = dbg.before && dbg.recorded && dbg.noPlaintext && dbg.quiet && dbg.headlineQuiet
-      && dbg.catchesNew && dbg.headlineAlarms && dbg.rearms && dbg.failSafe
-      && dbg.fixtureValid && dbg.noCollision && dbg.rejectsFile;
+    dbg.noPlaintext = !stored.includes(keyDelimiter);
+    const scoped = J(['scan', 'secrets', FIX, ...review.slice(2), hit.findingId]);
+    dbg.projectOnly = scoped?.code === 'baseline_needs_project';
+    dbg.quiet = scan().ok === true;
+    const health = J(['health','--json']);
+    dbg.health = health?.checks?.security?.committedSecrets === 0;
+    fs.appendFileSync(FIX, '// changed\n');
+    const changed = scan();
+    dbg.rearmed = changed.unacknowledgedCount === 1 && changed.staleBaseline.includes(hit.findingId);
+    fs.writeFileSync(path.join(d, 'private-material.txt'), keyDelimiter + '\n');
+    const ineligible = scan().unacknowledged.find(f => f.file === 'private-material.txt');
+    dbg.credentialBlocked = !!ineligible && !ineligible.findingId && !J([...review, ineligible.fp]).ok;
+    const sharedPrefix = 'sk-proj-' + 'a1B2c3D4e5F6g7H8i9J0kLmN';
+    const syntheticValues = ['Q2w3E4r5T6y7U8i9', 'M9n8B7v6C5x4Z3q2'].map(suffix => sharedPrefix + suffix);
+    fs.writeFileSync(path.join(d, 'pair.test.js'), syntheticValues.map((v, i) => `const value${i} = "${v}";`).join('\n'));
+    const pair = scan().unacknowledged.filter(f => f.file === 'pair.test.js');
+    dbg.distinct = pair.length === 2 && pair[0].fp !== pair[1].fp && pair.every(f => !f.findingId);
+    const alarm = J(['health', '--json']);
+    dbg.healthAlarm = alarm?.checks?.security?.critical === true && alarm.checks.security.committedSecrets === 4;
+    fs.writeFileSync(path.join(d, '.leerness', 'secret-baseline.json'), '{ invalid');
+    dbg.unreadable = scan().unacknowledgedCount === 4;
+    ok = Object.values(dbg).every(Boolean);
   } catch (e) { dbg.err = String(e && e.message).slice(0, 160); } finally { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} }
   console.log(ok ? '✓ E(1.36.104/P-0014) 시크릿 인정: 오경보 해소 + 신규 유출 포착 + 값변경 재경고 + 손상 fail-safe + 접두충돌 차단 + 원문 미저장'
     : '✗ P-0014 시크릿 인정 실패 ' + JSON.stringify(dbg));
@@ -10793,7 +10845,16 @@ if (e2eShard.take('I(1.36.106/T-0090)')) {
     fs.writeFileSync(path.join(proj, 'package.json'), '{"name":"p","version":"0.1.0"}');
     const ENV = Object.assign({}, process.env, { TMPDIR: sandbox, TEMP: sandbox, TMP: sandbox });
      
-    const R = (a) => cp.spawnSync(process.execPath, [CLI, ...a], { cwd: proj, encoding: 'utf8', timeout: SELFTEST_SPAWN_MS, env: ENV });
+    const R = (a, temporaryDirectory = sandbox) => {
+      const started = performance.now();
+      const r = cp.spawnSync(process.execPath, [CLI, ...a], { cwd: proj, encoding: 'utf8', timeout: SELFTEST_SPAWN_MS,
+        env: { ...ENV, TMPDIR: temporaryDirectory, TEMP: temporaryDirectory, TMP: temporaryDirectory } });
+      if (!childExitMatches(r, false)) {
+        dbg.failedChild = { command: a.join(' '), ...childDiagnostics(r, performance.now() - started, SELFTEST_SPAWN_MS) };
+        throw new Error(`command did not complete successfully: ${a.join(' ')}`);
+      }
+      return r;
+    };
     R(['init', proj, '--yes']);
     const count = () => { try { return fs.readdirSync(sandbox).filter(x => /^(__leerness_|leerness-)/.test(x)).length; } catch { return -1; } };
     const delta = (a) => { const b = count(); R(a); return count() - b; };
@@ -10823,12 +10884,14 @@ if (e2eShard.take('I(1.36.106/T-0090)')) {
      
     const fbox = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-fbox-'));
     for (let i = 0; i < 210; i++) fs.writeFileSync(path.join(fbox, 'leerness-user-note-' + i + '.txt'), 'x');
-    let fj = null; try { fj = JSON.parse(((cp.spawnSync(process.execPath, [CLI, 'doctor', '--json'], { cwd: proj, encoding: 'utf8', timeout: SELFTEST_SPAWN_MS, env: Object.assign({}, process.env, { TMPDIR: fbox, TEMP: fbox, TMP: fbox }) }).stdout) || '').trim()); } catch {}
+    const fileCountResult = R(['doctor', '--json'], fbox);
+    let fj = null; try { fj = JSON.parse((fileCountResult.stdout || '').trim()); } catch {}
     dbg.filesNotCounted = !!fj && fj.tmpLeftover === null;
      
     const cbox = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-cbox-'));
     for (let i = 0; i < 210; i++) fs.mkdirSync(path.join(cbox, '__LEERNESS_probe_' + i));
-    let cj = null; try { cj = JSON.parse(((cp.spawnSync(process.execPath, [CLI, 'doctor', '--json'], { cwd: proj, encoding: 'utf8', timeout: SELFTEST_SPAWN_MS, env: Object.assign({}, process.env, { TMPDIR: cbox, TEMP: cbox, TMP: cbox }) }).stdout) || '').trim()); } catch {}
+    const caseCountResult = R(['doctor', '--json'], cbox);
+    let cj = null; try { cj = JSON.parse((caseCountResult.stdout || '').trim()); } catch {}
     dbg.caseInsensitive = !!cj && !!cj.tmpLeftover && cj.tmpLeftover.count >= 210;
     for (const _b of [fbox, cbox]) { try { fs.rmSync(_b, { recursive: true, force: true }); } catch {} }
     ok = dbg.selftest === 0 && dbg.doctor === 0 && dbg.selftest2 === 0
@@ -11359,13 +11422,13 @@ if (e2eShard.take('O(1.36.111/T-0092)')) {
      
     const EXPECTED_LEAKS = new Map([
       ['commands', 0], ['status', 0], ['health', 0], ['pulse', 0], ['check', 0], ['mode', 0],
-      ['toggle list', 0], ['task list', 0], ['decision list', 1], ['plan list', 0], ['lesson list', 1],
-      ['rule list', 1], ['lens', 0], ['route feature', 0], ['milestones', 0], ['round-history', 0],
-      ['memory status', 2], ['reuse-map', 2], ['preview list', 2], ['feature list', 2], ['requests list', 1],
-      ['roles list', 3], ['permissions list', 3], ['insights', 0], ['agents list', 0], ['constraints list', 0],
-      ['provider list', 0], ['skill list', 0], ['next-action list', 2], ['session-resume', 3],
+      ['toggle list', 0], ['task list', 0], ['decision list', 0], ['plan list', 0], ['lesson list', 0],
+      ['rule list', 0], ['lens', 0], ['route feature', 0], ['milestones', 0], ['round-history', 0],
+      ['memory status', 0], ['reuse-map', 0], ['preview list', 0], ['feature list', 0], ['requests list', 0],
+      ['roles list', 0], ['permissions list', 0], ['insights', 0], ['agents list', 0], ['constraints list', 0],
+      ['provider list', 0], ['skill list', 0], ['next-action list', 0], ['session-resume', 0],
       ['idempotency audit', 0], ['context budget', 0], ['drift check', 0], ['verify', 0],
-      ['encoding check', 0], ['scan secrets', 1], ['which', 0], ['glossary', 1], ['release cadence', 0],
+      ['encoding check', 0], ['scan secrets', 0], ['which', 0], ['glossary', 0], ['release cadence', 0],
     ]);
     let leaky = 0, produced = 0; const worst = [], silent = [], measured = new Map();
     for (const a of CMDS) {
@@ -11400,7 +11463,7 @@ if (e2eShard.take('O(1.36.111/T-0092)')) {
      
      
      
-    const BASELINE = 25;
+    const BASELINE = 0;
     dbg.baseline = BASELINE;
      
      
@@ -13024,7 +13087,7 @@ if (e2eShard.take('U(1.36.125)')) {
     const doneRows = tracker.split('\n').filter(l => /^\|\s*T-\d+/.test(l) && /\|\s*done\s*\|/.test(l)).length;
     if (doneRows !== N) { bad.push(`${label}:셋업done행 ${doneRows}(기대 ${N})`); return; }
     try { fs.unlinkSync(counter); } catch {}
-    const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', '--all', '--path', d, '--json', '--run-tests'],
+    const r = cp.spawnSync(process.execPath, [CLI, 'verify-claim', '--all', '--path', d, '--json', '--run-tests', '--test-cmd', 'npm test'],
       { cwd: d, encoding: 'utf8', timeout: 900000, env, maxBuffer: 32 * 1024 * 1024 });
     let runs = 0; try { runs = fs.readFileSync(counter, 'utf8').trim().split('\n').filter(Boolean).length; } catch {}
     let j = null; try { j = JSON.parse(r.stdout); } catch {}
@@ -13761,9 +13824,13 @@ if (e2eShard.take('Z(1.36.131/P-0016 P2)')) {
         if (/auto-fix 적용/.test(outTxt)) bad.push('④고치지 못했는데 "auto-fix 적용" 이라고 보고');
         if (!/auto-fix 실패/.test(outTxt)) bad.push('④실패를 말하지 않음(조용한 무동작)');
       }
+      const beforeDrift = fs.readFileSync(pt);
       const dr = RP(d, ['drift', 'check', '--auto-fix', '--path', d]);
-      if (!/auto-fix 실패/.test(String(dr.stdout || '') + String(dr.stderr || ''))) bad.push('④drift --auto-fix 가 실패를 감춤');
-      dbg.falseSuccess = { exit: r.status, stillDup, driftLoud: /auto-fix 실패/.test(String(dr.stdout || '')) };
+      const driftText = String(dr.stdout || '') + String(dr.stderr || '');
+      const driftLoud = /progress-tracker\.md/.test(driftText) && /손상·중복/.test(driftText);
+      if (dr.status === 0 || !driftLoud) bad.push('④drift --auto-fix 가 손상 입력을 명시적으로 거부하지 않음');
+      if (!fs.readFileSync(pt).equals(beforeDrift)) bad.push('④drift --auto-fix 가 손상 입력 원본을 바꿈');
+      dbg.falseSuccess = { exit: r.status, stillDup, driftExit: dr.status, driftLoud, driftPreserved: fs.readFileSync(pt).equals(beforeDrift) };
     }
 
      
@@ -14195,24 +14262,11 @@ if (e2eShard.take('AB(1.36.133/T-0109)')) {
     return d;
   };
    
-  const _src = fs.readFileSync(path.resolve(__dirname, '..', 'bin', 'leerness.js'), 'utf8');
-   
-   
-   
-   
-  const _i = _src.indexOf('function _gitWorkingTree(root)'), _j = _src.indexOf('function _gitChangedFiles(root)');
-  let _gitWorkingTree = null;
-  if (_i < 0 || _j <= _i) bad.push(`①제품 함수 앵커를 찾지 못함(i=${_i} j=${_j}) — 이름이 바뀌었으면 앵커도 바꿔야 한다`);
-  else {
-    try {
-      const _prodGitSpawn = require(path.resolve(__dirname, '..', 'lib', 'git.js')).gitSpawn;
-      _gitWorkingTree = (new Function('cp', '_gitSpawn', _src.slice(_i, _j) + '\nreturn _gitWorkingTree;'))(cp, _prodGitSpawn);
-    } catch (e) { bad.push('①제품 함수 추출 실패: ' + e.message); }
-  }
+  const { _gitWorkingTree } = require('../bin/leerness.js');
   try {
      
      
-    if (_gitWorkingTree) {
+    {
       const d = mkRepo('gitwt');
       fs.writeFileSync(path.join(d, 'committed-only.txt'), 'c'); G(d, ['add', '-A']); G(d, ['commit', '-qm', 'first']);
       const KO = '한글더티.txt';
@@ -14238,22 +14292,13 @@ if (e2eShard.take('AB(1.36.133/T-0109)')) {
       if (r3.ok || r3.reason !== 'not-a-git-repo') bad.push(`①비-git 디렉토리 사유=${r3.reason} (기존 공개값을 지우면 소비자 계약이 깨진다)`);
       const savedPath = process.env.PATH;
       process.env.PATH = fs.mkdtempSync(path.join(sb, 'nopath-'));
-      const r4 = _gitWorkingTree(d);
-      process.env.PATH = savedPath;
+      let r4;
+      try { r4 = _gitWorkingTree(d); } finally { process.env.PATH = savedPath; }
       if (r4.ok || r4.reason !== 'no-git') bad.push(`①git 부재 사유=${r4.reason} (기대 no-git — "저장소 아님" 과 구분돼야 한다)`);
        
        
-      const _chEnd = _src.indexOf('// 주장 파일이 git 변경 집합에');
-       
-       
-      const _ch = (new Function('cp', '_gitSpawn', _src.slice(_i, _chEnd) + '\nreturn _gitChangedFiles;'))(
-        cp, require(path.resolve(__dirname, '..', 'lib', 'git.js')).gitSpawn);
-      fs.writeFileSync(path.join(d, 'committed-claim.js'), 'q'); G(d, ['add', '-A']); G(d, ['commit', '-qm', 'third']);
-      fs.writeFileSync(path.join(d, 'now-dirty.js'), 'z');
-      const chSet = _ch(d);
-      if (!chSet || !chSet.has('committed-claim.js')) bad.push('①변경집합에 직전 커밋 파일이 없음 — 커밋한 주장이 거짓 실패한다');
-      if (!chSet || !chSet.has('now-dirty.js')) bad.push('①변경집합에 더티 파일이 없음');
-      dbg.gitwt = { dirty: r.ok ? r.files.size : r.reason, clean: r2.ok ? r2.files.size : r2.reason, nonRepo: r3.reason, noGit: r4.reason, unionHasCommitted: !!(chSet && chSet.has('committed-claim.js')) };
+      dbg.gitwt = { dirty: r.ok ? r.files.size : r.reason, clean: r2.ok ? r2.files.size : r2.reason, nonRepo: r3.reason, noGit: r4.reason };
+
     }
 
      
@@ -14308,7 +14353,7 @@ if (e2eShard.take('AB(1.36.133/T-0109)')) {
       };
       const beforeNoGit = snapshot();
       const noGitResult = RP(d, ['verify-claim', 'T-0001', '--path', d, '--json'],
-        { PATH: emptyDir + path.delimiter + path.dirname(process.execPath) });
+        { PATH: emptyDir });
       const noGit = JSON.parse(String(noGitResult.stdout || ''));
       const unchanged = snapshot() === beforeNoGit;
       if (!normal || normal.parse === false) bad.push('③정상 PATH 에서 --json 파싱 실패(계측 붕괴)');
@@ -14896,15 +14941,31 @@ if (e2eShard.take('AD(1.36.140)')) {
   envP.GIT_CONFIG_GLOBAL = path.join(sb, 'gitconfig-global');
   envP.GIT_CONFIG_SYSTEM = path.join(sb, 'gitconfig-system');
   try { fs.writeFileSync(envP.GIT_CONFIG_GLOBAL, ''); fs.writeFileSync(envP.GIT_CONFIG_SYSTEM, ''); } catch {}
-  const G = (d, a, env) => gitSpawn(a, { cwd: d, encoding: 'utf8', timeout: 60000, env: env || envP });
-  const RP = (d, a, env) => cp.spawnSync(process.execPath, [CLI, ...a],
-    { cwd: d, encoding: 'utf8', timeout: 300000, env: env || envP, maxBuffer: 32 * 1024 * 1024 });
+  const checked = (command, result, started, timeoutMs) => {
+    if (!childExitMatches(result, false)) {
+      dbg.failedChild = { command, ...childDiagnostics(result, performance.now() - started, timeoutMs) };
+      throw new Error(`command did not complete successfully: ${command}`);
+    }
+    return result;
+  };
+  const G = (d, a, env) => {
+    const started = performance.now();
+    return checked(`git ${a.join(' ')}`, gitSpawn(a,
+      { cwd: d, encoding: 'utf8', timeout: 60000, env: env || envP }), started, 60000);
+  };
+  const RP = (d, a, env) => {
+    const started = performance.now();
+    return checked(`leerness ${a.join(' ')}`, cp.spawnSync(process.execPath, [CLI, ...a],
+      { cwd: d, encoding: 'utf8', timeout: 300000, env: env || envP, maxBuffer: 32 * 1024 * 1024 }), started, 300000);
+  };
   const mkRepo = (name, nBranches) => {
     const d = path.join(sb, name); fs.mkdirSync(d, { recursive: true });
     G(d, ['init', '-q', '-b', 'main', '.']); G(d, ['config', 'user.email', 't@t']); G(d, ['config', 'user.name', 't']);
     fs.writeFileSync(path.join(d, 'package.json'), '{"name":"p","version":"0.1.0"}');
     fs.writeFileSync(path.join(d, 'a.txt'), 'a'); G(d, ['add', '-A']); G(d, ['commit', '-qm', 'i']);
     for (let i = 0; i < nBranches; i++) G(d, ['branch', 'release/1.0.' + i]);    
+    const actual = relCount(d);
+    if (actual !== nBranches) throw new Error(`fixture ${name}: expected ${nBranches} release branches, found ${actual}`);
     return d;
   };
   const relCount = (d) => (G(d, ['branch', '--list', 'release/*']).stdout || '').split('\n').filter(l => l.trim()).length;

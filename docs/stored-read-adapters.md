@@ -42,4 +42,4 @@ Legacy handoff memory counters retain their legacy parser/fallback semantics and
 
 The source-pinned predecessor comparison additionally checks old/new CLI and MCP responses on the same fixture root. Relevant lifecycle, history, memory, language and mutation consumers must be observed separately. Record actual source boundaries and execution results separately.
 
-General task ownership/generation fencing, worktree-private runtime activation, immutable result publication/finalize and interruption recovery remain LEAN-03/04B. Unknown external installed consumers and broader LEAN-01 acceptance remain separate release conditions. No main merge, owner installation change, runtime activation, live-project archive/restore, paid model call or public release is authorized by this read refactor.
+General task ownership/generation fencing, worktree-private runtime activation, immutable result publication/finalize and interruption recovery are not part of these adapters. Unknown external installed consumers are not verified by these tests.

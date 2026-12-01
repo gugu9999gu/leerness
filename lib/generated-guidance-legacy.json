@@ -1,0 +1,492 @@
+{
+  "AGENTS.md": [
+    {
+      "length": 6515,
+      "sha256": "474b4400136eb243544caec07122a7c2a6e53d4bc1dce934b70553bafdcf2e29"
+    },
+    {
+      "length": 4888,
+      "sha256": "6bb1a2ebf307f9e33425de4389d9f7ea9b0f36640b7074e6df16da723d2a6b72"
+    }
+  ],
+  "CLAUDE.md": [
+    {
+      "length": 962,
+      "sha256": "c53f5ff2ca7835e7929c72cac27c231b3a08f6fa7be2387bef240704f32dd166"
+    },
+    {
+      "length": 768,
+      "sha256": "d20ffee5373bd29d20928e5849af385a65f371ec4a43a657b8893de7893ad652"
+    }
+  ],
+  ".cursor/rules/leerness.mdc": [
+    {
+      "length": 229,
+      "sha256": "c26cf1b18f185d26a679b676911d9d51f9939824e782bce45051a6bb7128638e"
+    }
+  ],
+  ".github/copilot-instructions.md": [
+    {
+      "length": 243,
+      "sha256": "32b119e0eb19783cf46450f313247dacd1146c97597573f48565d3ff209db9a9"
+    }
+  ],
+  ".leerness/plan.md": [
+    {
+      "length": 714,
+      "sha256": "8330988711decd7124b3f3c0802f7009b0f5a8945f1e8c06ea73573d99695c33"
+    },
+    {
+      "length": 525,
+      "sha256": "623078bb02b29e147c167f7e2a5659623c25b5b347ed150bf3c291c2349d0157"
+    }
+  ],
+  ".leerness/progress-tracker.md": [
+    {
+      "length": 536,
+      "sha256": "de5e034cd05168fb75fd42f1467724ba7c6a27cd11e1cc137f9f0f0b9d989430"
+    },
+    {
+      "length": 429,
+      "sha256": "8ad28b9407ba9fe6162bbf02b4f64a54226b56e83d03d82c7d99d256e523182e"
+    }
+  ],
+  ".leerness/guideline.md": [
+    {
+      "length": 832,
+      "sha256": "77600f534148a5a5e1fe1e3a228d7c6096a3914bddf8f1739bcc6fc186bd0a71"
+    },
+    {
+      "length": 621,
+      "sha256": "776d482114440be8d6f640cbdee142bb9a43b14bb0ae77b793a55a5f42f8eae3"
+    }
+  ],
+  ".leerness/plan-progress-boundary.md": [
+    {
+      "length": 650,
+      "sha256": "01ae2c82d6bbfbb5d2fc7530b27f5c5c48ba739b11753814ba22af99773a4294"
+    },
+    {
+      "length": 455,
+      "sha256": "03f450da38dd3b3dbb1c91fe399445b05465b0cc61eaa381524aa67a7e83d53c"
+    }
+  ],
+  ".leerness/current-state.md": [
+    {
+      "length": 340,
+      "sha256": "5024a5f08dae96c9aa7a7df8ac57b35a8575e775abe09f8c8939a92159129059"
+    },
+    {
+      "length": 261,
+      "sha256": "5f7275e8351b4cdcbaf867a32c8f8693c5141b2c3d043ee430c3d87d645b5954"
+    }
+  ],
+  ".leerness/context-routing.md": [
+    {
+      "length": 3179,
+      "sha256": "d9e64e6816a6de968f8419c80cccbfab026442019a9557bb1a3f9efed515f36a"
+    },
+    {
+      "length": 3102,
+      "sha256": "5bd0db571d89733405898fa4526eb74fe04eda7fe059c38d8826a0ac7d4b46f1"
+    }
+  ],
+  ".leerness/writeback-policy.md": [
+    {
+      "length": 799,
+      "sha256": "f71532968c05985e877d3b99560421441df8c94d62bd2459a3d87a73f9db43f9"
+    },
+    {
+      "length": 547,
+      "sha256": "6de9c3dcb06263b4e035d33a1b290fcb0e7a6ecdd40eae6ef34830598e0c2a53"
+    }
+  ],
+  ".leerness/task-type-map.md": [
+    {
+      "length": 923,
+      "sha256": "a8449511b00b4b8028f7faa9105d35cbbc2c597d6e7752412ba2f6ab64690049"
+    },
+    {
+      "length": 777,
+      "sha256": "26493d524526002ee543ebdecf5f0cc8e3da0e884889be4e933f9356cb45308a"
+    }
+  ],
+  ".leerness/protected-files.md": [
+    {
+      "length": 635,
+      "sha256": "a480726d5a14f6be7e66f75afc3b15961048f63cac03a15d240bfda51a41d82d"
+    },
+    {
+      "length": 556,
+      "sha256": "7a7a3e4cc805a956e7cb4f31595e629f96ca627934ac2399aad538afac5b4a49"
+    }
+  ],
+  ".leerness/architecture.md": [
+    {
+      "length": 349,
+      "sha256": "60763e6c43b865c3b033b166e8446bbed39edf2047b73f09385d7d8a9fcd5852"
+    },
+    {
+      "length": 267,
+      "sha256": "87d6a54a10a2c00887b2c6b6c2a0c42345f1488bb55296b59e364c84abc37974"
+    }
+  ],
+  ".leerness/context-map.md": [
+    {
+      "length": 404,
+      "sha256": "1a676deb9fab1df01adf61c24bf23df86266b0531161bcbdfd178384c8703e7a"
+    },
+    {
+      "length": 290,
+      "sha256": "a4256f7a18a308d1297244133113c775b1a4008f37a8f373e8c7c36f73b51004"
+    }
+  ],
+  ".leerness/decisions.md": [
+    {
+      "length": 412,
+      "sha256": "514dd0ce5f79fbfa6397702ae2e0c7c6d960a2a26c1eb2aaa3320a7aa3e4dab1"
+    },
+    {
+      "length": 303,
+      "sha256": "1c492d42d1909f5232a7bc386e287675232879fd8576020583a46944f83ae679"
+    }
+  ],
+  ".leerness/task-log.md": [
+    {
+      "length": 293,
+      "sha256": "0d29b3483e52adaba665f8fff4bb56fc29e0799dc8dd9d17d09d561c089ea8a7"
+    },
+    {
+      "length": 226,
+      "sha256": "73b0b6bb12448ba370d088863fb199e18c0547d4a73bec45bd41fb38477ec097"
+    }
+  ],
+  ".leerness/guardrails.md": [
+    {
+      "length": 705,
+      "sha256": "edee2c63eb168fc7388a02af64f4b32341cae4aa84900f6632b857b535af4806"
+    },
+    {
+      "length": 479,
+      "sha256": "d3f85c7e690b4038aa06fd30dee7d517d1841b8b4647c43478e3127633c501c7"
+    }
+  ],
+  ".leerness/design-system.md": [
+    {
+      "length": 654,
+      "sha256": "6b7eaebe1e5f3cf15597a77a6520e371f426064ecc9b2cea45b1975b8af403e9"
+    },
+    {
+      "length": 528,
+      "sha256": "c8bc2f5bea80accb3be4d61705d5586048c307a288494e4aade2ef7cd374eade"
+    }
+  ],
+  ".leerness/consistency-policy.md": [
+    {
+      "length": 832,
+      "sha256": "21d520c339c8f6319d356fb095977c554872a306fa1a017c7d5e7ebe96b8dc99"
+    },
+    {
+      "length": 554,
+      "sha256": "555a442b63122c806debe157d36fa56767b9f2b0bd1609baa57c2f08d610a891"
+    }
+  ],
+  ".leerness/reuse-map.md": [
+    {
+      "length": 374,
+      "sha256": "a6acba016076d6f689279bff73cb92f02fd66baf3d9986f3410ec67639a4de96"
+    },
+    {
+      "length": 282,
+      "sha256": "19a9e65aecf3f11a2ac7f36c6b470f655f033e0e03bb56705b66806488d06a02"
+    }
+  ],
+  ".leerness/feature-contracts.md": [
+    {
+      "length": 381,
+      "sha256": "d04fb3c740d97752fcdd05f011eec6a18939d545635f7bc2e8c7eebf283cea9e"
+    },
+    {
+      "length": 299,
+      "sha256": "3e515afd3dab5ae90d79b0abb8ce618436a90c37ed4989ad5d00eeed4b6992a7"
+    }
+  ],
+  ".leerness/feature-graph.md": [
+    {
+      "length": 1204,
+      "sha256": "3fb2ef5d38d65bd1e2b91b44d6e7a076353394e8b9c8150d2db49d0490741d03"
+    },
+    {
+      "length": 968,
+      "sha256": "4486729196b6e6e495b12bf3439f8ef663a29bb97768a9313cd5927a13128566"
+    }
+  ],
+  ".leerness/testing-strategy.md": [
+    {
+      "length": 538,
+      "sha256": "2053f897fee34b64dd01f63398d8d84d9f9736b01309e38e8a16c4355418ea52"
+    },
+    {
+      "length": 445,
+      "sha256": "bfae7f169593b0a89612e3f9c1c35a50e1735865bfed530ae1be65e988b00480"
+    }
+  ],
+  ".leerness/review-checklist.md": [
+    {
+      "length": 536,
+      "sha256": "f703e2754fb5e63e04d27740c431182184f2aa25bc412c498be0d74f5d461bcd"
+    },
+    {
+      "length": 421,
+      "sha256": "347636291b373f9088e60741378b74be562f2d2e1adf23e278d23dc51bee7fb8"
+    }
+  ],
+  ".leerness/release-checklist.md": [
+    {
+      "length": 512,
+      "sha256": "cedc04fff0f8f8d6c0f54a10009e62ba60a7caea44ca3b0feb12b7b1d0f889c7"
+    },
+    {
+      "length": 407,
+      "sha256": "2a0ed6fd8f796eee79bf77478460ed781dd98294bc464da8fb6b277d8f48f264"
+    }
+  ],
+  ".leerness/session-close-policy.md": [
+    {
+      "length": 608,
+      "sha256": "2de91e490e85cc7685018e2b50267e8aa5ddb98977d1f2dd31e056ef036a1416"
+    },
+    {
+      "length": 495,
+      "sha256": "c890cd13d1aa1e83190793e08ce29ee6b2e4823bed717421fe1b47e65800e2be"
+    }
+  ],
+  ".leerness/session-workflow.md": [
+    {
+      "length": 5074,
+      "sha256": "e1b1a6f4a7bd6f2399dda727aed1b632433869de257b7dd9c8c48a623383dc53"
+    },
+    {
+      "length": 5106,
+      "sha256": "70f6075831a6ac651416330126cd281294b46c94197bbcd52e2d8aa1238c8ae3"
+    }
+  ],
+  ".leerness/anti-lazy-work-policy.md": [
+    {
+      "length": 1465,
+      "sha256": "f64c57ad4147604f0c08f8956c6ebc3a60e3b6517fb95b2a0b0deaa7df379b17"
+    },
+    {
+      "length": 1203,
+      "sha256": "8526d8ea384a7dfa968d7d7a98d8afe2463ff3d2b553c87b274e7f29de90c0a0"
+    }
+  ],
+  ".leerness/rules.md": [
+    {
+      "length": 657,
+      "sha256": "ebb940dd70543ba85fc55b9d068db66523c9723f25419a3202692fb9fa476f46"
+    },
+    {
+      "length": 472,
+      "sha256": "4c92b8082ea94a59c5368389288056197d2fdd694d6398d1cc535259c5221854"
+    }
+  ],
+  ".leerness/session-handoff.md": [
+    {
+      "length": 448,
+      "sha256": "3530b104b3f2db3cd0f15f5bcdbc623059f97a4c3066a41041f44726526510a7"
+    },
+    {
+      "length": 381,
+      "sha256": "deb3a47f2281a99bc99658cbdeefc2b811813e7a5868c2c97d983aaec0a3a299"
+    }
+  ],
+  ".leerness/leerness-maintenance.md": [
+    {
+      "length": 548,
+      "sha256": "2b45a36ae52a63b37b56ce375eda5432a1384e65c6bc9ef1dfad9e70f2ab4ea7"
+    },
+    {
+      "length": 442,
+      "sha256": "c45388386df5758503baea8505823f7d79c467b08de49698bfb098bed96cf9a6"
+    }
+  ],
+  ".leerness/language-policy.md": [
+    {
+      "length": 430,
+      "sha256": "3218fed2c02c6a0aaab8b849d42cde3f9cda27a1d89bca4b249dfe5d76550796"
+    },
+    {
+      "length": 286,
+      "sha256": "ff557675487041d89e7924c6f4dd9ed3ccacc274d700c0c98888c3aef2728097"
+    }
+  ],
+  ".leerness/secret-policy.md": [
+    {
+      "length": 772,
+      "sha256": "cf355c60d054e71209b6674e795c507d43916358e80dfe9d491ee76224d8270a"
+    },
+    {
+      "length": 610,
+      "sha256": "f90ff72675368bb0a7f6890b834221c3a3438bc5ac7968cb2d31fbc49717d829"
+    }
+  ],
+  ".leerness/encoding-policy.md": [
+    {
+      "length": 748,
+      "sha256": "0d07df71d6e21832ddc0be8c6e3cbe5603ef1a02be8f3c5ff3f887f7f5ca264e"
+    },
+    {
+      "length": 568,
+      "sha256": "542b0a5033f565d6b9d695fa20a698adc54ae22d9a598d88a3e4d58341c9eada"
+    }
+  ],
+  ".leerness/test-evidence-policy.md": [
+    {
+      "length": 489,
+      "sha256": "3c6ea0a1c5e590d9ce42a2507c23261b588bff42fcb69fd9ffe938e2ce8769d1"
+    },
+    {
+      "length": 365,
+      "sha256": "4274a393cfc3f77ac135bd68fe3ff432afbec3fa61fb9483773c85de9ffe7706"
+    }
+  ],
+  ".leerness/review-evidence.md": [
+    {
+      "length": 325,
+      "sha256": "cc18596277d3690df2e356be13f855ab9566a5473d113e97133a511dc7ea9725"
+    },
+    {
+      "length": 245,
+      "sha256": "58adff10097205e6bc8577b8f809b67d69a2d202290fe83174be1e84faa08843"
+    }
+  ],
+  ".leerness/AX_PLAN_GUIDE.md": [
+    {
+      "length": 558,
+      "sha256": "632608a2590bd24ebf507095be3e50f16accb0e3bedccf58b6478b333e2a5f58"
+    },
+    {
+      "length": 391,
+      "sha256": "dd49a4c883ff402e7470c3f369e30782cb1d1e63cc211f79faefefebe1fd70b8"
+    }
+  ],
+  ".leerness/AX_MIGRATION_GUIDE.md": [
+    {
+      "length": 586,
+      "sha256": "b5af136c4a31fb84d3ed0819fcb8fc29a5e4f612c63f733d7716e49222afba6b"
+    },
+    {
+      "length": 449,
+      "sha256": "228c68ea96eafc275b7427449d2675c1f4e587841fd1d2816644e543c53f0b07"
+    }
+  ],
+  ".leerness/AX_NEW_PROJECT_GUIDE.md": [
+    {
+      "length": 425,
+      "sha256": "6b7802f6cf93eebdbc303baab11326d4244fd4f6f7f2a54291e858ab554bb581"
+    },
+    {
+      "length": 358,
+      "sha256": "2cf8e5bab43f27a92f1acf71b7b8f9f4de95331756dcf035e2e66a381b5b3308"
+    }
+  ],
+  ".leerness/AX_SKILL_LIBRARY_GUIDE.md": [
+    {
+      "length": 400,
+      "sha256": "ae4c4177e7eff18dac53870cc7120ad444193bf965a8adc22287f12859738cbe"
+    },
+    {
+      "length": 326,
+      "sha256": "e76f307295a331092b6b196c66cda151c9b483c43560cd4f7ba15807c891817d"
+    }
+  ],
+  ".leerness/skill-index.md": [
+    {
+      "length": 775,
+      "sha256": "c5610473adc4797f357e0b5dd036cae96e9183fa37eae9ce4bdc4e298f2b9dbf"
+    },
+    {
+      "length": 708,
+      "sha256": "2ecf33a554af2ac74a393ace7f5785d57ad7dab332b872ed2231fca39ba7110b"
+    }
+  ],
+  ".leerness/templates/end-of-session-report.md": [
+    {
+      "length": 191,
+      "sha256": "3274b6787216f21a8833aebc3aba58bc40a52318c42082e6e4ef76ff8f5b904e"
+    }
+  ],
+  ".leerness/templates/decision.md": [
+    {
+      "length": 62,
+      "sha256": "f11c5c3b19add42c61c95db5ec12ae0871ac818c21e6d4933f3887f1be71918c"
+    }
+  ],
+  ".leerness/templates/task-row.md": [
+    {
+      "length": 163,
+      "sha256": "aec2814b7e100b6ae00ae0d33280fe0b24173b3464652ffabfa59374d78ac20f"
+    }
+  ],
+  ".claude/commands/handoff.md": [
+    {
+      "length": 76,
+      "sha256": "e761c9a8f2ed119654a337be4f4a7cd20ef49936c73ca1f0b534c01ed870a9c5"
+    },
+    {
+      "length": 62,
+      "sha256": "a1181e3361e16e40ca0036129829f8d9c489acacd804e48f3fe16fde22509e08"
+    }
+  ],
+  ".claude/commands/session-close.md": [
+    {
+      "length": 118,
+      "sha256": "275e9314b5b830b188fe9b05cded810666cdccab439c86223f5ed8d0242effac"
+    },
+    {
+      "length": 97,
+      "sha256": "1571004acb6607bfad75c7f5e20743663ce0bac74ff0b7aaa60566f8266892cb"
+    }
+  ],
+  ".claude/commands/audit.md": [
+    {
+      "length": 180,
+      "sha256": "cd9ea5876b730a18dd261fbec7e6c83cf6cb4c80e7a282a387552ac75aa86e2a"
+    },
+    {
+      "length": 130,
+      "sha256": "1ec52ea8e4d0f183ff87f1a66d9b5d386d3e0d6eae00b96d738507696bee6b7c"
+    }
+  ],
+  ".claude/commands/lazy-detect.md": [
+    {
+      "length": 101,
+      "sha256": "b49648372f431caad73375f26dafe54187210abb6ecaa818c6563f0c209837c9"
+    },
+    {
+      "length": 69,
+      "sha256": "2019e40a8d513cf586bb4ab31025dc87835da0f8f0c7b3e4f05fe7e44f9d98f8"
+    }
+  ],
+  ".claude/commands/update.md": [
+    {
+      "length": 147,
+      "sha256": "5b7aa456e57737f695516489fec8d2e12707619c9763c0e9a5fc75ad34864e7c"
+    },
+    {
+      "length": 119,
+      "sha256": "53317e5dc3782103d961a60af5cd6974c83ac9fac350e8ef533c063237d8c395"
+    }
+  ],
+  ".claude/skills/leerness/SKILL.md": [
+    {
+      "length": 1042,
+      "sha256": "57247f3ccaa0408d02e7769baae3e4fe9cc9eccce23c6e3f3b76ef1b0491e88f"
+    },
+    {
+      "length": 849,
+      "sha256": "040ea0347966899efc908a8a055528634a74ca829321cc0799ebe0b9adfa76eb"
+    }
+  ]
+}

@@ -1,18 +1,8 @@
 'use strict';
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
-const { removeTree } = require('./temp-cleanup');
 if (!process.argv.includes('--worker')) {
-  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-feature-text-'));
-  try {
-    const env = { ...process.env, FEATURE_TEXT_ROOT: arena };
-    for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key]); }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { encoding: 'utf8', timeout: 240000, windowsHide: true, env });
-    process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');if (r.error) process.stderr.write(r.error.message + '\n');process.exitCode = r.status === 0 && !r.error ? 0 : 1;
-  } finally {
-    const resolved = fs.realpathSync(arena);assert.strictEqual(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(resolved).startsWith('leerness-feature-text-'));removeTree(resolved, { recursive: true, force: true });
-  }
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-feature-text-', 'FEATURE_TEXT_ROOT', 240000);
   return;
 }
 const arena = process.env.FEATURE_TEXT_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');
@@ -47,7 +37,7 @@ function call(f, args, mode = '', winner = original + 'concurrent author\n', jso
   });assert.ifError(r.error);return r;
 }
 function success(r) { assert.strictEqual(r.status, 0, r.stdout + r.stderr); }
-function reject(r) { assert.notStrictEqual(r.status, 0, 'unexpected success: ' + r.stdout + r.stderr);assert.ok(!/feature added:|링크 \d+건 추가/.test(r.stderr)); }
+function reject(r) { assert.notStrictEqual(r.status, 0, 'unexpected success: ' + r.stdout + r.stderr);assert.ok(!/feature added:|링크 \d+건 추가/.test(r.stdout + r.stderr)); }
 for (const args of [['add', 'New'], ['link', 'F-0001', '--affects', 'F-0002']]) test('repro invalid graph bytes are rejected without rewriting: ' + args[0], () => {
   const f = fixture(Buffer.concat([Buffer.from(original), Buffer.from([0xff])])), before = state(f.file);
   reject(call(f, args));assert.deepStrictEqual(state(f.file), before);

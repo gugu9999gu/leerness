@@ -114,6 +114,22 @@ try {
     const q = run(['update', '--check', '--quiet']);
     assert.equal(q.status, 0); assert.equal(q.stdout, ''); assert.equal(q.stderr, '');
   });
+  check('a project-supplied update cache can only name a release version from the past', () => {
+    const cache = path.join(root, '.leerness/cache/update-check.json');
+    fs.mkdirSync(path.dirname(cache), { recursive: true });
+    const seen = entry => {
+      fs.writeFileSync(cache, JSON.stringify(entry));
+      const r = run(['update', '--check', '--json']);
+      assert.equal(r.status, 0, r.stderr || r.stdout);
+      const { verdict, latest } = JSON.parse(r.stdout);
+      return { verdict, latest };
+    };
+    const recent = Date.now() - 1000;
+    assert.deepEqual(seen({ at: recent, nextLeerness: '999.0.0' }), { verdict: 'migration_available', latest: '999.0.0' });
+    for (const entry of [{ at: recent, nextLeerness: '999-owner/repository' }, { at: Date.now() + 9e11, nextLeerness: '999.0.0' }, { at: String(recent), nextLeerness: '999.0.0' }]) {
+      assert.deepEqual(seen(entry), { verdict: 'unknown', latest: null }, JSON.stringify(entry));
+    }
+  });
 } finally {
    
   assert(path.dirname(root) === os.tmpdir() && path.basename(root).startsWith('leerness hooks '));

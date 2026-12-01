@@ -52,9 +52,7 @@ Zero pass/total counts in `not_run` or `error` are not evidence of success.
 **Compatibility change:** `healthy` and `selftest.ok` can now be `null`. A consumer
 requiring verified health must require `healthy === true` and explicitly request
 tests, or run `leerness selftest`. A collector only checking for a detected failure
-can use `healthy === false`; it must not relabel null as verified health. Existing
-monolithic selftest/E2E assertions that assume doctor always runs the suite need
-review before this default change is merged. Do not suppress those assertions or
+can use `healthy === false`; it must not relabel null as verified health. Do not
 replace release gates with the lightweight doctor command.
 
 If an isolated runner is supplied, it is invoked at most once. Exceptions and
@@ -91,9 +89,7 @@ Windows/Node 24, with read-only repository permissions, a job timeout, and stale
 run cancellation. It neither publishes a package nor modifies the repository.
 Existing release/CI workflows are unchanged.
 
-Before merge, inspect existing doctor consumers and run the repository's normal
-selftest/core gates in a complete development checkout. No production latency,
-CPU, memory, or full-suite speedup is asserted by this patch. Other potential
+No production latency, CPU, memory, or full-suite speedup is claimed. Other potential
 hotspots such as repeated health/state reads and the long serial npm test chain
 remain outside this change; removing integrity checks without measurements is not
 part of this optimization.

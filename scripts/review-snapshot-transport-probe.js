@@ -291,7 +291,7 @@ let root;
        
        
       for (const value of Object.values(pkg.scripts)) {
-        for (const match of value.matchAll(/node\s+(\.\/[\w./-]+\.js)/g)) {
+        for (const match of value.matchAll(/\bnode\s+(?:--test\s+)?((?:\.\/)?(?:bin|scripts)\/[\w./-]+\.js)/g)) {
           assert.ok(fs.existsSync(path.resolve(__dirname, '..', match[1])), value + ': ' + match[1]);
         }
       }

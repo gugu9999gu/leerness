@@ -1,6 +1,6 @@
 # Canonical memory restoration
 
-Unreleased 1.36.195 adds [writer item admission](memory-item-admission.md) before
+Leerness 2.0.0 applies [writer item admission](memory-item-admission.md) before
 conflict checks and validates parsed restore candidates before publication.
 
 `leerness memory restore decisions <target>` and `leerness memory restore lessons <target>` restore selected entries from the existing Markdown archives. The singular `decision` and `lesson` aliases remain supported.
@@ -11,7 +11,7 @@ An existing valid canonical JSON array is the active source. Restoration retains
 
 Conflict detection uses the existing identity rules: exact trimmed decision title or lesson text after the established projection normalization. It derives those identities from canonical data instead of trusting a potentially stale projection. A canonical entry hidden from Markdown still causes a conflict. A stale Markdown-only identity does not override the canonical array. `--force` retains its explicit duplicate behavior, and duplicates inside the same selected archive batch retain the existing behavior.
 
-Selected archive blocks that yield no decision/lesson entries, including empty or whitespace-only bodies, fail with `archive_entry_invalid` before memory-domain writes. A selected block whose integrity record no longer matches its text, or whose record line is malformed or misplaced (T-0331, see [memory item admission](memory-item-admission.md)), fails with `archive_changed` the same way. The rejection applies to the whole selection even when another block is valid, including date selection and `--force`. Unselected empty blocks remain in the archive. Both canonical and generated Markdown outputs are prepared before their publication. An unrenderable surviving item cannot cause a premature Markdown append or silently disappear through reparsing.
+Selected archive blocks that yield no decision/lesson entries, including empty or whitespace-only bodies, fail with `archive_entry_invalid` before memory-domain writes. A selected block whose integrity record no longer matches its text, or whose record line is malformed or misplaced (see [memory item admission](memory-item-admission.md)), fails with `archive_changed` the same way. The rejection applies to the whole selection even when another block is valid, including date selection and `--force`. Unselected empty blocks remain in the archive. Both canonical and generated Markdown outputs are prepared before their publication. An unrenderable surviving item cannot cause a premature Markdown append or silently disappear through reparsing.
 
 ## Limits
 

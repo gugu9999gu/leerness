@@ -235,7 +235,9 @@ test('shared row parser keeps the legacy write row-loss guard', () => fixture(f 
   f.put('tasks', malformed);
   legacy._withLock(file, () => {
     const input = require('../lib/managed-text').captureTextEdit(file);
-    const rows = require('../lib/progress-rows').parseProgressRows(input.text);
+    const parser = require('../lib/progress-rows').parseProgressRows;
+    assert.throws(() => parser(input.text), { code: 'E_PROGRESS_TABLE_INVALID' });
+    const rows = parser(row('T-0001'));
     assert.throws(() => legacy.writeProgressRows(f.root, '# Tasks', rows, { input }), { code: 'E_PROGRESS_ROW_LOSS' });
   });
   assert.equal(fs.readFileSync(file, 'utf8'), malformed);

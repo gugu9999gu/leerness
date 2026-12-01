@@ -235,11 +235,11 @@ test('network instrumentation blocks a deliberate request before external transp
   assert.deepEqual(result.before, result.after);
 }, { offline: false, blockChildren: true }));
 
-const LOOP_STOP = /^LOOP STOP L-0001 "stopped subject" 3\/3 rounds - owner decision required: leerness loop status L-0001$/m;
+const LOOP_STOP = /^LOOP STOP L-0001 "stopped subject" 3\/10 rounds - owner decision required: leerness loop status L-0001$/m;
 const LOOP_UNREADABLE = /^LOOP LEDGER UNREADABLE \(loop_ledger_corrupt\): .+ - round limits cannot be checked; tell the owner$/m;
 const stopLoop = ({ run }) => {
   assert.equal(run(['loop', 'open', 'stopped subject']).status, 0);
-  assert.deepEqual(['a', 'b', 'c'].map(spot => run(['loop', 'round', 'L-0001', '--spot', spot]).status), [0, 0, 3]);
+  assert.deepEqual(['a', 'a', 'a'].map(spot => run(['loop', 'round', 'L-0001', '--spot', spot]).status), [0, 0, 3]);
 };
 const ledgerFile = (root, git) => {
   if (!git) return path.join(root, '.leerness', 'loop-ledger.json');
@@ -259,7 +259,7 @@ for (const git of [false, true]) {
     }
     const result = f.run(['handoff', '--json']); readOnly(result);
     assert.deepEqual(JSON.parse(result.stdout).loopGuard, loopSummary(git, { state: 'present',
-      stopped: [{ id: 'L-0001', subject: 'stopped subject', rounds: 3, cap: 3, reason: 'cap_reached' }] }));
+      stopped: [{ id: 'L-0001', subject: 'stopped subject', rounds: 3, cap: 10, reason: 'same_spot' }] }));
   }, { git }));
   test('with no loop ledger a read prints no loop line and creates nothing (' + where + ')', () => fixture(f => {
     for (const args of loopReads) {
@@ -285,11 +285,19 @@ for (const git of [false, true]) {
 }
 test('handoff --record and --inspect show a stopped loop in text and --json', () => fixture(f => {
   stopLoop(f);
-  const stopped = [{ id: 'L-0001', subject: 'stopped subject', rounds: 3, cap: 3, reason: 'cap_reached' }];
+  const stopped = [{ id: 'L-0001', subject: 'stopped subject', rounds: 3, cap: 10, reason: 'same_spot' }];
   for (const flag of ['--record', '--inspect']) {
     const text = f.run(['handoff', flag]), json = f.run(['handoff', flag, '--json']);
-    assert.equal(text.status, 0, text.stderr); assert.match(text.stdout, LOOP_STOP, flag);
-    assert.equal(json.status, 0, json.stderr); assert.deepEqual(JSON.parse(json.stdout).loopGuard, loopSummary(true, { state: 'present', stopped }), flag);
+    for (const [format, result] of [['text', text], ['json', json]]) {
+      assert.equal(result.status, 0, [flag, format, result.error?.code, result.signal,
+        result.stderr || (result.status !== 0 && result.stdout)].filter(Boolean).join(' '));
+    }
+    assert.match(text.stdout, LOOP_STOP, flag);
+    assert.deepEqual(JSON.parse(json.stdout).loopGuard, loopSummary(true, { state: 'present', stopped }), flag);
+    if (flag === '--inspect') {
+      const tagReads = json.events.filter(e => e.kind === 'child' && e.detail.includes('tag') && e.detail.includes('--sort=creatordate'));
+      assert.equal(tagReads.length, 1, 'round history and milestones share the same tag observation');
+    }
   }
 }, { git: true }));
 test('MCP default handoff shows a stopped loop and stays read-only', () => fixture(f => {
@@ -332,15 +340,22 @@ test('actual project owner queue wins over a newer unrelated actionable task', {
   fs.writeFileSync(path.join(ws, 'progress-tracker.md'), fs.readFileSync(path.join(projectDir, 'progress-tracker.md')));
   const list = run(['task', 'list', '--all', '--json']); readOnly(list);
   const rows = JSON.parse(list.stdout).tasks;
-  const selected = require('../lib/session-next').selectNextTask(rows, plan);
-  assert.equal(selected.source, 'owner-priorities');
   for (const id of ids) assert(rows.some(row => row.id === id), 'unknown owner-priority ID: ' + id);
-  fs.appendFileSync(path.join(ws, 'progress-tracker.md'), '\n| T-999999 | in-progress | Unrelated newer task | none | not the owner priority | 2099-01-01 |\n');
+  // Keep this precedence check meaningful even when the real queue has finished.
+  const tracker = path.join(ws, 'progress-tracker.md');
+  const original = fs.readFileSync(tracker);
+  const { parseProgressRows, rawProgressRow } = require('../lib/progress-rows');
+  const first = rawProgressRow(original, ids[0]).toString('utf8');
+  const planned = first.replace(/^(\|[^|]+\|)[^|]+\|/, '$1 planned |');
+  const controlled = original.toString('utf8').replace(first, () => planned)
+    + '\n| T-999999 | in-progress | Unrelated newer task | none | not the owner priority | 2099-01-01 |\n';
+  fs.writeFileSync(tracker, controlled);
+  assert.equal(require('../lib/session-next').selectNextTask(parseProgressRows(controlled), plan).source, 'owner-priorities');
   const handoff = run(['handoff', '--json']); readOnly(handoff);
   const actual = JSON.parse(handoff.stdout).nextTask;
-  assert.equal(actual.id, selected.row.id);
+  assert.equal(actual.id, ids[0]);
 }));
-test('actual current handoff has canonical statuses and a non-dropped next action', { skip: !hasProjectState }, () => fixture(({ run, ws }) => {
+test('actual current handoff has canonical statuses and the actionable task or an explicit empty next step', { skip: !hasProjectState }, () => fixture(({ run, ws }) => {
   fs.writeFileSync(path.join(ws, 'progress-tracker.md'), fs.readFileSync(path.join(projectDir, 'progress-tracker.md')));
   const result = run(['task', 'list', '--all', '--json']); readOnly(result);
   const rows = JSON.parse(result.stdout).tasks;
@@ -351,8 +366,12 @@ test('actual current handoff has canonical statuses and a non-dropped next actio
   const plan = fs.readFileSync(path.join(projectDir, 'plan.md'), 'utf8');
   const selected = require('../lib/session-next').selectNextTask(rows, plan).row;
   const next = current.split('## Next Exact Step\n')[1]?.split('\n## ')[0] || '';
-  assert(next.includes(selected.id), 'handoff must identify the canonical next task');
-  assert(next.includes(selected.nextAction), 'handoff next action must match the tracker exactly');
+  if (selected) {
+    assert(next.includes(selected.id), 'handoff must identify the canonical next task');
+    assert(next.includes(selected.nextAction), 'handoff next action must match the tracker exactly');
+  } else {
+    assert.match(next.trim(), /^- (?:none|없음)$/, 'an exhausted queue must have an explicit empty next step');
+  }
   const sections = { 'Completed': ['done'], 'In Progress': ['in-progress'], 'Planned / Requested': ['planned', 'requested'],
     'Incomplete / Waiting / On Hold / Blocked': ['incomplete', 'waiting', 'on-hold', 'blocked'], 'Dropped': ['dropped'] };
   const seen = new Set();
@@ -365,7 +384,11 @@ test('actual current handoff has canonical statuses and a non-dropped next actio
       seen.add(row.id);
     }
   }
-  assert(current.includes('LEAN-01B'), 'latest implementation must be inside the current marker');
+  assert(text.includes('LEAN-01B'), 'previous read-only implementation evidence must remain accessible');
+  assert.match(current, /^## Verification\r?\n[\s\S]+?(?:\r?\n## |$)/m, 'keep current verification inside the marker');
+  for (const row of rows.filter(row => !['done', 'dropped'].includes(context.normalizeStatus(row.status)))) {
+    assert(seen.has(row.id), row.id + ' is missing from the current handoff');
+  }
   for (const row of rows.filter(row => context.normalizeStatus(row.status) === 'dropped')) {
     assert(!next.includes(row.id), 'dropped work cannot be the next task');
   }

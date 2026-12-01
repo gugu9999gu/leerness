@@ -2,20 +2,9 @@
 require('./temp-cleanup').trackTemp(module);  
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { createHash } = require('crypto');
-const { removeTree } = require('./temp-cleanup');
 if (!process.argv.includes('--worker')) {
-  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-close-text-'));
-  try {
-    const env = { ...process.env, CLOSE_PROBE_ROOT: arena };
-    for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) { env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key]); }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker', ...process.argv.slice(2)], { encoding: 'utf8', timeout: 240000, windowsHide: true, env });
-    process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');
-    if (r.error) process.stderr.write(r.error.message + '\n');
-    process.exitCode = r.status === 0 && !r.error ? 0 : 1;
-  } finally {
-    const resolved = fs.realpathSync(arena);assert.strictEqual(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(resolved).startsWith('leerness-close-text-'));removeTree(resolved, { recursive: true, force: true });
-  }
+  const suiteTimeout = process.platform === 'win32' ? 600000 : 240000;
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-close-text-', 'CLOSE_PROBE_ROOT', suiteTimeout);
   return;
 }
 const arena = process.env.CLOSE_PROBE_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');
@@ -60,12 +49,59 @@ const link=fs.linkSync.bind(fs);fs.linkSync=function(a,b){if(mode==='publication
  
 function call(f, opts = {}) {
   const r = cp.spawnSync(process.execPath, [...(opts.mode ? ['--require', hook] : []), cli, 'session', 'close', '--path', f.dir, ...(opts.human ? [] : ['--json']), '--no-suggest', '--no-record', ...(opts.flags || [])], { cwd: f.dir, encoding: 'utf8', timeout: 45000, windowsHide: true,
-    env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_LANG: 'en',
+    env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_NO_STALE_CHECK: '1', LEERNESS_LANG: opts.language || 'en',
       CLOSE_LIB: path.resolve(__dirname, '../lib'), CLOSE_MODE: opts.mode || '', CLOSE_TARGET: opts.target || f.file(names[0]), CLOSE_OTHER: opts.other || '', CLOSE_WINNER: Buffer.from(opts.winner || 'competing ' + sample).toString('base64') } });
   assert.ifError(r.error);return r;
 }
 const success = r => assert.strictEqual(r.status, 0, r.stdout + r.stderr);
 const failure = r => { assert.notStrictEqual(r.status, 0, r.stdout + r.stderr);assert.ok(!/"ok"\s*:\s*true/.test(r.stdout));return r; };
+for (const language of ['en', 'ko']) test('waiting close keeps conditions separate from actionable recommendations: ' + language, () => {
+  const conditions = [
+    ['T-0181', 'waiting', 'Resume after owner approval', language === 'en' ? 'resume condition' : '재개 조건'],
+    ['T-0182', 'on-hold', 'Owner paused this scope', language === 'en' ? 'hold note' : '보류 사항'],
+    ['T-0183', 'blocked', 'Missing external prerequisite', language === 'en' ? 'blocker note' : '차단 사항'],
+    ['T-0184', 'needs-owner', 'Undecided scope', language === 'en' ? 'recorded note' : '기록 사항'],
+  ];
+  const rows = tracker.split('| T-0001')[0] + conditions.map(([id, status, next]) => `| ${id} | ${status} | ${id} request | retained evidence | ${next} | 2026-11-30 |\n`).join('');
+  const f = fixture({ LANGUAGE: language, 'progress-tracker.md': rows });
+  const before = state(f.file('progress-tracker.md'));
+  const result = call(f, { language, human: true });success(result);
+  const generated = text(f.file('session-handoff.md'));
+  for (const [id, , next, label] of conditions) {
+    const expected = `- ${id} ${id} request → ${label}: ${next}`;
+    assert.ok(result.stdout.includes(expected), result.stdout);assert.ok(generated.includes(expected), generated);
+  }
+  assert.deepStrictEqual(state(f.file('progress-tracker.md')), before);
+  const json = call(f, { language });success(json);
+  const report = JSON.parse(json.stdout);
+  assert.deepStrictEqual(report.nextTask, { id: null, source: 'none' });assert.strictEqual(report.nextExactStep, null);
+});
+
+test('session close and handoff agree on placeholder evidence without certifying execution', () => {
+  const placeholders = ['', 'user-request', '-', 'none', 'N/A', 'TBD', 'TODO', 'WIP', 'nil', 'x', '...', '???', 'plan:M-0038'];
+  const rows = tracker + placeholders.map((evidence, index) => '| T-' + String(100 + index).padStart(4, '0') + ' | done | declared only | ' + evidence + ' | none | 2026-11-29 |\n').join('')
+    + '| T-0200 | done | stored receipt | Command: node check.cjs; Tests: 2/2; Exit: 0 | none | 2026-11-29 |\n';
+  const f = fixture({ 'progress-tracker.md': rows });
+  const before = state(f.file('progress-tracker.md'));
+  const handoff = cp.spawnSync(process.execPath, [cli, 'handoff', f.dir, '--json'], { cwd: f.dir, encoding: 'utf8', timeout: 45000, windowsHide: true,
+    env: { ...process.env, LEERNESS_OFFLINE: '1', LEERNESS_NO_AUTOCHCP: '1', LEERNESS_LANG: 'en' } });
+  success(handoff);
+  const summary = JSON.parse(handoff.stdout).completion;
+  assert.strictEqual(summary.declaredDone, 14);
+  assert.strictEqual(summary.withoutEvidence, 13);
+  assert.strictEqual(summary.withEvidence, 1);
+  assert.strictEqual(summary.verification, 'not_run');
+  const closed = call(f); success(closed);
+  const report = JSON.parse(closed.stdout);
+  assert.strictEqual(report.completionHonesty.doneTotal, 14);
+  assert.strictEqual(report.completionHonesty.doneWithoutEvidence, 13);
+  assert.deepStrictEqual(report.completionHonesty.ids, ['T-0100', 'T-0101', 'T-0102', 'T-0103', 'T-0104']);
+  assert.deepStrictEqual(state(f.file('progress-tracker.md')), before);
+  const textClose = call(f, { human: true }); success(textClose);
+  assert.match(textClose.stdout, /completion honesty: 13 done with no\/placeholder evidence/);
+  assert.deepStrictEqual(state(f.file('progress-tracker.md')), before);
+});
+
 test('owner priority wins over stale first in-progress row without changing authored rules', () => {
   const rows = tracker + '| T-0002 | in-progress | current owner work | evidence | current next | 2026-09-22 |\n';
   const plan = '# Plan\n<!-- leerness:owner-priorities:start -->\n1. Current work - T-0002\n2. Older work - T-0001\n<!-- leerness:owner-priorities:end -->\n';

@@ -350,16 +350,29 @@ test('dead-owner reclaim: a waiter already waiting at the kill gets the lock abo
     assert.equal(fs.readFileSync(store, 'utf8'), 'w\n');
   } finally { await holder.kill(); if (waiter) await waiter.kill(); }
 });
-test('dead-owner reclaim: four waiters after one dead owner all finish, and at least one of them prints the notice', async root => {
+test('dead-owner reclaim: four waiters each write exactly once, including after an explicit ownership-race retry', async root => {
   // The first version of this test claimed exactly one notice. On Windows the same file can be unlinked by more than one
   // process at the same moment (measured, Node 18 to 26), so more than one waiter can remove a folder and print.
   // What holds is that every waiter finishes with its line written once and that the clearing is announced.
   const target = path.join(root, 'store.json'), store = path.join(root, 'order.txt'), pid = await deadPid();
   plant(root, target, { pid }); fs.writeFileSync(store, '');
   const startAt = Date.now() + 2500;
-  const runs = ['a', 'b', 'c', 'd'].map(id => launch('write', root, { target, store, id, startAt, lang: 'ko', opts: { maxWaitMs: 20000 } }));
+  const writers = ['a', 'b', 'c', 'd'].map(id => ({ target, store, id, lang: 'ko', opts: { maxWaitMs: 20000 } }));
+  const runs = writers.map(spec => launch('write', root, { ...spec, startAt }));
   try { await Promise.all(runs.map(r => r.closed)); } finally { for (const r of runs) await r.kill(); }
-  for (const r of runs) assert.equal(r.code, 0, r.out + r.err);
+  const firstWrites = fs.readFileSync(store, 'utf8').trimEnd().split('\n').filter(Boolean).sort();
+  assert.deepStrictEqual(firstWrites, writers.filter((_, i) => runs[i].code === 0).map(w => w.id));
+  for (const [i, run] of runs.entries()) {
+    if (run.code === 0) continue;
+    assert.equal(process.platform, 'win32', run.out + run.err);
+    assert.equal(run.code, 3, run.out + run.err);
+    const failure = JSON.parse(run.out.trimEnd().split('\n').pop());
+    assert.equal(failure.code, 'E_LOCK_TIMEOUT', run.out);
+    assert.equal(failure.lockState, 'gone', run.out);
+    assert.match(failure.detail, /\(E_LOCK_OWNERSHIP\)$/, run.out);
+    const retry = await launch('write', root, writers[i]).closed;
+    assert.equal(retry.code, 0, retry.out + retry.err);
+  }
   assert.deepStrictEqual(fs.readFileSync(store, 'utf8').trim().split('\n').sort(), ['a', 'b', 'c', 'd']);
   const all = runs.flatMap(r => notices(r.err, 'ko'));
   assert(all.length >= 1, 'at least one notice: ' + runs.map(r => r.err).join('|'));
@@ -729,6 +742,9 @@ test('dead-owner reclaim: a folder replaced under a new holder fails that one wr
     if (r.ran) { assert.equal(fs.existsSync(lock), false, 'the lock is released afterwards'); continue; }
     assert.equal(r.error && r.error.code, 'E_LOCK_TIMEOUT', r.error && r.error.stack); assert(/E_LOCK_OWNERSHIP/.test(r.error.message.split('\n')[0]), r.error.message);
     assert.equal(r.error.message.split('\n')[2].trim(), line);
+    const retry = attempt(row.target, { maxWaitMs: 500 }, lang);
+    assert.equal(retry.ran, true, retry.error && retry.error.message);
+    assert.equal(fs.existsSync(lock), false, 'the explicit retry released its lock');
   }
 });
 test('dead-owner reclaim: a second owner file that lands beside a new holder\'s stops that holder before its callback', async root => {
@@ -867,11 +883,43 @@ test('crash table: killed before the owner unlink leaves the dead owner unchange
   assert.equal(r.ran, true, r.error && r.error.message);
   assert.deepStrictEqual(notices(r.stderr, 'en'), [{ pid: c.dead, file: 'store.json' }]);
 });
+function assertFirstLockAttempt(target) {
+  const lock = path.resolve(target + '.lock'), mkdir = fs.mkdirSync, wait = Atomics.wait;
+  let attempts = 0, waits = 0;
+  fs.mkdirSync = function (p, ...args) {
+    if (path.resolve(String(p)) === lock) attempts++;
+    return mkdir.call(fs, p, ...args);
+  };
+  Atomics.wait = function (...args) { waits++; return wait.apply(Atomics, args); };
+  try {
+    // Capture acquisition at callback entry. Windows may retry a busy rename during release.
+    const result = observe(() => locks.withStateLock(target, () => ({ attempts, waits }), { maxWaitMs: 4000 }));
+    if (result.error) throw result.error;
+    assert.equal(result.value.attempts, 1, 'the first lock acquisition succeeds without a retry');
+    assert.equal(result.value.waits, 0, 'an uncontended writer never enters a wait before acquiring the lock');
+    assert.equal(result.stderr, '');
+    assert.equal(fs.existsSync(lock), false, 'the writer released the lock');
+  } finally { Atomics.wait = wait; fs.mkdirSync = mkdir; }
+}
+test('uncontended acquisition still succeeds when releasing the lock retries a busy rename', root => {
+  const row = rowFixture(root), lock = path.resolve(row.target + '.lock');
+  const rename = fs.renameSync;
+  let releaseAttempts = 0;
+  fs.renameSync = function (from, to, ...args) {
+    if (path.resolve(String(from)) === lock && path.resolve(String(to)).startsWith(lock + '.release-')) {
+      releaseAttempts++;
+      if (releaseAttempts === 1) throw Object.assign(new Error('busy release rename'), { code: 'EBUSY' });
+    }
+    return rename.call(fs, from, to, ...args);
+  };
+  try { assertFirstLockAttempt(row.target); } finally { fs.renameSync = rename; }
+  assert.ok(releaseAttempts >= 2, 'the busy release rename was retried');
+  assert.deepStrictEqual(fs.readdirSync(row.dir), [], 'the writer removed its lock and release directory');
+});
 test('crash table: killed after the rmdir leaves no lock and the next writer is not delayed', async root => {
   const c = await crashed(root, 'reclaim-after-rmdir', true);
   assert.equal(fs.existsSync(c.lock), false);
-  const r = attempt(c.row.target, { maxWaitMs: 4000 });
-  assert.equal(r.ran, true, r.error && r.error.message); assert(r.ms < 1500, `took ${r.ms} ms`); assert.equal(r.stderr, '');
+  assertFirstLockAttempt(c.row.target);
 });
 // The owner record is written to a name outside the lock folder first and then renamed in. Before that, a kill in these three
 // places left a zero-byte or partial owner inside the folder that stayed protected for ever (limit L3). Now the folder is empty.
@@ -915,8 +963,7 @@ test('crash table: killed right after the release rename leaves only a tombstone
   assert.equal(tombs.length, 1, fs.readdirSync(c.row.dir).join(' '));
   const inspected = locks.inspectStateLocks(path.dirname(c.row.dir), { lang: 'en' });
   assert.equal(inspected.leftovers.length, 1); assert.deepStrictEqual([inspected.stuck.length, inspected.active.length, inspected.clearing.length], [0, 0, 0]);
-  const r = attempt(c.row.target, { maxWaitMs: 4000 });
-  assert.equal(r.ran, true, r.error && r.error.message); assert(r.ms < 1500); assert.equal(r.stderr, '');
+  assertFirstLockAttempt(c.row.target);
 });
 test('crash table: a holder killed inside its callback leaves the store bytes as they were, and reclaim does not touch them', async root => {
   const row = rowFixture(root, { workspace: true }), store = path.join(row.dir, 'store.json'), lock = store + '.lock';
@@ -1453,7 +1500,17 @@ test('dead-owner reclaim: a live holder is reported as live whatever its marker,
   ];
   for (const [label, fixture, build, rel] of rows) {
     const r = rowFixture(root, fixture); build(r);
-    expectRow(label, r, 'live-owner', { message: new RegExp(`Process ${live} on this computer holds it`) });
+    const pendingHistory = fixture.name === 'progress-tracker.md';
+    const message = pendingHistory ? /leerness context history status/ : new RegExp(`Process ${live} on this computer holds it`);
+    const refusal = expectRow(label, r, 'live-owner', { message });
+    if (pendingHistory) {
+      assert(refusal.error.message.includes(String(live)));
+      assert.doesNotMatch(refusal.error.message, /stop it if it is stuck|delete that lock|its process has ended/i);
+      const korean = attempt(r.target, { maxWaitMs: 400 }, 'ko');
+      assert.equal(korean.error?.lockState, 'live-owner');
+      assert.match(korean.error.message, /leerness context history status/);
+      assert.doesNotMatch(korean.error.message, /종료한 뒤|잠금을 지우|이미 끝났/);
+    }
     const found = locks.inspectStateLocks(r.base, { lang: 'en' });
     assert.deepStrictEqual(bucketOf(found, rel), ['active'], `${label}: a working holder is in use, never stuck or kept: ${JSON.stringify(found)}`);
   }
@@ -1906,7 +1963,10 @@ const reclaimChildren = {
     try {
       errorLang.withErrorLanguage(spec.lang || 'en', () => locks.withStateLock(spec.target, () => { fs.appendFileSync(spec.store, spec.id + '\n'); }, spec.opts || {}));
       process.stdout.write(`done ${Date.now()}\n`);
-    } catch (e) { process.stdout.write(JSON.stringify({ code: e.code, lockState: e.lockState }) + '\n'); process.exitCode = 3; }
+    } catch (e) {
+      process.stdout.write(JSON.stringify({ code: e.code, lockState: e.lockState, detail: e.message.split('\n')[0] }) + '\n');
+      process.exitCode = 3;
+    }
   },
   // Takes the lock and is killed at one named step of the acquire, reclaim or release code.
   'kill-at'(spec) {

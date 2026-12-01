@@ -101,16 +101,17 @@ review. It is `null` after GO or a stop without a valid resume decision. Both fi
 
 ## Keep the review loop short
 
-**Budget.** For ordinary work, keep the whole review, all reviewers and stages
-together, within 3 rounds: `maxRounds: 3` for one reviewer, or stages such as 2
-and 1. Round 1 reviews the full frozen scope; round 2 rechecks the reported
-findings and related regressions; round 3 confirms what remains and decides to
-stop. This is a recommendation, not a new rule: contracts keep the budget frozen in
-them (a stage without `maxRounds` still defaults to 3), so older contracts, their
-digests and idempotent replays are unchanged. `goRoute.reviewBudget` adds up all
-stages (`roundsUsed`, `maxRounds`, `remaining`, `recommendedMax: 3`) and the human
-route prints the total for staged reviews plus an advisory line when the frozen
-total is above 3. A spent budget is not GO: unresolved blockers stop as
+**Budget.** New reviews default to 10 rounds across all stages. A single
+reviewer gets 10. For staged reviews, explicit limits are reserved first and
+the remaining rounds are divided evenly among unspecified stages, with any
+extra rounds assigned in stage order. Each stage receives at least one round.
+Two unspecified stages get 5 each. Use 8 and 2 explicitly to reserve more
+rounds for implementation review. Existing frozen limits and digests still
+apply. The first round checks every criterion and affected entry point and
+records all evidenced blockers together. Reuse that stage's session for repairs
+and affected regressions. Finish when all criteria pass. The independent final
+stage starts in a fresh session. The route reports the total and flags explicit
+budgets above the recommended 10. A spent budget is not GO: unresolved blockers stop as
 `NEEDS_DECISION` (`round-budget-exhausted`), resume cannot extend it, and another
 review ID for the same task is rejected (`feedback_contract_exists`).
 
@@ -148,6 +149,18 @@ non-blocking findings with the command for the full history. Nothing is deleted;
 follow-ups. Severity alone does not make a medium finding non-blocking, and rarity
 does not lower a real data-loss risk. Security bypass, access to another user's
 data, data loss and a required contract violation can still block.
+
+**Normal range.** A reviewer judges blocking against the data and environments the
+service is meant to handle, taken from its requirements and project documents. A
+defect that needs an unrealistic value (a consumer shop order of a billion items)
+or an unsupported environment and only changes what is displayed or printed is a
+`low`, `non-blocking` note, unless normal data in a legal, payment or receipt
+document is cut off or lost. The same value blocks when it can corrupt money, stock
+or stored data, overflow, reach the server as invalid input, bypass authorization
+or crash the service. When the verdict depends on a range the documents do not
+settle, the reviewer asks the user one short question per decision in the final
+response, uses `NEEDS_DECISION` when no other blocker remains, and finishes the rest
+of the review.
 
 **Tests.** Add a regression test for a reproduced defect; reuse existing tests that
 already cover it; use mutation testing only for a critical boundary whose test
@@ -234,17 +247,18 @@ contract with ordered `stages` instead of `reviewer` and `maxRounds`:
   "taskId": "T-42",
   "scope": "User API request eligibility; retain the existing normal-ID behavior.",
   "criteria": [
-    { "id": "valid-user", "outcome": "Only valid user IDs cause an API request; normal IDs retain existing behavior." }
+    { "id": "valid-user", "outcome": "Only valid user IDs cause an API request." },
+    { "id": "operational-impact", "outcome": "Signed-in users can still submit valid requests. An expired session can be renewed by signing in again." }
   ],
   "stages": [
-    { "id": "first", "label": "First review", "reviewer": { "provider": "codex", "model": "your-review-model" }, "maxRounds": 3 },
+    { "id": "first", "label": "First review", "reviewer": { "provider": "codex", "model": "your-review-model" }, "maxRounds": 8 },
     { "id": "final", "label": "Final review", "reviewer": { "provider": "codex", "model": "your-review-model" }, "maxRounds": 2 }
   ]
 }
 ```
 
 - One to five stages, each with a unique ID, a label of up to 80 characters, a
-  reviewer and `maxRounds` (1..10, default 3). They are frozen with the shared
+  reviewer and `maxRounds` (1..10, shared default budget above). They are frozen with the shared
   scope and criteria.
 - Stages review in order. The current stage is the first one that has not
   passed; a round for another stage is rejected (`feedback_stage_not_current`,
@@ -270,8 +284,7 @@ contract with ordered `stages` instead of `reviewer` and `maxRounds`:
   round's stage, so a stage can record its review after the next stage started.
 
 Generated project instructions, role prompts and review/dispatch prompts carry
-this response rule after explicit install/update. Older installed projects do not
-receive it just because the development repository changed. Free-form model
+this response rule after an explicit install, update or migrate. Free-form model
 adherence is guidance; structural enforcement applies to an activated feedback
 contract and does not authenticate the meaning or truth of supplied evidence.
 
@@ -317,17 +330,29 @@ permission to release.
   "reviewer": { "provider": "codex", "model": "your-review-model" },
   "scope": "User API request eligibility; retain the existing normal-ID behavior.",
   "criteria": [
-    { "id": "valid-user", "outcome": "Only valid user IDs cause an API request; normal IDs retain existing behavior." }
+    { "id": "valid-user", "outcome": "Only valid user IDs cause an API request." },
+    { "id": "operational-impact", "outcome": "Signed-in users can still submit valid requests. An expired session can be renewed by signing in again." }
   ],
-  "maxRounds": 3
+  "maxRounds": 10
 }
 ```
 
-`maxRounds` defaults to 3 and accepts 1..10. There is no measured claim that three
-is optimal. The entire contract, including reviewer, scope and budget, is frozen;
+`maxRounds` defaults to 10 and accepts 1..10. The entire contract, including reviewer, scope and budget, is frozen;
 `start` returns `contractDigest` for subsequent rounds. One contract per task:
 another review ID cannot reset the budget. Exact repeated start/submit operations
 are idempotent; conflicting payloads fail. Keep the review ID across sessions.
+
+For each new single or staged review, the `operational-impact` criterion records
+the supported workflow, what a refusal does to it, and a workaround available
+to the operator or why none exists. If the change has no rejection path, a
+short explanation is sufficient. A new start event records the impact policy
+version. Previously frozen contracts keep their criteria, digests and evidence
+format, including ones that already used the name `operational-impact`.
+Use a current writer for new reviews. If an older writer records a round
+without the required evidence, the current CLI identifies that round as a
+history error. It preserves the ledger and permits unrelated reviews to
+continue. The same assessment belongs in a human review conducted without
+the CLI.
 
 ## Round format
 
@@ -368,11 +393,46 @@ Example of a finding (inside `findings`):
   "requiredOutcome": "Only a valid userId permits the request.",
   "acceptanceCriteria": [
     { "id": "absent-id", "outcome": "null/undefined IDs cause zero API calls." },
-    { "id": "valid-id", "outcome": "Normal IDs retain existing behavior." }
+    { "id": "impact-refusal", "outcome": "An expired session stops submission until the user signs in again." },
+    { "id": "normal-input-control", "outcome": "A signed-in user submits the same request once successfully." }
   ],
   "implementationHint": "Consider a guard or separated call condition; the worker chooses."
 }
 ```
+
+Each finding in a new review includes exactly one operational impact check.
+Use `impact-preserved` when the outcome maintains normal work or has no
+rejection path. Use `impact-refusal` when the required outcome denies an
+input. Use `impact-conflict` when an integrity requirement and the continued
+processing of supported input call for incompatible outcomes. Describe what
+happens to the operator and whether they can recover in that check.
+
+For a refusal or conflict add a separate `normal-input-control` acceptance
+check. Pair the rejection boundary with a representative supported input
+when applicable. For example, a test proving that 121 characters produces
+zero labels cannot establish that a many-item order is still fulfilled.
+Check issuance and the actual registered and printed strings on a synthetic
+many-item order. A shared shortened string is an option to present to the
+owner when the original requirement permits it. Keep documented authorization,
+safety and data-integrity boundaries in the comparison.
+
+At every round, including closure of an earlier finding, inspect refusals
+introduced by the actual revision. For a passed `operational-impact` result,
+use an evidence entry beginning with `normal-input-control:` and the
+observed supported outcome. Where no refusal applies, `no-rejection-path:`
+and a source-based reason suffice. A negative boundary result alone leaves
+the operational check unverified. Evidence and applicability are declared by
+the reviewer.
+
+Request `NEEDS_DECISION` when a required remedy would stop supported work and
+the owner has not selected a tradeoff. For an in-scope unresolved choice, use
+a blocking finding (or an evidenced regression) with the owner's pending
+outcome on the `operational-impact` criterion marked `unverified`. Record the
+actual observed failure and available alternatives in the evidence. If a
+conflict first becomes apparent on recheck, mark the original resolution
+`disputed` with the failed control. The ordinary owner resume procedure can
+authorize one recheck within the same frozen criteria and remaining budget.
+A change to the frozen scope belongs in a `risk-escalation` decision.
 
 Severity is `low`, `medium`, `high` or `critical`. Blocking findings must refer to
 an original contract criterion. Nonblocking findings can use `criterionId: null`.

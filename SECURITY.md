@@ -9,21 +9,21 @@ leerness is a **powerful CLI harness** (child_process, git, external AI CLIs, au
 
 ## 설계 원칙 / Design principles
 
-- **런타임 의존성 0** — `npm audit` 취약점 0. / Zero runtime dependencies.
+- **런타임 의존성 0** — 설치되는 의존성 패키지가 없음. / Zero runtime dependencies.
 - **postinstall 없음** — 설치만으로 코드가 실행되지 않음. / No postinstall scripts.
-- **변경 전 자동 백업** — 모든 메타파일 변경 전 `.leerness/archive/` 에 백업. / Auto-backup before any change.
+- **설치·마이그레이션 전 백업** — `init`/`migrate` 는 기존 지침·상태 파일을 덮어쓰기 전에 `.leerness/archive/` 에 백업. / Install and migrate back up existing instruction and state files first.
 - **동의 없는 자동 호출 금지** — 사용자 동의 없이 외부 LLM/API/CLI 를 자동 호출하지 않음. / Never auto-calls external LLMs/APIs/CLIs without consent.
 
 ## 권한 표면 / Capability surface
 
 | 영역 / Area | 위험 / Risk | 설명 / What | opt-out |
 |---|---|---|---|
-| filesystem | 🟢 low | `.leerness/` 메타파일 생성·갱신, 변경 전 백업. 소스코드 직접 수정 안 함. | 핵심 동작 (백업으로 보호) |
-| network | 🟢 low | `update --check` 의 npm 최신 버전 비교만. 외부 URL 자동 fetch 안 함. | `LEERNESS_OFFLINE=1` |
+| filesystem | 🟢 low | `.leerness/` 메타파일과 프로젝트 루트의 에이전트 지침·설정 파일(`AGENTS.md`, `CLAUDE.md`, `README.md` 의 Leerness 구역, `.gitignore`, `.gitattributes`, `.mcp.json`, `.claude/` `.cursor/` `.github/` `.agents/` 어댑터, `leerness.html`) 생성·갱신, 변경 전 백업. 소스코드 직접 수정 안 함. | 핵심 동작 (백업으로 보호) · 최소 설치: `leerness init . --minimal` |
+| network | 🟢 low | 기본 동작은 `update --check` 의 npm 최신 버전 조회뿐. `release publish`/`sync-main`, `api-skill add <url>`, `web` 등은 명시 실행 시에만 네트워크 사용. | `LEERNESS_OFFLINE=1` |
 | childProcess | 🟡 medium | git(명시 명령 시), `npm test`(verify-code), 외부 CLI `--version` 감지. | verify 계열 한정 · 외부 CLI 는 opt-in |
-| externalAgents | 🟡 medium | `agents dispatch/multi` — 기본은 명령 텍스트만 생성, `multi --execute` 시 실제 spawn. | `LEERNESS_ENABLE_*` 미설정 시 비활성 (기본 off) |
+| externalAgents | 🟡 medium | `agents dispatch`는 명령을 준비하고 `multi --execute`와 `agents bench`는 외부 CLI를 실행할 수 있다. Codex benchmark 쓰기는 실행 직전에 작업별 서명, 쓰기 등급, 모델 고정을 확인하고 작업공간 샌드박스를 지정한다. [승인 경계](docs/agent-bench-output.md#codex-workspace-writes) | `LEERNESS_ENABLE_*` 미설정 시 비활성 (기본 off) |
 | automationBridges | 🔴 high | `web`(playwright)/`pc`(robotjs)/`lsp`(typescript) — opt-in 의존성. `pc` 는 마우스/키보드 제어. | 의존성 미설치 시 비활성 (기본 off) |
-| claudeHook | 🟢 low | `init` 시 `.claude/settings.local.json` 에 SessionStart hook(`update --check`) 설치. | `leerness init . --no-auto-update` |
+| claudeHook | 🟢 low | `init` 시 `.claude/settings.local.json` 에 SessionStart hook 2개(`update --check`, 컨텍스트를 주입하는 `hook session-start`) 설치. Git pre-commit 훅은 `init --enforce` 또는 `enforce install`로 선택 설치하며, 설치한 훅은 최근 24시간 내 `handoff --record`를 요구함. | `leerness init . --no-auto-update --no-enforce` · 설치 후 해제: `leerness enforce remove` |
 
 ## ⚠ 주의해서 쓸 명령 / Use with caution
 
@@ -31,13 +31,12 @@ leerness is a **powerful CLI harness** (child_process, git, external AI CLIs, au
 
 | 명령 / Command | 동작 / Action |
 |---|---|
-| `init` | `.leerness/` 50+ 파일 + `.claude` hook 생성 (변경 전 백업) |
+| `init` | `.leerness/` 50+ 파일 + 루트 지침·설정 파일 + `.claude` hook + 선택한 경우 Git pre-commit 훅 생성 (변경 전 백업) |
 | `update --yes` | 자동 마이그레이션 — 메타파일 갱신 |
 | `agents multi --execute` | 외부 AI CLI 실제 spawn (병렬) |
 | `release publish` / `sync-main` | git push + npm publish + GitHub release |
 | `pc <click|type>` | 마우스/키보드 제어 (robotjs, full 권한) |
 | `web <...>` | 헤드리스 브라우저 자동화 (playwright) |
-| `setup-agents` | 외부 CLI 활성화 + 자동 설치 시도 |
 
 ## 권장 도입 방식 / Recommended adoption
 

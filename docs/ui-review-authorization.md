@@ -1,4 +1,4 @@
-# Signed UI review proof checks (RB-03D1)
+# Signed UI review proof checks
 
 `lib/ui-review-authorization.js` checks that a signature covers an exact retained UI review target, the live owner/control record, and a bounded validity period. It uses `ui-review-target` and `ui-review-run-context` to re-read the existing records. It creates no files, refs, approval records, network requests, model executions, or production keys.
 

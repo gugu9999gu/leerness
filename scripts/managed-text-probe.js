@@ -133,6 +133,164 @@ test('publication failure preserves the predecessor and consumes the attempt', (
 test('real CLI add and update preserve multilingual cells and suffix', () => {
   const f = fixture();success(add(f));success(call(f, ['task', 'update', 'T-0001', '--next', sample]));const text = fs.readFileSync(f.file, 'utf8');assert.ok(text.includes(sample));assert.ok(text.includes('사용자 메모: ' + sample));assert.ok(text.includes('추가 항목'));
 });
+const exactSuffixes = [
+  '\r\n\r\n## User notes\r\n한글 원문과 Markdown 공백  \r\n\n마지막 줄  \r\n\r\n',
+  '\n\n## User notes\nLF text  \n\n\n',
+  '\r\n\r\n## User notes\r\nEOF newline 없는 사용자 원문  ',
+  '## User notes\nNo leading blank line or final newline',
+  '\n\n| User | Value |\r\n|---|---|\r\n| note | keep  |\n',
+];
+function assertExactSuffix(f, suffix) {
+  const listed = call(f, ['task', 'list', '--all']);
+  success(listed);
+  const rows = JSON.parse(listed.stdout).tasks, row = rows[rows.length - 1];
+  assert.ok(row && row.id, listed.stdout);
+  const bytes = fs.readFileSync(f.file), at = bytes.indexOf(Buffer.from(`| ${row.id} |`));
+  const end = bytes.indexOf(10, at);
+  assert.ok(at >= 0 && end >= 0, bytes.toString('utf8'));
+  assert.deepStrictEqual(bytes.subarray(end + 1), Buffer.from(suffix));
+  return rows;
+}
+test('real CLI first update and retry preserve every user suffix byte', () => {
+  for (const suffix of exactSuffixes) {
+    const f = fixture(header + '| T-0001 | planned | original request | source | next | 2026-09-21 |\n' + suffix);
+    success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+    assertExactSuffix(f, suffix);
+    const first = fs.readFileSync(f.file);
+    success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+    assertExactSuffix(f, suffix);
+    assert.deepStrictEqual(fs.readFileSync(f.file), first);
+  }
+});
+test('real CLI first add after a header-only table preserves every user suffix byte', () => {
+  for (const suffix of exactSuffixes) {
+    const f = fixture(header + suffix);
+    success(add(f));
+    assertExactSuffix(f, suffix);
+  }
+});
+test('real CLI LF table without a suffix keeps its existing rendering contract', () => {
+  const f = fixture(header + '| T-0001 | planned | original request | source | next | 2026-09-21 |\n');
+  success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+  assertExactSuffix(f, '');
+  const text = fs.readFileSync(f.file, 'utf8');
+  assert.ok(text.startsWith(header));
+  assert.strictEqual(text.split('\n').filter(line => /^\| T-/.test(line)).length, 1);
+  assert.ok(!text.includes('\r'));
+});
+test('real CLI first add without a suffix keeps its existing rendering contract', () => {
+  for (const text of [header, header.trimEnd()]) {
+    const f = fixture(text);
+    success(add(f));
+    assertExactSuffix(f, '');
+    assert.ok(fs.readFileSync(f.file, 'utf8').startsWith(header));
+  }
+});
+test('real CLI empty-table boundaries use the complete reader header', () => {
+  for (const text of [
+    '| ID | Status |\n|---|---|---|---|---|---|\n\nUser text  \r\n',
+    '| ID | Status | Request | Evidence | Next Action | Updated |\n|---|---|\n\nUser text  \r\n',
+  ]) {
+    const f = fixture(text), before = state(f.file), result = add(f);
+    assert.notStrictEqual(result.status, 0);
+    assert.deepStrictEqual(state(f.file), before);
+  }
+  const prefix = '# Earlier user notes\r\n| ID | Status |\r\n|---|---|---|---|---|---|\r\nKeep this text  \r\n\r\n';
+  const suffix = '\r\n\r\n## User notes\r\nKeep final spaces  ';
+  const f = fixture(prefix + header + suffix);
+  success(add(f));
+  assertExactSuffix(f, suffix);
+  assert.ok(fs.readFileSync(f.file, 'utf8').startsWith(prefix + header));
+});
+test('real CLI header-only BOM and CRLF keep the original user suffix bytes', () => {
+  const suffix = '\r\n\r\n## User notes\r\nKeep final spaces  \r\n\r\n';
+  const f = fixture('\uFEFF' + header.replace(/\n/g, '\r\n') + suffix);
+  success(add(f));
+  assertExactSuffix(f, suffix);
+  assert.ok(fs.readFileSync(f.file).subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])));
+});
+const customTaskHeaders = [
+  '| 작업 ID | 상태 | 요청 | 근거 | 다음 행동 | 갱신 |\n|---|---|---|---|---|---|\n',
+  '| Key | Phase | Summary | Proof | Follow-up | Date |\r\n|---|---|---|---|---|---|\r\n',
+];
+test('real CLI preserves supported localized and custom row-table headers and prefix', () => {
+  const prefix = '# User prefix\r\n사용자가 쓴 원문과 공백  \r\n\r\n';
+  const suffix = '\r\n\r\n## User notes\r\nNo final newline  ';
+  for (const tableHeader of customTaskHeaders) {
+    const f = fixture(prefix + tableHeader + '| T-0001 | planned | original request | source | next | 2026-09-21 |\n' + suffix);
+    success(call(f, ['task', 'list', '--all']));
+    success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+    assertExactSuffix(f, suffix);
+    assert.ok(fs.readFileSync(f.file, 'utf8').startsWith(prefix + tableHeader.trimEnd() + '\n'));
+  }
+});
+test('real CLI preserves a BOM immediately before a supported table header', () => {
+  const suffix = '\r\n\r\n## User notes\r\nKeep final spaces  \r\n';
+  const englishHeader = header.slice(header.indexOf('| ID |'));
+  for (const tableHeader of [englishHeader, ...customTaskHeaders]) {
+    const f = fixture('\uFEFF' + tableHeader + '| T-0001 | planned | original request | source | next | 2026-09-21 |\n' + suffix);
+    success(call(f, ['task', 'list', '--all']));
+    success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+    assertExactSuffix(f, suffix);
+    assert.ok(fs.readFileSync(f.file, 'utf8').startsWith('\uFEFF' + tableHeader.trimEnd() + '\n'));
+  }
+});
+const referenceHeader = header.slice(header.indexOf('| ID |'));
+test('real CLI update, retry and add keep a localized task table separate from later reference tables', () => {
+  const prefix = '# User prefix\r\nOriginal owner text  \r\n\r\n';
+  const notes = '\r\n\r\n## User reference\r\n' + referenceHeader
+    + '| note | kept | original | user | body | end |\r\n\r\nKeep this ending  ';
+  for (const tableHeader of customTaskHeaders) {
+    const f = fixture(prefix + tableHeader + '| T-0001 | planned | original request | source | next | 2026-09-21 |\n' + notes);
+    const expectedIds = ['T-0001'];
+    const verify = () => {
+      const rows = assertExactSuffix(f, notes), text = fs.readFileSync(f.file, 'utf8');
+      assert.deepStrictEqual(rows.map(row => row.id).sort(), [...expectedIds].sort());
+      for (const id of expectedIds) assert.strictEqual(text.split(`| ${id} |`).length - 1, 1);
+      assert.strictEqual(text.split(notes).length - 1, 1);
+      assert.ok(text.startsWith(prefix + tableHeader.trimEnd() + '\n'));
+    };
+    success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+    verify();
+    const first = fs.readFileSync(f.file);
+    success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+    verify();
+    assert.deepStrictEqual(fs.readFileSync(f.file), first);
+    const added = add(f);
+    success(added);
+    expectedIds.push(JSON.parse(added.stdout).id);
+    verify();
+  }
+});
+test('real CLI keeps earlier reference tables and owner text above the actual task header', () => {
+  const prefix = '# User reference\r\n' + referenceHeader
+    + '| note | kept | original | user | body | end |\r\n\r\nOwner text between tables  \r\n\r\n';
+  const suffix = '\r\n\r\n## User notes\r\nKeep trailing spaces  ';
+  for (const tableHeader of [referenceHeader, ...customTaskHeaders]) {
+    const f = fixture(prefix + tableHeader + '| T-0001 | planned | original request | source | next | 2026-09-21 |\n' + suffix);
+    success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+    const rows = assertExactSuffix(f, suffix);
+    assert.strictEqual(rows.length, 1);
+    assert.ok(fs.readFileSync(f.file, 'utf8').startsWith(prefix + tableHeader.trimEnd() + '\n'));
+  }
+});
+test('real CLI first add keeps later reference tables in the empty-table user suffix', () => {
+  const suffix = '\r\n\r\n## User notes before reference\r\n' + referenceHeader
+    + '| note | kept | original | user | body | end |\r\n\r\nFinal owner text  ';
+  const f = fixture(header + suffix);
+  success(add(f));
+  assert.strictEqual(assertExactSuffix(f, suffix).length, 1);
+});
+test('real CLI retains legacy nonstandard and omitted row-table rendering', () => {
+  const suffix = '\r\n\r\n## User notes\r\nKeep final spaces  ';
+  const legacy = '# User prefix\r\n| Key | Value |\n|---|---|\n';
+  for (const tableHeader of [legacy, '']) {
+    const f = fixture(tableHeader + '| T-0001 | planned | original request | source | next | 2026-09-21 |\n' + suffix);
+    success(call(f, ['task', 'update', 'T-0001', '--next', 'updated step']));
+    assert.strictEqual(assertExactSuffix(f, suffix).length, 1);
+    if (tableHeader) assert.ok(fs.readFileSync(f.file, 'utf8').startsWith(legacy));
+  }
+});
 test('real CLI retains an existing BOM and its table rendering policy', () => {
   const f = fixture('\uFEFF' + original.replace(/\n/g, '\r\n'));success(add(f));const bytes = fs.readFileSync(f.file);assert.ok(bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])));assert.ok(bytes.toString('utf8').includes(sample));
 });

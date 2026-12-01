@@ -2,7 +2,7 @@
 'use strict';
 require('./temp-cleanup').trackTemp(module); // T-0357: records this run's temp folders; the runner that started it removes them after a clean exit
 
-// Loop guard (.leerness/loop-guard-design-20261025.md section 7.1): rows LG1-LG7, LG9, LG10, LG12 (U1a) and LG8, LG11 (U1b).
+// Loop guard behavior checks LG1 through LG18.
 // Every row runs real CLI processes in temp repositories (never the package root), passes --path and cwd, and starts from a clean
 // environment. A crashed child (stack, engine error text, signal, spawn error) is a HARNESS-ERROR (exit 3), never an assertion result. So is an
 // exit 1 whose whole response (stdout and stderr) holds an error line that is not one of the loop's own diagnostics (or the one the call said
@@ -100,7 +100,7 @@ const row = (id, title, fn) => { rows[id] = { title, fn }; };
 // ---- exact texts (design 4.3), both languages
 const X = {
   en: {
-    open: (id, s) => `LOOP ${id} opened: "${s}" (cap 3). After each completed failed cycle: leerness loop round ${id} --spot <key>`,
+    open: (id, s) => `LOOP ${id} opened: "${s}" (cap 10). After each completed failed cycle: leerness loop round ${id} --spot <key>`,
     round: (id, n, spot, k) => `LOOP ${id} round ${n} of 3 recorded (spot ${spot}). ${k} left before STOP.`,
     stop: (id, s, why) => [`LOOP STOP ${id} "${s}": ${why}. Owner decision required; a project rule is not a decision.`, 'Stop work on this subject, continue other authorized work, show the owner this card and record the answer with leerness loop decide.'],
     why: 'round 3 of 3',
@@ -111,7 +111,7 @@ const X = {
     extended: 'LOOP L-0001 extended by 1 (cap 4). Owner quote recorded.', passed: 'LOOP L-0001 closed: passed at round 4 of 4.', cut: 'LOOP L-0002 closed: cut. Owner quote recorded.',
   },
   ko: {
-    open: (id, s) => `LOOP ${id} 열림: "${s}" (한도 3회). 끝난 실패 회차마다: leerness loop round ${id} --spot <key>`,
+    open: (id, s) => `LOOP ${id} 열림: "${s}" (한도 10회). 끝난 실패 회차마다: leerness loop round ${id} --spot <key>`,
     round: (id, n, spot, k) => `LOOP ${id} ${n}/3회 기록 (spot ${spot}). STOP 까지 ${k}회 남음.`,
     stop: (id, s, why) => [`LOOP STOP ${id} "${s}": ${why}. 소유자 결정이 필요합니다. 프로젝트 룰은 결정이 아닙니다.`, '이 주제의 작업을 멈추고 다른 승인된 작업을 계속하며, 이 카드를 소유자에게 보여 주고 답을 leerness loop decide 로 기록하세요.'],
     why: '3/3회 도달',
@@ -158,6 +158,7 @@ row('LG1', 'Grammar', () => {
 function lg2(lang) {
   const x = X[lang], o = { lang }, dir = repo(`lg2-${lang}`), S = 'Release gate checker', j = (...a) => loop(dir, [...a, '--json'], o).json;
   same(`${lang}: open exits 0 with the exact opened line`, loop(dir, ['open', S], o), 0, [x.open('L-0001', S)]);
+  seedLegacyLoops(dir, [S]);
   same(`${lang}: round 1 exits 0 with the exact round line`, loop(dir, ['round', 'L-0001', '--spot', 'checker:regex', '--findings', '4'], o), 0, [x.round('L-0001', 1, 'checker:regex', 2)]);
   check(`${lang}: counted is 1 after round 1`, j('status', 'L-0001')?.loops?.[0]?.counted === 1);
   same(`${lang}: round 2 exits 0 with the exact round line`, loop(dir, ['round', 'L-0001', '--spot', 'checker:classify', '--findings', '2'], o), 0, [x.round('L-0001', 2, 'checker:classify', 1)]);
@@ -199,7 +200,7 @@ row('LG3', 'Shared and non-blocking', () => {
 // ---- LG4 (stress, not proof)
 row('LG4', 'Concurrency (stress)', async () => {
   const main = repo('lg4'), wt = worktree(main, 'wt4');
-  check('fixture: open', loop(main, ['open', 'stress subject']).status === 0);
+  seedLegacyLoops(main, ['stress subject']);
   const rev = readLedger(ledgerFile(main)).rev;
   const done = await Promise.all(['s1', 's2', 's3', 's4', 's5', 's6'].map((s, i) => loopAsync(i % 2 ? wt : main, ['round', 'L-0001', '--spot', s])));
   const results = done.map(r => classify(r.argv, r));
@@ -213,6 +214,7 @@ row('LG4', 'Concurrency (stress)', async () => {
 row('LG5', 'Decisions', () => {
   const dir = repo('lg5'), j = (argv, o) => loop(dir, [...argv, '--json'], o);
   const open = s => j(['open', s]).json?.loop?.id || 'L-0001', rnd = (id, spot) => j(['round', id, '--spot', spot]), dec = (id, ...a) => j(['decide', id, ...a]);
+  seedLegacyLoops(dir, ['alpha']);
   const A = open('alpha');
   let r = dec(A, '--choice', 'extend', '--add', '1', '--quote', 'q');
   check('extend on an open loop: exit 1 loop_not_stopped', is(r, 1, 'loop_not_stopped'), r.text);
@@ -271,7 +273,7 @@ row('LG6', 'Repeat and navigation', () => {
   loop(dir, ['round', 'L-0001', '--spot', 's1']); loop(dir, ['round', 'L-0001', '--spot', 's1']);   // the exact REPEAT and existing lines, en and ko, are judged by LG9
   let r = j(['open', '  RELEASE   gate ']);
   check('the json says existing, same id, and no loop was created', r.status === 0 && r.json?.existing === true && r.json?.loop?.id === 'L-0001' && readLedger(ledgerFile(dir)).loops.length === 1, r.text);
-  loop(dir, ['round', 'L-0001', '--spot', 's2']);
+  loop(dir, ['round', 'L-0001', '--spot', 's1']);
   r = loop(dir, ['open', 'release gate']);
   check('open with a stopped loop subject exits 3 with that loop card', r.status === 3 && lines(r).includes('LOOP CARD L-0001 - owner decision required'), r.text);
   check('no loop was created', readLedger(ledgerFile(dir)).loops.length === 1);
@@ -287,6 +289,26 @@ const emptyLoop = n => ({ id: `L-${String(n).padStart(4, '0')}`, subject: `s${n}
 const mkRound = (n, extra) => ({ n, at: TS, result: 'no-go', spot: `s${n}`, findings: null, note: null, overCap: false, ...extra });
 const stoppedLoop = (n, stored) => ({ ...emptyLoop(n), state: 'stopped', stop: { reason: 'cap_reached', round: 3 }, rounds: Array.from({ length: stored }, (_, i) => mkRound(i + 1, { overCap: i >= 3 })) });
 const seed = (dir, loops, edit) => { const v = ledgerV1(loops); if (edit) edit(v); fs.mkdirSync(ledgerDir(dir), { recursive: true }); fs.writeFileSync(ledgerFile(dir), JSON.stringify(v, null, 1) + '\n'); };
+function seedLegacyLoops(dir, subjects) {
+  seed(dir, subjects.map((subject, i) => ({ ...emptyLoop(i + 1), subject, subjectKey: subject.toLowerCase() })));
+}
+row('LG19', 'New ten-round budgets alongside frozen legacy budgets', () => {
+  const dir = repo('lg19');
+  seedLegacyLoops(dir, ['older']);
+  const open = subject => loop(dir, ['open', subject, '--json']).json.loop;
+  check('old loop keeps its frozen cap', open('older').cap === 3);
+  for (const [subject, last, verdict] of [['early pass', 8, 'go'], ['budget exhausted', 10, 'no-go']]) {
+    const item = open(subject);
+    check('new loop opens with ten rounds', item.cap === 10);
+    for (let n = 1; n <= last; n++) {
+      const result = n === last ? verdict : 'no-go';
+      const options = result === 'go' ? ['--result', 'go'] : ['--spot', 'check-' + n];
+      const r = loop(dir, ['round', item.id, ...options, '--json']);
+      check(subject + ' round ' + n, r.status === (n === 10 ? 3 : 0));
+      if (n === last) check(subject + ' outcome', result === 'go' ? r.json?.loop?.outcome === 'passed' : r.json?.reason === 'cap_reached', r.text);
+    }
+  }
+});
 row('LG7', 'Ledger safety', () => {
   const dir = repo('lg7'), ledger = ledgerFile(dir);
   fs.mkdirSync(path.dirname(ledger), { recursive: true });
@@ -384,6 +406,7 @@ row('LG8', 'Surfaces and absence', () => {
   check('absent: json loopGuard is absent, with no loops and no error', [sNone.hjson, sNone.cjson].every(r => r.json?.loopGuard?.state === 'absent' && r.json.loopGuard.error === null && r.json.loopGuard.open.length === 0 && r.json.loopGuard.stopped.length === 0), JSON.stringify(sNone.hjson.json?.loopGuard));
   check('absent: nothing was created under the git common dir', !fs.existsSync(path.join(commonDir(none), 'leerness')));
   const dir = repo('lg8'), Q = 'q'.repeat(45), clip40 = 'q'.repeat(40) + '…', go = (...a) => loop(dir, a);
+  seedLegacyLoops(dir, ['stopped subject', 'open subject', 'extended subject']);
   go('open', 'stopped subject'); for (const s of ['a', 'b', 'c']) go('round', 'L-0001', '--spot', s);
   go('open', 'open subject'); go('round', 'L-0002', '--spot', 'x');
   go('open', 'extended subject'); for (const s of ['a', 'b', 'c']) go('round', 'L-0003', '--spot', s);
@@ -425,6 +448,7 @@ row('LG8', 'Surfaces and absence', () => {
 function lg9(lang) {
   const dir = repo(`lg9-${lang}`), o = { lang }, outs = [], res = {};
   const go = (name, argv, expect) => { const r = loop(dir, argv, { ...o, expect }); outs.push(r.text); if (name) res[name] = r; return r; };
+  seedLegacyLoops(dir, ['ascii subject', 'second subject']);
   go('', ['open', 'ascii subject']); go('', ['round', 'L-0001', '--spot', 's1', '--findings', '2', '--note', 'first']);
   go('rep', ['round', 'L-0001', '--spot', 's1', '--findings', '1']); go('existing', ['open', 'ASCII  subject']);
   go('', ['round', 'L-0001', '--spot', 's2']); go('status', ['status']); go('', ['status', 'L-0001']);
@@ -475,6 +499,8 @@ row('LG10', 'Observation-only', () => {
   const LIB = path.resolve(__dirname, '..', 'lib'), GATEWAY = ['portable-process.js', 'git.js', 'state-git.js'].map(f => path.join(LIB, f)), IO = path.join(LIB, 'io.js'), LOOPJS = path.join(LIB, 'loop-guard.js');   // io.js: the shared write primitive
   const SYS = process.env.SystemRoot || process.env.WINDIR || '', WHERE = path.join(SYS, 'System32', 'where.exe'), PS = path.join(SYS, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const at = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase(), real = d => fs.realpathSync.native(d);
+  const topologyLimit = win ? 15000 : 5000;
+  const locatorLimit = 5000, replaceLimit = 30000;
   const REV = ['--no-optional-locks', '-C', '<root>', 'rev-parse', '--path-format=absolute', '--is-bare-repository', '--is-inside-git-dir', '--show-toplevel', '--git-dir', '--git-common-dir'];
   const spec = (() => {   // the gateway's own builders of its two refusal helpers: the expected helper argv is what the gateway builds, not a phrase
     const f = path.join(LIB, 'portable-process.js'), m = { exports: {} };
@@ -488,8 +514,12 @@ row('LG10', 'Observation-only', () => {
     const from = (x, files) => !!x.frames[0] && files.some(f => at(x.frames[0], f)), isGit = x => /^git(\.exe)?$/i.test(path.basename(x.file));
     const exact = x => (isGit(x) ? x.argv.length === REV.length && x.argv.every((a, i) => (REV[i] === '<root>' ? at(a, root) : a === REV[i])) : win && at(x.file, WHERE) ? x.argv.join() === 'git' : true);
     const refusal = !helper || (!!last && at(last.file, process.execPath) && at(last.argv[last.argv.length - 1], helper.src) && JSON.stringify(last.argv) === JSON.stringify(helper.build(last.argv[last.argv.length - 1]).args));
+    const bounded = calls.every(x => {
+      const limit = replace(x) ? replaceLimit : win && at(x.file, WHERE) ? locatorLimit : topologyLimit;
+      return Number.isInteger(x.timeout) && x.timeout > 0 && x.timeout <= limit;
+    });
     return [['provenance', calls.every(x => from(x, replace(x) ? [IO] : GATEWAY))], ['count', gw.length <= 2 && (n === null || gw.length === n)], ['argv', gw.every(exact) && refusal],
-      ['timeout', gw.every(x => x.timeout > 0 && x.timeout <= 5000) && calls.filter(replace).every(x => x.timeout > 0 && x.timeout <= 30000)]].filter(([, ok]) => !ok).map(([d]) => d);
+      ['timeout', bounded]].filter(([, ok]) => !ok).map(([d]) => d);
   };
   const wr = repo('lg10-write'), hide = fs.mkdtempSync(path.join(arena, 'no-git-')), shimDir = fs.mkdtempSync(path.join(arena, 'shim-')), noWin = fs.mkdtempSync(path.join(arena, 'no-where-'));
   const envKey = re => Object.keys(process.env).find(k => re.test(k)), pk = envKey(/^path$/i) || 'PATH', noWinEnv = win ? { [envKey(/^systemroot$/i) || 'SystemRoot']: noWin, [envKey(/^windir$/i) || 'windir']: noWin } : {};
@@ -505,8 +535,8 @@ row('LG10', 'Observation-only', () => {
     for (const d of ['provenance', 'count', 'argv', 'timeout']) check(`loop ${label}: launch ${d}`, !f.includes(d), JSON.stringify(calls));
     check(`loop ${label}: ${code ? 'exit 1 loop_ledger_unavailable' : 'exit 0'}`, code ? r.status === 1 && /^loop_ledger_unavailable:/.test(r.json?.code || '') : r.status === 0, r.text);
   }
-  const root = real(wt), mk = (file, argv, frame, timeout = 5000) => ({ file, argv, timeout, frames: [frame] }), node = argv => mk(process.execPath, argv, GATEWAY[0]), replaceCall = mk(PS, ['-Command', '[IO.File]::Replace(...)'], IO, 30000);
-  const gitCall = mk(win ? path.join(path.dirname(process.execPath), 'git.exe') : 'git', REV.map(a => (a === '<root>' ? root : a)), GATEWAY[0]), norm = [...(win ? [mk(WHERE, ['git'], GATEWAY[0])] : []), gitCall];
+  const root = real(wt), mk = (file, argv, frame, timeout = topologyLimit) => ({ file, argv, timeout, frames: [frame] }), node = argv => mk(process.execPath, argv, GATEWAY[0]), replaceCall = mk(PS, ['-Command', '[IO.File]::Replace(...)'], IO, replaceLimit);
+  const gitCall = mk(win ? path.join(path.dirname(process.execPath), 'git.exe') : 'git', REV.map(a => (a === '<root>' ? root : a)), GATEWAY[0]), norm = [...(win ? [mk(WHERE, ['git'], GATEWAY[0], locatorLimit)] : []), gitCall];
   const swap = p => norm.map((c, i) => (i === norm.length - 1 ? { ...c, ...p } : c)), helped = argv => [...norm.slice(0, -1), node(argv)], marker = { file: process.execPath, argv: ['-e', '/* [IO.File]::Replace */'], timeout: 5000, frames: [LOOPJS] };
   for (const [label, calls, c] of [['the contract launches', norm, {}], ['a shim target (a node script) launched by the gateway', swap({ file: process.execPath, argv: ['cli.js', ...gitCall.argv] }), {}], ['the gateway refusal helper after a missing git', helped(spec._unresolvedCommandSpec('git').args), { helper: HU, n: norm.length }],
     ['the unsupported-shim refusal', helped(spec._unsupportedShimSpec(HS.src).args), { helper: HS, n: norm.length }], ['the helper alone when where.exe is absent', [node(spec._unresolvedCommandSpec('git').args)], { helper: HU, n: 1 }], ['the writer replace launch from the write primitive', [...norm, replaceCall], { write: true }]])
@@ -515,6 +545,9 @@ row('LG10', 'Observation-only', () => {
     ['the same marker child in a status chain', [...norm, marker], {}, 'provenance'], ['the writer replace launch inside a status chain', [...norm, replaceCall], {}, 'provenance'], ['a refusal helper that keeps the phrase and runs other code', helped(['-e', 'doAnything(); // command not found on PATH', '--', 'git']), { helper: HU, n: norm.length }, 'argv'],
     ['a git launch with another argv', swap({ argv: [...gitCall.argv, '--other'] }), {}, 'argv'], ['a git launch without a timeout', swap({ timeout: undefined }), {}, 'timeout'], ['a repeated locator launch', [norm[0], ...norm, norm[0]], {}, 'count']])
     check(`the launch checker rejects ${label} (${dim})`, faults(calls, { root, ...c }).includes(dim), faults(calls, { root, ...c }).join());
+  check('rejects topology one millisecond over its platform deadline', faults(swap({ timeout: topologyLimit + 1 }), { root }).includes('timeout'));
+  check('rejects replacement one millisecond over its deadline', faults([...norm, { ...replaceCall, timeout: replaceLimit + 1 }], { root, write: true }).includes('timeout'));
+  if (win) check('rejects the locator one millisecond over its deadline', faults([{ ...norm[0], timeout: locatorLimit + 1 }, gitCall], { root }).includes('timeout'));
   const dry = loop(main, ['round', 'L-0001', '--spot', 'b', '--dry-run', '--json']);
   check('a valid round with --dry-run exits 1 with the dry-run diagnostic', is(dry, 1, 'dry_run_unsupported'), dry.text);
   check('the dry run changed nothing', dirs.map(snap).join() === before.join() && snap(commonDir(main)) === common);
@@ -602,7 +635,7 @@ row('LG11', 'Guidance', () => {
 // ---- LG12
 row('LG12', 'Catalogs and flag isolation', () => {
   const LOOPCMD = 'loop open|round|decide|status [--json]';
-  const desc = { ko: '같은 주제의 반복 검수·수리 회차 기록 (기본 한도 3회) — 모든 worktree 공유, STOP 은 exit 3', en: 'records repeated review or fix rounds on one subject (default cap 3); shared by all worktrees; STOP exits 3' };
+  const desc = { ko: '같은 주제의 반복 검수·수리 회차 기록 (기본 한도 10회) — 모든 worktree 공유, STOP 은 exit 3', en: 'records repeated review or fix rounds on one subject (default cap 10); shared by all worktrees; STOP exits 3' };
   const dir = repo('lg12');
   for (const lang of ['ko', 'en']) {
     const c = run(['commands', '--json', '--path', dir], { cwd: dir, lang }), entry = Object.values(c.json?.categories || {}).flat().find(e => e.cmd === LOOPCMD);
@@ -630,8 +663,8 @@ row('LG13', 'Default read topology', () => {
   const main = repo('lg13'), wt = worktree(main, 'wt13'), nested = path.join(main, 'sub', 'app');
   fs.mkdirSync(path.join(nested, '.leerness'), { recursive: true });
   fs.writeFileSync(path.join(nested, '.leerness', 'HARNESS_VERSION'), '1.36.305\n');
-  const stop = (dir, subject) => { loop(dir, ['open', subject]); for (const spot of ['a', 'b', 'c']) loop(dir, ['round', 'L-0001', '--spot', spot]); };
-  const stopLine = subject => `LOOP STOP L-0001 "${subject}" 3/3 rounds - owner decision required: leerness loop status L-0001`;
+  const stop = (dir, subject) => { loop(dir, ['open', subject]); for (let n = 1; n <= 10; n++) loop(dir, ['round', 'L-0001', '--spot', 'check-' + n]); };
+  const stopLine = subject => `LOOP STOP L-0001 "${subject}" 10/10 rounds - owner decision required: leerness loop status L-0001`;
   const reads = dir => ({ full: run(['handoff', '--path', dir], { cwd: dir }), compact: run(['handoff', '--path', dir, '--compact'], { cwd: dir }), json: run(['handoff', '--path', dir, '--json'], { cwd: dir }) });
   const shows = (label, dir, subject) => {
     const r = reads(dir);
@@ -707,6 +740,7 @@ row('LG16', 'Lock timeout text', () => {
 // ---- LG17: rounds recorded after a STOP are not counted, and they are not hidden: the findings trend includes them and the handoff line says how many
 row('LG17', 'Rounds after the cap', () => {
   const dir = repo('lg17'), go = (...a) => loop(dir, a);
+  seedLegacyLoops(dir, ['capped subject']);
   go('open', 'capped subject');
   for (const [spot, n] of [['a', 9], ['b', 6], ['c', 2], ['d', 30], ['e', 41], ['f', 50]]) go('round', 'L-0001', '--spot', spot, '--findings', String(n));
   const card = lines(loop(dir, ['status', 'L-0001'])), sj = loop(dir, ['status', 'L-0001', '--json']).json?.loops?.[0];
@@ -726,7 +760,7 @@ row('LG18', 'New subject beside a stopped loop', () => {
   const dir = repo('lg18');
   const first = loop(dir, ['open', 'design review'], { lang: 'en' });
   check('fixture: a first open with no stopped loop prints no stopped-loop line', first.status === 0 && !first.text.includes('A stopped loop exists'), first.text);
-  for (const spot of ['a', 'b', 'c']) loop(dir, ['round', 'L-0001', '--spot', spot]);
+  for (let n = 0; n < 3; n++) loop(dir, ['round', 'L-0001', '--spot', 'same-check']);
   const en = loop(dir, ['open', 'design review v19'], { lang: 'en' });
   check('en: the new loop opens and names the stopped one with its card command', en.status === 0 && lines(en).includes('A stopped loop exists: L-0001 "design review". If this is the same work under a new name, do not use this loop; show the owner that card: leerness loop status L-0001'), en.text);
   const ko = loop(dir, ['open', 'design review v20'], { lang: 'ko' });

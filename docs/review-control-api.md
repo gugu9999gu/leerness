@@ -1,6 +1,6 @@
 # Review control: local Git storage and revision CAS
 
-RB-02D implements an opt-in library for a review batch's owner generation and
+An opt-in library (no CLI or MCP command) for a review batch's owner generation and
 snapshot bindings. It reuses the state-path resolver, runtime writer admission,
 Git gateway and existing review-snapshot validator. It does not activate a new
 runtime layout, dispatch a provider, approve a review or authorize cleanup.

@@ -41,11 +41,11 @@ function make(s){return fixture(s,[row(s,'base')],'\nPRIVATE suffix\n',{[s+'.arc
 function run(p,s,kind,mode='cleanup',transport='cli',json=true){
   const config={repo:root,project:p,surface:s,mode};
   const childEnv={...env,NODE_OPTIONS:'--require '+JSON.stringify(hook),LEERNESS_PUBLICATION_FIXTURE:JSON.stringify(config)};
-  const args=kind==='restore'?['memory','restore',s,'recover']:kind==='drop'?[s==='decisions'?'decision':'lesson','drop','base']:[s==='decisions'?'decision':'lesson',s==='decisions'?'add':'save','fresh'];
+  const args=kind==='restore'?['memory','restore',s,'recover', '--archive-group']:kind==='drop'?[s==='decisions'?'decision':'lesson','drop','base']:[s==='decisions'?'decision':'lesson',s==='decisions'?'add':'save','fresh'];
   let input='';
   if(transport==='mcp'){
     const name=kind==='restore'?'leerness_memory_restore':'leerness_'+(s==='decisions'?'decision_':'lesson_')+(kind==='drop'?'drop':s==='decisions'?'add':'save');
-    const fields=kind==='restore'?{surface:s,target:'recover'}:kind==='drop'?{target:'base'}:s==='decisions'?{title:'fresh'}:{text:'fresh'};
+    const fields=kind==='restore'?{surface:s,target:'revive'}:kind==='drop'?{target:'base'}:s==='decisions'?{title:'fresh'}:{text:'fresh'};
     input=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{...fields,path:p,writePolicyJson:policy}}})+'\n';
   }
   const argv=transport==='mcp'?[entry,'mcp','serve','--profile','full']:[entry,...args,'--path',p,'--write-policy-json',policy,...(json?['--json']:[])];

@@ -4,7 +4,7 @@
 
 - **0 runtime dependencies** and **0 install scripts** (`preinstall` / `install` / `postinstall`). `leerness install-safety` asserts both; the release gate fails if either is violated.
 - **UTF-8, no BOM** for every source file.
-- Korean-first comments in `bin/` and `lib/` (the codebase's existing convention).
+- Source comments in `bin/`, `lib/` and `scripts/` are kept to the reasons the code cannot show; do not add explanatory comments (see AGENTS.md).
 - Protected harness files are never deleted — merge, archive, or mark deprecated instead.
 
 ## Test tiers

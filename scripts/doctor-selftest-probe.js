@@ -10,6 +10,48 @@ const { createRequire } = require('node:module');
 const { shouldRunDoctorSelftest, runDoctorSelftest } = require('../lib/doctor-selftest');
 const good = () => ({ pass: 2, total: 2, ok: true, failed: [] });
 
+test('locale selftest allows a slow Windows rewrite and still detects child errors and lost user text', () => {
+  const cp = require('node:child_process');
+  const cli = require('../bin/leerness.js');
+  const scenario = cli._selfTestCases().find(item => item.name.startsWith('언어 전환 병합 (1.36.60'));
+  const original = cp.spawnSync;
+  try {
+    for (const outcome of ['preserved', 'command failed', 'owner text lost']) {
+      const calls = [];
+      let korean;
+      cp.spawnSync = function (exe, args, options) {
+        if (exe !== process.execPath || args[0] !== require.resolve('../bin/leerness.js') || args[1] !== 'init') {
+          return original.apply(this, arguments);
+        }
+        const root = args[2], lang = args[args.indexOf('--language') + 1];
+        const rel = '.leerness/session-workflow.md', file = path.join(root, rel);
+        const template = cli.coreFiles(root, lang, [])[rel];
+        calls.push([lang, options.timeout]);
+        if (lang === 'ko') {
+          korean = template;
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, korean);
+        } else {
+          if (process.platform === 'win32' && options.timeout < 65000) {
+            return { status: null, error: new Error('simulated rewrite timed out') };
+          }
+          if (outcome === 'command failed') return { status: 1, stderr: 'rewrite refused' };
+          const ownerText = fs.readFileSync(file, 'utf8').slice(korean.length);
+          fs.writeFileSync(file, template + (outcome === 'preserved' ? ownerText : ''));
+        }
+        return { status: 0 };
+      };
+      const result = cli._runSelftestCase(scenario);
+      assert.equal(result.ok, outcome === 'preserved', result.err);
+      assert.deepEqual(calls, [['ko', 60000], ['en', process.platform === 'win32' ? 120000 : 60000]]);
+      if (outcome === 'command failed') assert.match(result.err, /rewrite refused/);
+      if (outcome === 'owner text lost') assert.match(result.err, /owner UTF-8 content retained exactly once/);
+    }
+  } finally {
+    cp.spawnSync = original;
+  }
+});
+
 function fixture(overrides = {}) {
   const calls = { isolated: 0, inline: 0, control: 0, restore: 0 };
   return {
@@ -243,4 +285,40 @@ test('routine diagnosis does not clear an existing process failure', () => {
   f.process.exitCode = 7;
   f.run({ json: true });
   assert.equal(f.process.exitCode, 7);
+});
+
+test('strict path selftest checks every command in both forms and rejects unrelated child failures', () => {
+  const { _p0101PathStrictOk } = require('../bin/leerness.js');
+  const calls = [];
+  function answer(_node, [, command, ...args]) {
+    const target = args.find(a => path.isAbsolute(a));
+    const result = data => ({ status: 1, stdout: JSON.stringify(data) });
+    if (command === 'init') return { status: 0 };
+    if (command === 'health' && path.basename(target) === 'valid-project') {
+      return { status: 0, stdout: JSON.stringify({ root: target, checks: { drift: { score: 0 } } }) };
+    }
+    const explicit = args.includes('--path');
+    calls.push([command, ...args.filter(a=>!a.startsWith('--') && a !== target)].join(' ') + (explicit ? ':option' : ':positional'));
+    if (command === 'audit' && !explicit) return result({root:target, healthy:false, failures:1,
+      findings:[{kind:'not_initialized',severity:'fail',root:target}]});
+    if (command === 'gate' && !explicit) return result({ok:false, code:'error', error:target+' (.leerness/AGENTS.md)'});
+    return result({ok:false, code:'path_not_found', error:target});
+  }
+  assert.equal(_p0101PathStrictOk(answer), true);
+  assert.equal(new Set(calls).size, 50);
+  for (const bad of [
+    {status:null, error:Object.assign(new Error('timeout'),{code:'ETIMEDOUT'})},
+    {status:null,signal:'SIGTERM'}, {status:1,stdout:'not JSON'},
+    {status:1,stdout:'{"ok":false,"code":"unrelated"}'}, {status:0,stdout:'{}'},
+  ]) {
+    assert.equal(_p0101PathStrictOk((node,args)=>args[1]==='drift' ? bad : answer(node,args)), false);
+  }
+  assert.equal(_p0101PathStrictOk((node,args)=>{
+    const r=answer(node,args);
+    if (args[1]==='pulse') fs.mkdirSync(args.findLast(a=>path.isAbsolute(a)));
+    return r;
+  }),false);
+  assert.equal(_p0101PathStrictOk((node,args)=>args[1]==='init' ? {status:1} : answer(node,args)), false);
+  assert.equal(_p0101PathStrictOk((node,args)=>args[1]==='health' && !args.includes('--path') && args.some(a=>path.basename(a)==='valid-project')
+    ? {status:0,stdout:'{}'} : answer(node,args)), false);
 });

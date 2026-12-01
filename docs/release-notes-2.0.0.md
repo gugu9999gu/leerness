@@ -1,17 +1,13 @@
-# Leerness 2.0.0 — UNRELEASED candidate
+# Leerness 2.0.0 — released 2026-11-09
 
-The public npm/GitHub release observed on 2026-11-08 was **1.36.305**.
-This document describes the **2.0.0 candidate**. A source version, local tarball
-or successful private validation does not establish publication or release
-approval. Existing 1.36.305 users do not need to install this candidate.
-The historical 1.36.306 development notes are not a public patch release.
+Leerness 2.0.0 was published to [npm](https://www.npmjs.com/package/leerness/v/2.0.0) and [GitHub Releases](https://github.com/gugu9999gu/leerness/releases/tag/v2.0.0) from approved source commit `05c52a8c4f54d57c7b633449f56b6c509c938372`. The published archive has SHA-256 `25868587d078e171e330346ef5304c74c0521d72b0c8f88637b9bdf952c2572b`. Publication does not change an existing user installation.
 
 ## Intentional compatibility changes from 1.36.305
 
 These are observable command and consumer changes, which require a major
 transition. They are distinct from the correctness fixes listed below.
 
-| Surface | 1.36.305 | 2.0.0 candidate and required consumer action |
+| Surface | 1.36.305 | 2.0.0 and required consumer action |
 | --- | --- | --- |
 | Ordinary handoff, including `--compact` and `--json` | Normal handoff writes session/freshness receipts unless suppressed with `--no-record` or hook mode. Tracked projection updates already require `--writeback`. | Reads stored context without recording or diagnostic inventories. Use `--record` when a session/freshness receipt is required. A read-only session is invisible to others. |
 | First read without Leerness caches | Handoff can enter diagnostic and recording paths. | The ordinary stored read stays free of session, environment-cache and usage writes and does not automatically migrate `.harness`. Cold-read behavior is not a latency guarantee or a flushed OS-cache measurement. |
@@ -67,22 +63,21 @@ not prove that a particular installed Cursor, Claude, Codex or Copilot version
 applies the instructions to the intended work. Check the actual target tool.
 
 Leerness declares Node.js 18 or newer. Local suites and isolated
-1.36.305-to-candidate installation/rollback checks are bounded to the exact
-artifact and tested environments. Hosted support-matrix and macOS acceptance
-remains incomplete for this candidate. A changed package needs fresh artifact
-digests and relevant installation checks; results for an earlier tarball do not
-automatically transfer. No universal speedup or full support-matrix pass is
-claimed.
+1.36.305-to-2.0.0 installation/rollback checks are bounded to the exact
+published artifact and tested environments. Required public PR CI completed
+after one unchanged Windows job rerun; its original failure remains an unresolved
+P2 concurrency/availability risk. Mandatory macOS acceptance was waived;
+complete macOS validation and all Node patch combinations are not claimed.
+A future package revision needs fresh artifact digests and relevant checks.
 
 ## Upgrade with originals preserved
 
-Wait for an approved published release and its exact artifact integrity before
-updating a real project. Check the registry version rather than inferring it
-from this checkout:
+Leerness 2.0.0 is published. Verify its registry version and archive integrity
+before updating a real project:
 
 ```sh
 npm view leerness version
-npm view leerness@<approved-version> dist.integrity
+npm view leerness@2.0.0 dist.integrity
 ```
 
 1. Stop the project's Leerness CLI/MCP/agent writers. Do not terminate unrelated

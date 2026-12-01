@@ -8,20 +8,7 @@ const path = require('path');
 const cp = require('child_process');
 
 const cliPath = path.join(__dirname, '..', 'bin', 'leerness.js');
-const source = fs.readFileSync(cliPath, 'utf8');
-const start = source.indexOf('function _suggestNextActions(');
-const end = source.indexOf('function _autoInstallQueryFromHandoff(', start);
-if (start < 0 || end <= start) {
-  console.error('next-action-suggestion-probe: generator boundaries not found');
-  process.exit(1);
-}
-
-const generator = source.slice(start, end);
-const resumeBuildStart = source.indexOf('function _buildAutoResumePlan(');
-const resumeBuildEnd = source.indexOf('function resumeCmd(', resumeBuildStart);
-const resumeBuilder = resumeBuildStart >= 0 && resumeBuildEnd > resumeBuildStart
-  ? source.slice(resumeBuildStart, resumeBuildEnd)
-  : '';
+const { _suggestNextActions, _buildAutoResumePlan } = require(cliPath);
 const offenders = [];
 const run = (args, cwd) => cp.spawnSync(process.execPath, [cliPath, ...args], {
   cwd,
@@ -87,12 +74,6 @@ async function reproduceTakeMigrationRace(root) {
 }
 
 async function main() {
-  if (generator.includes('leerness decision list --filter')) offenders.push('decision-list-filter');
-  if (generator.includes('leerness plan list --filter')) offenders.push('plan-list-filter');
-  if (/stress-v\$\{latest\+1\}/.test(generator)) offenders.push('missing-stress-execution');
-  if (generator.includes('node ./scripts/e2e.js')) offenders.push('consumer-missing-e2e');
-  if (!resumeBuilder.includes('_normalizedNextActionState(root)')) offenders.push('auto-resume-build-raw-queue');
-
   const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-next-action-probe-'));
   try {
     const listRoot = path.join(arena, 'list-project');
@@ -106,6 +87,36 @@ async function main() {
       { icon: '🔄', title: 'progress-tracker 25h 정체 — task T-0001 status 갱신', command: 'leerness task update T-0001 --status completed' }
     ];
     writeQueue(listRoot, legacy);
+    const store = path.join(listRoot, '.leerness');
+    fs.writeFileSync(path.join(store, 'plan.md'), '### M-0001. install release\n');
+    fs.writeFileSync(path.join(store, 'decisions.md'), '### 2026-08-27 — install policy\n- install\n');
+    const generated = _suggestNextActions(listRoot, { request: 'install', id: 'T-0001' }, 'install');
+    const expected = new Map([
+      ['plan:M-0001', ['plan', 'list', '--path', '.']],
+      ['decision:install', ['decision', 'list', '--query', 'install']],
+      ['verification:evidence', ['verify-code', '.']]
+    ]);
+    for (const [key, args] of expected) {
+      const action = generated.find(a => a.actionKey === key);
+      if (!action || JSON.stringify(commandArgs(action.command)) !== JSON.stringify(['leerness', ...args])) {
+        offenders.push('generated-command:' + key);
+      }
+    }
+    const emptyRoot = path.join(arena, 'empty-project');
+    fs.mkdirSync(path.join(emptyRoot, '.leerness'), { recursive: true });
+    const sibling = path.join(arena, '_apps', 'leerness-stress', 'bin');
+    fs.mkdirSync(sibling, { recursive: true });
+    const unrelated = path.join(sibling, 'stress-v211.js');
+    fs.writeFileSync(unrelated, '');
+    const stale = new Date(Date.now() - 72 * 3600000);
+    fs.utimesSync(unrelated, stale, stale);
+    const emptySuggestions = _suggestNextActions(emptyRoot, { request: 'install' }, 'install');
+    if (emptySuggestions.length !== 1 || emptySuggestions[0].actionKey !== 'verification:evidence') {
+      offenders.push('empty-project-generated-unrelated-actions');
+    }
+    const built = _buildAutoResumePlan(listRoot).nextActions;
+    if (built.length !== 3 || hasLegacySuggestion(built)
+      || new Set(built.map(a => a.command)).size !== built.length) offenders.push('built-resume-plan');
     fs.writeFileSync(path.join(listRoot, 'package.json'), JSON.stringify({
       name: 'next-action-probe-project',
       private: true,
@@ -176,15 +187,6 @@ async function main() {
     try { fs.rmSync(arena, { recursive: true, force: true }); } catch {}
   }
 
-  const required = [
-    'leerness decision list --query',
-    'leerness plan list --path .',
-    'leerness verify-code .',
-    'stress-v${latest} 오래됨 — 새 stress test 작성 권장'
-  ];
-  for (const needle of required) {
-    if (!generator.includes(needle)) offenders.push(`missing:${needle}`);
-  }
   if (offenders.length) {
     console.error(`invalid-next-action-suggestion: ${[...new Set(offenders)].join(',')}`);
     process.exit(1);

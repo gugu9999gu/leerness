@@ -1,6 +1,6 @@
-# Legacy memory migration candidate assessment (ML-01)
+# Legacy memory migration candidate assessment
 
-Experimental internal CommonJS API in `lib/memory-migration-plan.js`, available in the unreleased 1.36.192 candidate. It evaluates **caller-supplied observations**, with no filesystem, process, network or clock access. It does not retain a backup, change a writer, authorize an operation or apply a migration. There is no new CLI/MCP command in ML-01.
+Internal CommonJS API in `lib/memory-migration-plan.js`, included in Leerness 2.0.0. It evaluates **caller-supplied observations**, with no filesystem, process, network or clock access. It does not retain a backup, change a writer, authorize an operation or apply a migration. This module has no command of its own; the `leerness memory-migration` CLI ([explicit memory migration](memory-migration-write.md)) uses it.
 
 ```js
 const { assessLegacyMemoryMigration } = require('./lib/memory-migration-plan');
@@ -66,4 +66,4 @@ Invalid envelope/type/schema/base64 throws `MemoryMigrationInputError` with a fi
 
 Run `npm run test:memory-migration`. The contract probe checks real serializer byte agreement, encoding, BOM/CRLF, manual content, unknown/corrupt states, and boundary-1/equal/+1 values. The isolation probe loads the real modules in an environment where I/O/clock access and canonical array serialization throw, with parser/renderer traps to prove early refusal. It includes successful controls so refusal is not the only reachable path.
 
-ML-02 will bind observations to real files and validate whole-command read-only behavior. ML-03 will address prepublication raw retention, explicit apply and recovery. ML-04 will address writer item/count/size policy. None is implied by this module's candidate output.
+Observation of real files, explicit apply/rollback and writer item limits are documented in [memory-migration-observation.md](memory-migration-observation.md), [memory-migration-write.md](memory-migration-write.md) and [memory-item-admission.md](memory-item-admission.md). None is implied by this module's candidate output.

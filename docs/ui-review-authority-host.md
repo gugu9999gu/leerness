@@ -1,4 +1,4 @@
-# Host-pinned UI approval policy signatures (RB-03D2)
+# Host-pinned UI approval policy signatures
 
 `createUiReviewAuthorityHost(anchorJson, readPolicy)` in `lib/ui-review-authority-host.js` pins a host's policy-signing key and scope once, then checks the signed current policy before and after each preparation or proof verification. Individual review requests cannot supply a replacement policy or select another signer.
 
