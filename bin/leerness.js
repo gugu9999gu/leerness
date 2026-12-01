@@ -31732,9 +31732,11 @@ function glossaryCmd(root, sub) {
     }
     const jsonText = JSON.stringify({ generated: today(), ...stats, entries, gaps }, null, 2) + '\n';
     storage.assertTextEditCurrent(markdown, _gf, _gOut);
-    storage.assertTextEditCurrent(json, _gj, jsonText);
+    const recovery = storage.preserveMalformedJson(json, _gj, jsonText);
+    if (recovery) _saved.push(path.basename(recovery));
     storage.publishTextEdit(markdown, _gf, _gOut); _saved.push('glossary.md');
     storage.publishTextEdit(json, _gj, jsonText); _saved.push('glossary.json');
+    if (recovery) require('../lib/io').reportCorruptJsonBackup(recovery);
   })); } catch (error) {
     if (error.code === 'E_GLOSSARY_MARKERS') return failJson(jsonMode, 'glossary_markers_invalid', error.message);
     error.message = _t(`glossary 저장 중단; 확인된 저장: ${_saved.join(', ') || '없음'}. 원본과 복구 경로를 확인하세요. `,

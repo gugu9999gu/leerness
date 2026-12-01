@@ -284,6 +284,15 @@ fs.writeFileSync(hook, String.raw`
 const fs=require('fs'),path=require('path');
 const io=require(path.join(process.env.WPL_LIB,'io')),mode=process.env.WPL_MODE;let fired=false;
 const dry=file=>Object.assign(new Error('probe dry-run'),{code:'E_DRY_RUN_WRITE',file});
+if(mode==='backup-denied'){
+  const open=fs.openSync;
+  fs.openSync=function(file,flags,...args){
+    if(flags==='wx' && path.basename(file).startsWith('glossary.json.corrupt-')) {
+      throw Object.assign(new Error('controlled recovery write failure'),{code:'EACCES'});
+    }
+    return open.call(this,file,flags,...args);
+  };
+}
 if(mode==='race'){const real=io.writeBufferIfUnchanged;io.writeBufferIfUnchanged=function(p,...rest){if(!fired&&p===process.env.WPL_TARGET){fired=true;fs.appendFileSync(p,'another writer'+String.fromCharCode(10));}return real.call(this,p,...rest);};}
 if(mode==='mode-json'){const real=io.log;io.log=function(s,...rest){if(typeof s==='string'&&s.includes('"modes"'))throw dry(process.env.WPL_TARGET);return real.call(this,s,...rest);};}
 if(mode==='lookup'){const real=io.assertWriteAllowed;io.assertWriteAllowed=function(...a){try{return real.apply(this,a);}catch(e){if(e&&e.code==='E_DRY_RUN_WRITE')process.cwd=()=>{throw new Error('probe: no current folder');};throw e;}};}
@@ -314,12 +323,34 @@ for (const lang of ['en', 'ko']) {
 
   test(`${lang}: a damaged JSON store is moved aside with the notice in the project language`, () => {
     const P = fresh(lang), store = ws(P, 'glossary.json');
-    fs.writeFileSync(store, '{"broken": ');
+    const original = Buffer.from('\uFEFF{"broken": "한글\r\n', 'utf8');
+    fs.writeFileSync(store, original);
     const r = run(['glossary', 'build', '--path', P]);
-    const moved = fs.readdirSync(ws(P, '')).filter(n => n.startsWith('glossary.json.corrupt-'));
+    const backups = () => fs.readdirSync(ws(P, '')).filter(n => n.startsWith('glossary.json.corrupt-'));
+    const moved = backups();
     assert.strictEqual(moved.length, 1, show(r));
     assert.deepStrictEqual([r.status, r.stderr], [0, say(lang, 'rescue', moved[0])], show(r));
-    assert.strictEqual(fs.readFileSync(path.join(ws(P, ''), moved[0]), 'utf8'), '{"broken": ', 'the moved-aside file keeps the damaged bytes');
+    const backup = ws(P, moved[0]);
+    assert.deepStrictEqual(fs.readFileSync(backup), original);
+    if (!WIN) assert.strictEqual(fs.statSync(backup).mode & 0o077, 0);
+    assert.ok(Array.isArray(JSON.parse(fs.readFileSync(store, 'utf8').replace(/^\uFEFF/, '')).entries));
+    const retry = run(['glossary', 'build', '--path', P]);
+    assert.deepStrictEqual([retry.status, retry.stderr, backups()], [0, '', moved], show(retry));
+    assert.deepStrictEqual(fs.readFileSync(backup), original);
+  });
+
+  test(`${lang}: a failed glossary recovery copy preserves both originals`, () => {
+    const P = fresh(lang), store = ws(P, 'glossary.json'), markdown = ws(P, 'glossary.md');
+    const original = Buffer.from('{"incomplete":\r\n');
+    const originalMarkdown = 'User glossary notes\r\n';
+    fs.writeFileSync(store, original);
+    fs.writeFileSync(markdown, originalMarkdown);
+    const r = run(['glossary', 'build', '--path', P], { WPL_MODE: 'backup-denied' }, { hook: true });
+    assert.strictEqual(r.status, 1, show(r));
+    assert.match(r.stderr + r.stdout, /controlled recovery write failure/);
+    assert.deepStrictEqual(fs.readFileSync(store), original);
+    assert.strictEqual(fs.readFileSync(markdown, 'utf8'), originalMarkdown);
+    assert.deepStrictEqual(fs.readdirSync(ws(P, '')).filter(n => n.startsWith('glossary.json.corrupt-')), []);
   });
 
   if (WIN) test(`${lang}: a change caught by the Windows compare-and-set check reaches memory commands in the project language (E_OUTPUT_CHANGED)`, () => {
