@@ -499,6 +499,8 @@ row('LG10', 'Observation-only', () => {
   const LIB = path.resolve(__dirname, '..', 'lib'), GATEWAY = ['portable-process.js', 'git.js', 'state-git.js'].map(f => path.join(LIB, f)), IO = path.join(LIB, 'io.js'), LOOPJS = path.join(LIB, 'loop-guard.js');   // io.js: the shared write primitive
   const SYS = process.env.SystemRoot || process.env.WINDIR || '', WHERE = path.join(SYS, 'System32', 'where.exe'), PS = path.join(SYS, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const at = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase(), real = d => fs.realpathSync.native(d);
+  const topologyLimit = win ? 15000 : 5000;
+  const locatorLimit = 5000, replaceLimit = 30000;
   const REV = ['--no-optional-locks', '-C', '<root>', 'rev-parse', '--path-format=absolute', '--is-bare-repository', '--is-inside-git-dir', '--show-toplevel', '--git-dir', '--git-common-dir'];
   const spec = (() => {   // the gateway's own builders of its two refusal helpers: the expected helper argv is what the gateway builds, not a phrase
     const f = path.join(LIB, 'portable-process.js'), m = { exports: {} };
@@ -512,8 +514,12 @@ row('LG10', 'Observation-only', () => {
     const from = (x, files) => !!x.frames[0] && files.some(f => at(x.frames[0], f)), isGit = x => /^git(\.exe)?$/i.test(path.basename(x.file));
     const exact = x => (isGit(x) ? x.argv.length === REV.length && x.argv.every((a, i) => (REV[i] === '<root>' ? at(a, root) : a === REV[i])) : win && at(x.file, WHERE) ? x.argv.join() === 'git' : true);
     const refusal = !helper || (!!last && at(last.file, process.execPath) && at(last.argv[last.argv.length - 1], helper.src) && JSON.stringify(last.argv) === JSON.stringify(helper.build(last.argv[last.argv.length - 1]).args));
+    const bounded = calls.every(x => {
+      const limit = replace(x) ? replaceLimit : win && at(x.file, WHERE) ? locatorLimit : topologyLimit;
+      return Number.isInteger(x.timeout) && x.timeout > 0 && x.timeout <= limit;
+    });
     return [['provenance', calls.every(x => from(x, replace(x) ? [IO] : GATEWAY))], ['count', gw.length <= 2 && (n === null || gw.length === n)], ['argv', gw.every(exact) && refusal],
-      ['timeout', gw.every(x => x.timeout > 0 && x.timeout <= 5000) && calls.filter(replace).every(x => x.timeout > 0 && x.timeout <= 30000)]].filter(([, ok]) => !ok).map(([d]) => d);
+      ['timeout', bounded]].filter(([, ok]) => !ok).map(([d]) => d);
   };
   const wr = repo('lg10-write'), hide = fs.mkdtempSync(path.join(arena, 'no-git-')), shimDir = fs.mkdtempSync(path.join(arena, 'shim-')), noWin = fs.mkdtempSync(path.join(arena, 'no-where-'));
   const envKey = re => Object.keys(process.env).find(k => re.test(k)), pk = envKey(/^path$/i) || 'PATH', noWinEnv = win ? { [envKey(/^systemroot$/i) || 'SystemRoot']: noWin, [envKey(/^windir$/i) || 'windir']: noWin } : {};
@@ -529,8 +535,8 @@ row('LG10', 'Observation-only', () => {
     for (const d of ['provenance', 'count', 'argv', 'timeout']) check(`loop ${label}: launch ${d}`, !f.includes(d), JSON.stringify(calls));
     check(`loop ${label}: ${code ? 'exit 1 loop_ledger_unavailable' : 'exit 0'}`, code ? r.status === 1 && /^loop_ledger_unavailable:/.test(r.json?.code || '') : r.status === 0, r.text);
   }
-  const root = real(wt), mk = (file, argv, frame, timeout = 5000) => ({ file, argv, timeout, frames: [frame] }), node = argv => mk(process.execPath, argv, GATEWAY[0]), replaceCall = mk(PS, ['-Command', '[IO.File]::Replace(...)'], IO, 30000);
-  const gitCall = mk(win ? path.join(path.dirname(process.execPath), 'git.exe') : 'git', REV.map(a => (a === '<root>' ? root : a)), GATEWAY[0]), norm = [...(win ? [mk(WHERE, ['git'], GATEWAY[0])] : []), gitCall];
+  const root = real(wt), mk = (file, argv, frame, timeout = topologyLimit) => ({ file, argv, timeout, frames: [frame] }), node = argv => mk(process.execPath, argv, GATEWAY[0]), replaceCall = mk(PS, ['-Command', '[IO.File]::Replace(...)'], IO, replaceLimit);
+  const gitCall = mk(win ? path.join(path.dirname(process.execPath), 'git.exe') : 'git', REV.map(a => (a === '<root>' ? root : a)), GATEWAY[0]), norm = [...(win ? [mk(WHERE, ['git'], GATEWAY[0], locatorLimit)] : []), gitCall];
   const swap = p => norm.map((c, i) => (i === norm.length - 1 ? { ...c, ...p } : c)), helped = argv => [...norm.slice(0, -1), node(argv)], marker = { file: process.execPath, argv: ['-e', '/* [IO.File]::Replace */'], timeout: 5000, frames: [LOOPJS] };
   for (const [label, calls, c] of [['the contract launches', norm, {}], ['a shim target (a node script) launched by the gateway', swap({ file: process.execPath, argv: ['cli.js', ...gitCall.argv] }), {}], ['the gateway refusal helper after a missing git', helped(spec._unresolvedCommandSpec('git').args), { helper: HU, n: norm.length }],
     ['the unsupported-shim refusal', helped(spec._unsupportedShimSpec(HS.src).args), { helper: HS, n: norm.length }], ['the helper alone when where.exe is absent', [node(spec._unresolvedCommandSpec('git').args)], { helper: HU, n: 1 }], ['the writer replace launch from the write primitive', [...norm, replaceCall], { write: true }]])
@@ -539,6 +545,9 @@ row('LG10', 'Observation-only', () => {
     ['the same marker child in a status chain', [...norm, marker], {}, 'provenance'], ['the writer replace launch inside a status chain', [...norm, replaceCall], {}, 'provenance'], ['a refusal helper that keeps the phrase and runs other code', helped(['-e', 'doAnything(); // command not found on PATH', '--', 'git']), { helper: HU, n: norm.length }, 'argv'],
     ['a git launch with another argv', swap({ argv: [...gitCall.argv, '--other'] }), {}, 'argv'], ['a git launch without a timeout', swap({ timeout: undefined }), {}, 'timeout'], ['a repeated locator launch', [norm[0], ...norm, norm[0]], {}, 'count']])
     check(`the launch checker rejects ${label} (${dim})`, faults(calls, { root, ...c }).includes(dim), faults(calls, { root, ...c }).join());
+  check('rejects topology one millisecond over its platform deadline', faults(swap({ timeout: topologyLimit + 1 }), { root }).includes('timeout'));
+  check('rejects replacement one millisecond over its deadline', faults([...norm, { ...replaceCall, timeout: replaceLimit + 1 }], { root, write: true }).includes('timeout'));
+  if (win) check('rejects the locator one millisecond over its deadline', faults([{ ...norm[0], timeout: locatorLimit + 1 }, gitCall], { root }).includes('timeout'));
   const dry = loop(main, ['round', 'L-0001', '--spot', 'b', '--dry-run', '--json']);
   check('a valid round with --dry-run exits 1 with the dry-run diagnostic', is(dry, 1, 'dry_run_unsupported'), dry.text);
   check('the dry run changed nothing', dirs.map(snap).join() === before.join() && snap(commonDir(main)) === common);
