@@ -8,7 +8,7 @@ const cp = require('node:child_process');
 const zlib = require('node:zlib');
 const test = require('node:test');
 const cli = path.resolve(__dirname, '../bin/leerness.js');
-const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-policy-'));
+const arena = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'leerness-policy-'));
 const env = { ...process.env, LEERNESS_OFFLINE:'1', LEERNESS_INTERNAL:'1', LEERNESS_NO_STALE_CHECK:'1' };
 function run(dir, args, expected = 0) {
   const res = cp.spawnSync(process.execPath, [cli, ...args, '--path', dir, '--json'], {cwd:dir,env,encoding:'utf8',timeout:90000,windowsHide:true});
@@ -139,7 +139,11 @@ test('known lock inspection retries briefly and refuses persistent errors', () =
     };
     try { return {report:layout.inspectRuntimeCompatibility(dir),attempts:()=>attempts}; } finally { fs.lstatSync=lstat; }
   }
-  if (process.platform==='win32') { const once=inspect(1,'EBUSY'); assert(once.report.compatible, JSON.stringify([once.report,once.attempts()])); }
+  if (process.platform==='win32') {
+    const once=inspect(1,'EBUSY');
+    assert(once.report.compatible, JSON.stringify([once.report,once.attempts()]));
+    assert(once.attempts() >= 2);
+  }
   const refused=inspect(Infinity,'EBUSY').report;
   assert(!refused.compatible);assert.equal(refused.diagnostic.osCode,'EBUSY');
   assert(refused.diagnostic.attempts>=1 && refused.diagnostic.attempts<=3);

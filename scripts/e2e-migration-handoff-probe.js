@@ -46,7 +46,12 @@ function snapshot(file) {
   walk(file, '.'); return result;
 }
 const watched = ['bin', 'lib', 'package.json', '.leerness', 'scripts/e2e.js', 'scripts/e2e-child-diagnostics.js'];
-const before = watched.map(file => snapshot(path.join(root, file)));
+function snapshotWatched(file) {
+  const target = path.join(root, file);
+  if (file === '.leerness' && !fs.lstatSync(target, { throwIfNoEntry: false })) return null;
+  return snapshot(target);
+}
+const before = watched.map(snapshotWatched);
 function execute(spawn, temp = arena) {
   const lines = [], calls = [];
   const context = {
@@ -166,7 +171,7 @@ if (args[0] === '--real') {
   });
 }
 check('source runtime, checker and repository state remain unchanged', () => {
-  assert.deepEqual(watched.map(file => snapshot(path.join(root, file))), before);
+  assert.deepEqual(watched.map(snapshotWatched), before);
 });
 const failed = checks.filter(row => !row.passed).length;
 console.log('RESULT ' + JSON.stringify({ schema: 'leerness.migration-handoff-observation/v1', node: process.version,
