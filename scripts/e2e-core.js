@@ -511,17 +511,21 @@ console.log('# leerness core (test:core) — flagship behavioral guarantees');
     fs.writeFileSync(preload, String.raw`
 const fs = require('fs'), path = require('path');
 const root = process.env.LEERNESS_LOOKUP_TEST_ROOT;
+const roots = [...new Set([root, fs.realpathSync.native(root)])];
 const faults = JSON.parse(process.env.LEERNESS_LOOKUP_TEST_FAULTS);
 const virtual = JSON.parse(process.env.LEERNESS_LOOKUP_TEST_VIRTUAL);
 const read = fs.readFileSync, list = fs.readdirSync, open = fs.openSync;
 const trace = fs.openSync(process.env.LEERNESS_LOOKUP_TEST_TRACE, 'w'), writeTrace = fs.writeSync;
 process.on('exit', () => fs.closeSync(trace));
+function matches(file, relative) {
+  if (typeof file !== 'string') return false;
+  const absolute = path.resolve(file);
+  return roots.some(base => (path.relative(base, absolute).replace(/\\/g, '/') || '.') === relative);
+}
 function check(operation, file) {
-  if (typeof file !== 'string') return;
-  const relative = path.relative(root, path.resolve(file)).replace(/\\/g, '/') || '.';
-  const fault = faults.find(item => item.operation === operation && item.path === relative);
+  const fault = faults.find(item => item.operation === operation && matches(file, item.path));
   if (!fault) return;
-  writeTrace(trace, JSON.stringify({ operation, path: relative, code: fault.code }) + '\n');
+  writeTrace(trace, JSON.stringify({ operation, path: fault.path, code: fault.code }) + '\n');
   throw Object.assign(new Error('PRIVATE_LOOKUP_ERROR_SENTINEL ' + path.resolve(file)), { code: fault.code, path: path.resolve(file), syscall: 'open' });
 }
 fs.readFileSync = function(file, ...args) { check('read', file); return Reflect.apply(read, this, [file, ...args]); };
@@ -529,7 +533,7 @@ fs.openSync = function(file, ...args) { check('open', file); return Reflect.appl
 fs.readdirSync = function(file, ...args) {
   check('list', file);
   const entries = Reflect.apply(list, this, [file, ...args]);
-  if (path.resolve(file) === path.resolve(root) && args[0]?.withFileTypes) {
+  if (args[0]?.withFileTypes && matches(file, '.')) {
     for (const name of virtual) entries.push({ name, isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false });
   }
   return entries;

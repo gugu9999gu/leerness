@@ -241,7 +241,8 @@ function allowed(f, r, task = TASK) {
   assert.equal(execution[0].provider, 'codex');
   assert.ok(calls.every(call => call.provider === 'codex'), 'no alternate provider probes');
   const { args, cwd } = execution[0];
-  assert.equal(fs.realpathSync(cwd), fs.realpathSync(f.root));
+  const workspace = fs.realpathSync.native(f.root);
+  assert.equal(fs.realpathSync.native(cwd), workspace);
   assert.ok(args.indexOf('exec') >= 0);
   assert.equal(args[args.indexOf('--ask-for-approval') + 1], 'never', JSON.stringify(args));
   assert.ok(args.indexOf('--ask-for-approval') < args.indexOf('exec'));
@@ -250,7 +251,7 @@ function allowed(f, r, task = TASK) {
   for (const setting of ['writable_roots=[]', 'network_access=false', 'exclude_tmpdir_env_var=true', 'exclude_slash_tmp=true']) {
     assert.ok(args.includes('sandbox_workspace_write.' + setting), JSON.stringify(args));
   }
-  assert.equal(fs.realpathSync(args[args.indexOf('--cd') + 1]), fs.realpathSync(f.root));
+  assert.equal(fs.realpathSync.native(args[args.indexOf('--cd') + 1]), workspace);
   assert.ok(!args.some(value => /dangerously|bypass|yolo|skip-permissions/.test(value)), JSON.stringify(args));
   const separator = args.indexOf('--');
   assert.ok(separator > 0, 'provider options end before the task');
@@ -261,7 +262,7 @@ function allowed(f, r, task = TASK) {
   assert.equal(r.json.results[0].identitySource, 'cli-model-argument', r.text);
   const challenge = JSON.parse(r.challenges[0].signingBytes.toString('utf8'));
   assert.equal(challenge.provider, 'codex'); assert.equal(challenge.sandbox, 'workspace-write');
-  assert.equal(challenge.workspace.realpath, fs.realpathSync.native(f.root));
+  assert.equal(challenge.workspace.realpath, workspace);
   assert.equal(challenge.scope.task, task); assert.equal(challenge.scope.model, MODEL);
   const pins = fs.readFileSync(path.join(f.root, '.leerness', 'execution-ledger.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
     .filter(event => event.event === 'model.pinned');
