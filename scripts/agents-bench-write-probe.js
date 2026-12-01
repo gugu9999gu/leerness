@@ -1,4 +1,5 @@
 'use strict';
+require('./temp-cleanup').trackTemp(module);
 const assert = require('node:assert/strict');
 const cp = require('node:child_process');
 const crypto = require('node:crypto');
@@ -11,7 +12,6 @@ if (module.parent && process.env.LEERNESS_TEST_BENCH_LIFECYCLE) {
   installLifecycleFixture(process.env.LEERNESS_TEST_BENCH_LIFECYCLE, process.env.LEERNESS_TEST_BENCH_TRACE);
   return;
 }
-require('./temp-cleanup').trackTemp(module);
 
 // Preloaded only in a disposable CLI process. Keep real admission, locks, collector and ledger.
 function installLifecycleFixture(scenario, trace) {
