@@ -3,6 +3,12 @@
 Use the repository's real scripts and required gates. Test counts or wall time
 alone do not tell whether a run is wasteful.
 
+Run development commands such as `npm test` and `node scripts/*-probe.js` from
+the matching source checkout. The npm package ships only the diagnostic scripts
+explicitly listed in `package.json`'s `files` field, not the complete development
+suite. An installed package's `selftest` is a separate check, not evidence that
+the source checkout's full suite ran.
+
 1. Reproduce the failure with the smallest relevant test. Save its command,
    source revision, runtime, exit status, duration, and complete log.
 2. Fix and rerun that test. Then run related tests and checks affected by the

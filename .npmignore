@@ -1,9 +1,10 @@
-
 _reports/
 *.private.md
 *.private.json
 *.tgz
-.harness/
+/.harness/
+/.leerness/
+/_artifacts/
 node_modules/
 tests/
 __tests__/

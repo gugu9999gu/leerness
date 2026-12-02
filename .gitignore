@@ -3,33 +3,23 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
-.leerness/cache/
-.leerness/archive/
-.leerness/migration-report.md
-.leerness-backup/
-.env
-.env.local
-*.local.json
+
+# This public source checkout does not version local project memory or evidence.
+# Fixtures under scripts/ remain tracked; this does not change installed projects.
+/.leerness/
+/.harness/
+/.leerness-backup/
+/_artifacts/
+_reports/
 tmp-*-test/
 
-
-_reports/
-*.private.md
-*.private.json
-.leerness/skill-publish.local.json
-.leerness/**/*.local.json
-.env.production
-.env.*.local
+# Keep only the empty, documented environment example in version control.
+.env
+.env.*
+!.env.example
+.npmrc
 *.pem
 credentials.json
-.leerness/credentials.local.json
-.leerness/incidents/
-.leerness/cache/agent-sessions/
-.leerness/cache/agent-runs/
-.leerness/execution-ledger.jsonl
-
-
-.npmrc
-
-# Local T-0368 repro logs, isolated installations and private case excerpts
-/_artifacts/review-feedback-resume/
+*.local.json
+*.private.md
+*.private.json

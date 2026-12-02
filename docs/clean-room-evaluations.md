@@ -1,5 +1,11 @@
 # Clean-room evaluations / 클린룸 평가 기록
 
+This page preserves evaluations of the **specific 1.x releases listed below**.
+Those historical results have not been rerun for Leerness 2.1.0 by this document
+review. Use [verification evidence](verification-evidence.md) for the current
+verifier contract and retain a new version-bound result when repeating a trial.
+이 문서는 아래 1.x 버전의 과거 평가 기록입니다. 2.1.0의 검증 결과를 뜻하지 않습니다.
+
 > **What this is, honestly.** These are **AI evaluations run by the project itself** — an agent installs the
 > published npm package into fresh temp directories and exercises it from behavior only (no access to the
 > source tree), including adversarial attempts to defeat leerness's own verifier. They are **self-administered**
@@ -57,10 +63,10 @@ reproduced on the published package; every fix re-verified after publish.
 | 1.35.10 | `gate` (the CI guardrail) | 8-probe matrix (clean/placeholder/secret/false-done/missing-file) | **0 product bugs**; 2 probe-flagged "FN"s were probe artifacts, refuted by reproduction; added a gate-level security regression guard |
 | 1.35.11 | `contract verify` (spec ↔ impl) | Claude probes + a separate Codex (gpt-5.5) review, cross-checked | Codex raised 9 candidates → **3 confirmed & fixed** (`$`-field regex FP, bracket-export FP, code-fence-example FP), **1 refuted as a hallucination**, the rest documented heuristic limits |
 
-The pattern worth noting: two of the three surfaces had **0 product bugs found in these probes** only after a
-dedicated false-positive hunt, and in each round a portion of the AI-proposed findings did **not** reproduce and
-were dropped. That is the point of publishing this — the checks are fallible, the probe matrices are finite, and
-the checks are themselves under adversarial test, including their own false-alarm behavior.
+The three rows report different outcomes: one confirmed false positive in 1.35.9,
+no product bugs found in the finite 1.35.10 matrix, and three confirmed fixes in
+1.35.11. Rejected AI-proposed findings are reported separately. These checks are
+fallible, their matrices are finite, and false alarms need reproduction too.
 
 ## What these evaluations do NOT establish / 한계 (정직)
 
@@ -73,19 +79,20 @@ in the tested cases — though the false-positive hunts have themselves found an
 - tests are sufficient or well-designed;
 - absence of security vulnerabilities or production-runtime correctness.
 
-Known heuristic gaps tracked for an AST/token-based redesign (UR-0016): multi-arg call-expression empty objects
+The historical evaluations recorded these heuristic gaps (UR-0016): multi-arg call-expression empty objects
 (`Object.assign({}, {})`), Python `def …: pass` / `...` / `raise NotImplementedError`, multi-language empty
 bodies; and for `contract verify` (UR-0018) a field/function present only in a **comment or string** still
 passes the grep-presence check, and a function exported as a **non-function value** passes (contract checks
 *presence*; `verify-claim` checks *substance* — a deliberate split). `scan secrets` is a convenience guard, not
-a replacement for a dedicated scanner (gitleaks/trufflehog). **Code coverage / mutation testing and third-party
-reproduction remain open** (the e2e is a spawn-based runner, which standard coverage tools do not instrument
-cleanly).
+a replacement for a dedicated scanner (gitleaks/trufflehog). These historical gap
+descriptions are not a fresh 2.1.0 reproduction. The current repository includes
+`scripts/mutation-integrity-probe.js` in `npm test`; its existence does not establish
+whole-project coverage, a mutation score or third-party reproduction.
 
 ## Reproduce it yourself / 직접 재현
 
 ```bash
-W=$(mktemp -d); cd "$W"; npm init -y && npm i leerness@latest
+W=$(mktemp -d); cd "$W"; npm init -y && npm i leerness@2.1.0
 LB="node node_modules/leerness/bin/leerness.js"
 $LB init "$W" --yes
 # fake "done": claim an implementation that does not exist

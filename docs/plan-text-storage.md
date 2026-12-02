@@ -56,9 +56,11 @@ earlier and is not part of a transaction with the plan. Generated source signals
 are not semantically certified by validating the resulting text.
 
 Missing-plan `plan init` still delegates to the existing installation workflow.
-General initialization, migrations, session-close and other prose writers remain
-outside this selected slice, as do direct external edits and historical repair.
-E3 and optional English authoring E4 are not complete as a whole.
+General initialization, migrations and session-close have separate checked
+contracts linked from [managed text storage](managed-text-storage.md).
+[Optional English authoring](authoring-language.md) is implemented with partial
+template coverage. Neither feature makes this plan boundary cover direct
+external edits or repair historically damaged text.
 
 Run `npm run test:plan-text` for isolated real CLI regressions: Unicode and
 signatures, malformed and oversized source/candidates, selection/conflict,

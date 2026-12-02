@@ -14,7 +14,7 @@ leerness context source --path /project --id task:T-0001 --revision <taskSource.
 
 `packet` and `source` always return compact JSON. Repeated flags, unknown arguments, arbitrary source paths and fractional/negative byte offsets are rejected. `--help` describes both commands. An omitted path uses the caller directory; a supplied empty path is not substituted. `packet --task` selects an exact active-tracker row, including a waiting or terminal row for inspection. Without it, the existing owner-priority selector chooses an actionable task. An explicitly requested task absent from the active tracker can be read from verified retained history, labeled `explicit-retained-task`; automatic next-task selection never selects retained terminal work.
 
-MCP core and full profiles expose `leerness_context_packet` with `{path?, task?, includeMemory?, memoryQuery?}` and `leerness_context_source` with `{path?, id, revision, offset?}`. Both call the same library service directly, after the existing policy check. They do not spawn another CLI process, mutate process arguments/environment, record session freshness or probe a model/provider. These are additive tools; older handoff/state/task adapters have not all been replaced.
+MCP core and full profiles expose `leerness_context_packet` with `{path?, task?, includeMemory?, memoryQuery?}` and `leerness_context_source` with `{path?, id, revision, offset?}`. Both call the same library service directly, after the existing policy check. They do not spawn another CLI process, mutate process arguments/environment, record session freshness or probe a model/provider. These are additive tools. Ordinary handoff, task-list and state-show now use [shared stored-read services](stored-read-adapters.md) while retaining their legacy response formats; explicit stateful paths retain their separate contracts.
 
 ## Size and completeness
 
@@ -23,6 +23,11 @@ The entire domain response JSON, including schema, observation, source revision,
 The response is navigation only. `completenessScope` is `selected-task-and-listed-policy-sources`, or `selected-task-listed-policies-and-selected-memory` with explicit memory inclusion. Neither means every instruction, dependency, decision, lesson, test or evidence required to execute a task. `complete:true` is not execution authority, review approval or proof of tests passing. It means the selected task and the required registered policy source bodies fit and were observed successfully. No actionable task is represented by `task:null` and `selection:none`, not a newly invented completed task.
 
 The selected task is included first, then whole policy bodies. A body that does not fit is omitted completely, never truncated or guessed into a summary. `complete:false`, `missingRequiredIds` and `missingRequiredCount` identify all omitted/missing required sources. `data.taskSource` remains an exact task-row reference when the task itself is too large. Missing source metadata is distinct from a present-but-omitted body. A source that appears only after capture makes the snapshot stale.
+
+Unavailable Git revision observation also leaves `complete:false`, with a
+`git_revision_unavailable` warning, even if `missingRequiredIds` is empty. Inspect
+the warning and `sourceRevision` separately from missing bodies. A recognized
+non-Git project is distinct from an unavailable Git observation.
 
 The base slice has eleven registered documents and at most one selected task reference. Optional memory uses four fixed JSON/Markdown paths and selects at most two document groups. Explicit retained-task reads add checked history metadata and one original tracker source, not a general dynamic document catalogue. The missing-ID set is therefore bounded by construction and fully returned. It does not implement a dynamic many-thousand-ID catalogue, ID pagination or automatic discovery of every document mentioned in an instruction. A minimum envelope that cannot fit is a bounded error, not malformed/truncated JSON.
 

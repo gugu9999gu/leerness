@@ -54,8 +54,10 @@ Update leaves the archive size unchanged; drop counts old raw bytes plus the
 supplied append text. Restore requires a present, valid UTF-8 archive and counts the
 supplied replacement. Archive record semantics remain unchecked. The next full
 projection, archive, final sum and normal publication peak must fit operation limits.
-An oversized existing store may fail source checks even for a shrinking candidate;
-this API is not yet the writer admission policy for recovery or shrink operations.
+An oversized existing store may fail source checks even for a shrinking candidate.
+This read-only API does not authorize a write; the separate implemented
+[write-admission policy](memory-write-admission.md) supports explicit targets and
+`reduce-existing` mode while retaining its hard processing limits.
 
 `measurement.observed` contains the checked footprint. `source` and `candidate`
 contain separate array assessments; `suffixBytes`, `next`, and `stages` describe the

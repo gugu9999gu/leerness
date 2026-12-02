@@ -49,8 +49,10 @@ or drop archive. Existing source and output snapshots, operation locks, and
 partial-write recovery remain in force. This does not promise zero CLI runtime
 bookkeeping, a transaction across both migration surfaces, atomic multi-file
 publication, historical archive recovery, item/size admission, or protection
-against every external writer. Nonmatching record-bearing documents require a
-separately designed lossless migration; silently deleting or normalizing their
+against every external writer. For nonmatching record-bearing documents with no
+canonical JSON, use the separate [explicit memory migration](memory-migration-write.md)
+to inspect and retain the original before applying a candidate. It is not automatic
+repair of a divergent canonical/projection pair. Silently deleting or normalizing
 content is not the fallback.
 
 Run `npm run test:memory-legacy` for actual CLI preservation, positive controls,

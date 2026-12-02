@@ -33,6 +33,6 @@ No actual GitHub app registration or live browser login was performed as part of
 
 ## Verification and references
 
-`node scripts/github-login-probe.js` runs real loopback TLS integration tests using an ephemeral certificate. It does not contact GitHub or use real accounts. The shipped adapter has no endpoint/trust-root/transport override; the probe interception is confined to its own process. The PC development workflow runs the same probe.
+`node scripts/github-login-probe.js` runs real loopback TLS integration tests using an ephemeral certificate. It does not contact GitHub or use real accounts. The shipped adapter has no endpoint/trust-root/transport override; the probe interception is confined to its own process. `npm run test:github-login` runs this probe and is included in `npm test`.
 
 [GitHub OAuth authorization, state and PKCE](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps) and [authenticated user endpoint](https://docs.github.com/en/rest/users/users#get-the-authenticated-user), checked 2026-09-16. The user request uses API version `2026-03-10`. Scope-free OAuth tokens authenticate the owner and provide the public user fields needed here.

@@ -2,11 +2,12 @@
 
 ## Major-version boundary
 
-Default handoff no longer writes a freshness receipt, `doctor.healthy` may be
-`null`, and default JSON can omit diagnostics. These are observable contract
-changes. They require a major-version transition; they must not be published as
-a compatible 1.x patch. An opt-in compatibility design would be a separate
-reviewed behavior change. See [semantic versioning](https://docs.npmjs.com/about-semantic-versioning/).
+Leerness 2.0.0 introduced the read-only default, retained in 2.1.0: ordinary
+handoff does not write a freshness receipt, `doctor.healthy` may be `null`, and
+default JSON can omit diagnostics. These are observable changes from 1.x, which
+is why consumers need the transition below. They are not a compatible 1.x patch.
+An opt-in compatibility design would be a separate reviewed behavior change.
+See [semantic versioning](https://docs.npmjs.com/about-semantic-versioning/).
 
 ## Consumer requirements
 

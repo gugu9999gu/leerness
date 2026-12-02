@@ -1,15 +1,22 @@
-# Store observation: current boundaries and staged changes
+# Store observation: historical design and current entry points
 
-T-0187-B / T-0191. Source baseline: product code at `70b2a124`; the later
-`7694fb8` commit changes verification documentation only. This is a bounded
-inventory and implementation contract, not a claim that the proposed API exists.
+The T-0187-B / T-0191 inventory below records product code at `70b2a124`;
+`7694fb8` changed its verification documentation only. Keep that baseline for
+design history, not as a description of every 2.1.0 reader or writer.
 
-Update: the T-0192 implementation candidate adds a separate `state stores` command.
-See [its exact API and remaining limits](store-diagnostics-api.md). The baseline
-table below describes pre-existing behavior; mutation admission and migration B
-remain unimplemented follow-ups.
+The following separate boundaries are implemented in the current release:
 
-## Current behavior
+- [`state stores`](store-diagnostics-api.md): bounded read-only diagnostics;
+  `state inspect` remains metadata-only.
+- [Checked memory input](memory-checked-input.md) and [item admission](memory-item-admission.md):
+  canonical validation precedes selection and domain writes.
+- [Explicit memory migration](memory-migration-write.md): prepare, apply and
+  rollback with retained original bytes, not automatic runtime activation.
+
+The broader runtime-layout migration remains separate. Current read fallback,
+write refusal and recovery limits are defined by those linked contracts.
+
+## Historical baseline behavior
 
 | Surface | What it observes | Missing / invalid / unreadable behavior | Boundary |
 | --- | --- | --- | --- |
@@ -44,11 +51,12 @@ not a promise that these internal functions are public exports.
 The ordering and fallback statements above are source observations, not destructive
 tests against user data. Do not activate migration B assuming zero mutation on failure.
 
-## Proposed observation contract — not implemented
+## Original proposed observation contract
 
-Keep `state inspect` metadata-only. Add a separately requested, read-only store
-diagnostic surface in a later implementation; do not silently add payload reads to
-the existing command. Start with decisions, lessons and roles, not arbitrary files.
+The original proposal kept `state inspect` metadata-only and called for a
+separately requested diagnostic surface for decisions, lessons and roles. That
+surface now exists as `state stores`; the design vocabulary below is not its
+exact wire schema. Use the linked API for current fields and limits.
 
 Each domain adapter should describe these independent facts:
 
@@ -75,7 +83,7 @@ decoding. Reuse pure domain schema validation on bounded input; do not assume th
 current `readRoleStore` whole-file read enforces a physical read cap during growth.
 A diagnostic snapshot is not a writer lease or a durable authority.
 
-## Implementation order and acceptance gates
+## Historical implementation order and acceptance gates
 
 1. **Observability:** separate read-only diagnostics, preserving existing metadata-only
    behavior. Check valid/absent/blank/syntax/shape/read-error/oversize inputs and
@@ -88,7 +96,7 @@ A diagnostic snapshot is not a writer lease or a durable authority.
    canonical authority, retain originals and evidence, and prove rollback and legacy
    writer admission. Only then advance runtime activation.
 
-Characterization checks of today's skip behavior document a gap; they are not an
+Characterization checks of the baseline's skip behavior documented a gap; they are not an
 acceptance requirement to preserve that gap forever. New diagnostics require new
 tests for explicit unknown/error reporting. Existing role/runtime guards must not
 be weakened, and a source inventory is not a complete writer audit.

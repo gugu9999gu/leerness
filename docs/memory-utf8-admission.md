@@ -20,4 +20,12 @@ The owned-fixture matrix tests both surfaces, three malformed byte sequences, an
 
 This is a bounded memory-input correction, not full memory admission. The checked-input followup decodes and parses one admitted buffer, supplies those entries directly to mutation callers, distinguishes observed absence from read errors, and revalidates the canonical/effective legacy source before publication. Read-only loaders remain separate. This snapshot does not include every archive/output target, does not validate complete item schemas or impose a size policy, and cannot prevent a non-cooperating writer racing the final check-to-write interval. Details and test boundaries are in [Checked input for memory mutations](memory-checked-input.md).
 
-No raw-retention format, backup lifecycle, automatic repair or source deletion is introduced. Valid writes still use the existing JSON and Markdown serializers. Raw JSON bytes, Markdown-only content, removed/archive unknown fields and already-corrupted historical values are not recovered by this change. Archive and active-file writes remain separate; partial-write recovery and multi-file atomicity are not claimed. Startup/lock bookkeeping is outside the tested memory-domain no-write boundary. Plan restore, runtime migration and finalize are unchanged.
+This UTF-8 check itself does not introduce a retention format, automatic repair
+or source deletion. Current commands additionally use [item validation](memory-item-admission.md),
+[legacy-text preservation](memory-legacy-retention.md), [prepared publication](memory-write-preparation.md)
+and optional [resource admission](memory-command-policy.md). Those separate
+contracts must be consulted before judging the whole writer. They do not recover
+already-corrupted historical values or promise a raw JSON round trip or atomic
+multi-file publication. Startup/lock bookkeeping is outside this probe's
+memory-domain no-write boundary. Plan restore, runtime migration and finalize
+are unchanged by the UTF-8 check.
