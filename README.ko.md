@@ -136,7 +136,7 @@ leerness verify-claim T-0001 --require-evidence
 - **선택형 검수 체크포인트**: `review-checkpoint assess --stdin` 및 `leerness_review_checkpoint`로 검수 묶음을 읽기 전용 판정합니다. 모델 호출·검수 승인·상태 저장은 하지 않습니다. [입출력 계약](docs/review-checkpoint-transport.md).
 - **선택형 스냅샷 비교**: `review-snapshot candidate|compare --stdin` 및 `leerness_review_snapshot`으로 전달된 스냅샷 결박 정보를 식별·비교합니다. 실제 소스 조회·저장·모델 호출·검수 승인은 하지 않습니다. [입출력 계약](docs/review-snapshot-transport.md).
 
-- **MCP**: `mcp serve` — stdio JSON-RPC 서버. 기본 `full` 프로필은 104개 도구를 제공하며, 완료 주장을 일괄 검사하는 도구도 포함합니다.
+- **MCP**: `mcp serve` — stdio JSON-RPC 서버. 기본 설정에는 완료 주장을 일괄 검사하는 도구도 포함합니다.
 
 전체 명령은 `leerness commands` 또는 `leerness --help` 로 확인하세요.
 
@@ -177,8 +177,8 @@ leerness agents history --json
 
 **MCP (외부 AI 에이전트에 도구로 노출)**
 ```bash
-leerness mcp serve                          # 기본 full 프로필, 도구 104개
-leerness mcp serve --profile core           # core 프로필, 도구 22개
+leerness mcp serve                          # 기본값 full, 104개 도구
+leerness mcp serve --profile core           # 22개 도구
 ```
 
 연결한 서버에 `tools/list`를 요청하면 그 프로필에서 사용할 수 있는 도구 목록을 확인할 수 있습니다.

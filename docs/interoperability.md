@@ -13,7 +13,12 @@ leerness 는 **에이전트도 에디터도 아닌, 에이전트 위의 운영 �
 | **로컬 커밋 훅** | `leerness enforce install` | 설치한 pre-commit 훅이 최근 24시간 내의 `handoff --record` 기록을 확인한다. |
 | **PR 병합 검사** | `leerness ci init` | 생성된 워크플로를 커밋하면 PR에서 `leerness gate`가 실행된다. GitHub 브랜치 보호에서 해당 `gate` 작업을 필수로 지정하면 실패 시 병합이 차단된다. |
 
-Leerness 2.1.0의 기본 MCP 프로필은 `full`(104개)이다. `leerness mcp serve --profile core`로 실행하면 22개가 제공된다. `leerness doctor --json`의 `mcpTools`는 설치된 전체 도구 목록의 크기다. 클라이언트 연결과 프로필을 확인할 때는 해당 연결에서 `tools/list`를 호출한다.
+Leerness 2.1.0의 서버 실행 옵션에 따라 클라이언트에 보이는 도구가 달라진다.
+
+- `leerness mcp serve`는 기본값인 `full`로 104개 도구를 제공한다.
+- `leerness mcp serve --profile core`는 22개 도구를 제공한다.
+
+`leerness doctor --json`의 `mcpTools`는 설치된 전체 도구 목록의 크기다. 클라이언트 연결과 프로필을 확인할 때는 해당 연결에서 `tools/list`를 호출한다.
 
 Cursor 프로젝트에서는 `leerness adapter cursor`가 만든 `.cursor/mcp.json`을 사용한다. Cursor 데스크톱 3.32.10과 Windows Cursor Agent 2026.11.05에서 이 파일을 둔 프로젝트의 서버를 발견했다. 어댑터가 함께 만드는 루트 `.mcp.json`만 둔 대조군에서는 프로젝트 서버가 0개였다. 서버 실행 승인은 Cursor에서 별도로 관리한다. [Cursor MCP 문서](https://cursor.com/docs/mcp)
 

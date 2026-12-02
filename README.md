@@ -69,7 +69,10 @@ You never have to type a command yourself. Paste this into Claude Code, Cursor, 
 
 The agent installs and operates it for you. Newly generated AGENTS/CLAUDE/Cursor/Copilot guidance makes Leerness tools optional unless an actual owner or project policy requires them. Retained custom text and existing rules remain authoritative. Existing instructions need an explicit, rehearsed project migration; external editor applicability needs its own check.
 
-Connect `leerness mcp serve` to an MCP client such as Claude Desktop and ask it to read your handoff or check a task's evidence. The default `full` profile exposes 104 tools. Use `leerness mcp serve --profile core` for 22 tools. To see which tools your connection exposes, request `tools/list` from that server.
+Connect an MCP client such as Claude Desktop to one of these servers to read a handoff or check a task's evidence. Request `tools/list` on that connection to see the available tools.
+
+- `leerness mcp serve` uses the default `full` profile with 104 tools.
+- `leerness mcp serve --profile core` exposes 22 tools.
 
 Explicit-input rule applicability advisory: [`rule assess` and `leerness_rule_assess`](docs/rule-applicability.md). This does not change existing rules or gates.
 
