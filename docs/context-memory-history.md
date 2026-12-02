@@ -56,4 +56,10 @@ A full original tracker and index are retained before publication. Restoration i
 
 Counters include actual successful selected-file capture and revalidation bytes. For a retained task, history journal/index/manifest/receipt reads are included, and `historyBodiesRead` counts the selected original tracker body. Directory metadata, module loading, Git output and total process I/O remain outside these counters. A single large retained snapshot may still need a full bounded source read per page. No performance improvement percentage, token savings or all-client acceptance is inferred from those counts.
 
-Remaining work includes migrating older handoff/task/state read adapters without semantic drift, broader client/integration acceptance, permanent decision/lesson identity and archived-memory integration where explicitly designed, and LEAN-03/04B ownership/runtime/finalize. Same-session self-review and focused tests do not constitute independent approval or public release authorization.
+Ordinary handoff, task-list and state-show CLI/MCP reads now use the
+[shared stored-read adapters](stored-read-adapters.md). Their legacy response
+formats and explicit recording/inspection paths remain separate from this packet
+contract. Broader client acceptance, permanent decision/lesson identity, arbitrary
+archived-memory integration and general ownership/runtime/finalize remain outside
+this service. Same-session self-review and focused tests do not constitute
+independent approval or public release authorization.

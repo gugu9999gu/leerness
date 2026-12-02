@@ -131,7 +131,8 @@ semantics still apply. Markdown projection normalization and multi-file I/O fail
 recovery retain their existing limits.
 
 No default byte, item-count, per-item or retained-storage limit is introduced.
-Resource measurement and independent corpus evidence remain the next ML-04 stage.
-The current repository's duplicated worktree samples are insufficient to choose
-general limits. Run `npm run test:memory-items` for the pure validator and actual
+[Resource measurement](memory-write-budget.md) and an optional
+[command write policy](memory-command-policy.md) are available separately.
+Independent operating data is still needed to choose general limits; duplicated
+worktree samples do not establish suitable defaults. Run `npm run test:memory-items` for the pure validator and actual
 CLI behavior/rejection checks; this does not certify resource bounds or other OSes.

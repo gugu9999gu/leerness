@@ -29,7 +29,10 @@ JSON and generated Markdown are rendered before that publication check. The exis
 
 ## Verification
 
-`npm run test:memory-checked` runs `memory-input-unit-probe.js` and `memory-checked-input-probe.js`. Both are also connected to the existing test/core/fast/command pipelines.
+`npm run test:memory-checked` runs `memory-input-unit-probe.js`,
+`publication-gap-read-probe.js`, `publication-gap-continuation-probe.js` and
+`memory-checked-input-probe.js`. The unit and CLI checks also remain connected
+to the existing test/core/fast/command pipelines.
 
 Unit cases exercise native files, absence, wrong kinds, hard links, creation/deletion/replacement, parent identity, private snapshot binding, parser reuse, valid and invalid encoding, and controlled I/O failures. Windows adds descriptor-confirmation controls that retain mismatch and unknown-identity rejection. CLI cases use real child processes and owned fixtures; bounded filesystem fault injection makes access/read/change observations reproducible. Native successful and failed inputs are included. Separate six-process add/drop/restore batches check cooperating writers on both memory surfaces. Rejection checks compare canonical JSON, projection Markdown and archive bytes, sizes and modification times, distinguishing an injected external edit from a later product write.
 
@@ -41,4 +44,9 @@ This correction covers the canonical source and, only when selected, the legacy 
 
 The final source check cannot prevent a non-cooperating writer changing files immediately afterward. JSON/projection/archive publications remain sequential, not a multi-file transaction. Later I/O failure, interruption recovery, lossless original Markdown/archive payloads, JSON duplicate-key/numeric-precision preservation, and all producer/startup/MCP effects remain outside this change. Lock bookkeeping is not a memory-domain write and is not claimed absent.
 
-No new size limit is imposed: the diagnostic reader's 1 MiB cap is not a legacy-writer compatibility policy. Input bytes, decoded text, parsed values and rendered output still use memory proportional to their sizes. A dedicated size/resource policy is pending; extra source comparisons are not reported as a measured performance improvement.
+Without an explicit write policy, this helper does not impose a new size limit:
+the diagnostic reader's 1 MiB cap is not a legacy-writer compatibility policy.
+Input bytes, decoded text, parsed values and rendered output still use memory
+proportional to their sizes. An optional [command resource policy](memory-command-policy.md)
+is implemented; calibrated defaults and total recovery-storage bounds remain
+separate. Extra source comparisons are not a measured performance improvement.

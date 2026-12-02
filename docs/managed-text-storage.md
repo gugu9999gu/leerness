@@ -85,10 +85,11 @@ These are bounded checks, not filesystem transactions or power-loss durability.
 Successful cleanup does not retain future writes through already-open displaced
 descriptors. Do not infer protection against every external race.
 
-Other prose stores, initialization/migration writers, external agent edits and
-automatic historical repair are outside this slice. ENC-01 E3 remains open for
-the other selected stores. [Optional English authoring](authoring-language.md)
-is available separately and does not replace byte integrity checks.
+This task-text boundary does not cover external agent edits or automatic
+historical repair. The implemented sibling writers, including installation and
+migration, are linked below with their own limits; using this helper does not
+certify every writer. [Optional English authoring](authoring-language.md) is
+available separately and does not replace byte integrity checks.
 
 Selected plan commands now reuse this helper too; see
 [plan and archive storage](plan-text-storage.md) for their paired-write order,

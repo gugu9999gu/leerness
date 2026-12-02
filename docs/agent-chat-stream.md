@@ -8,9 +8,10 @@ No Unicode normalization, code-page guessing or automatic text repair is applied
 Each stdout/stderr stream has its own fatal decoder, flushed at process close.
 Invalid or unfinished UTF-8 in either stream fails the turn. Input to the existing
 Claude/Codex stdin paths uses explicit UTF-8 bytes; unpaired prompt surrogates are
-rejected before spawn. The agy/copilot argument contracts and portable launcher
-are retained. This is not a new provider adapter or a model-specific integration
-certification.
+rejected before spawn. The agy path also uses stdin, with one UTF-8 user-event
+JSON line and `--input-format stream-json --output-format stream-json`.
+Copilot retains its argument-based prompt path. All use the existing portable
+launcher; these transport checks are not model-specific integration certification.
 
 The existing optional Claude JSON mode consumes the final frame even without a
 newline, accepts LF/CRLF framing, and validates text fields before rendering.
@@ -19,7 +20,9 @@ Unknown event types are ignored; they cannot fabricate an assistant answer. A
 JSON run without recognized non-whitespace assistant text fails. Supported event
 shapes are the existing content-block delta/message-start/thinking/tool labels;
 other vendor protocol versions are not inferred or silently treated as plain text.
-Plain text remains the default. Exit-zero plain text is transport success, not
+Claude defaults to plain text; agy always uses its stream-JSON protocol and requires
+one successful final `result` event with a string response. Missing, failed or
+duplicate results fail the turn. Exit-zero plain text is transport success, not
 proof of semantic correctness, compliance or model identity.
 
 Combined stdout/stderr is capped at 1 MiB. The default 120-second deadline includes
@@ -48,7 +51,7 @@ the configured provider name, not independently attested model identity.
 Verification: `npm run test:agent-chat-stream` executes the actual CLI wrapper
 with deterministic fake children plus real Node byte-echo children. It makes no
 provider/model calls. `npm run test:agent-bench-output` covers the shared collector's
-existing benchmark behavior. The offline probe is also wired into the PC workflow.
+existing benchmark behavior. Both offline probes are included in `npm test`.
 
 Scope: batch/synchronous provider calls, externally launched tools, authored-file
 encoding diagnosis and storage boundaries remain separate ENC-01 work. This change

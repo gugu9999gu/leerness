@@ -14,9 +14,15 @@ This guide describes the existing single-task `verify-claim --json` contract. It
 | `run.allPassed` | Exit status was zero and, if parsed, the reporter's passed/total counts agree | Meaningful tests, sufficient coverage, or any particular number when `parsed` is null |
 | `verdict.testCountMatch: null` | No applicable count comparison was made | A passing count comparison |
 
-Without `--run-tests`, `run` is absent. With it, command selection is `--test-cmd`, then `.leerness/leerness-config.json`'s `testCommand`, then an available non-placeholder `npm test`, otherwise skip. A blocked command also skips. A skipped run stays `static` and does not itself add `tests-failed`; other checks can still fail.
+Without `--run-tests`, `run` is absent. To execute a test command, supply both
+`--run-tests` and an explicit, trusted `--test-cmd "<command>"`. A stored
+`.leerness/leerness-config.json` `testCommand` or an available non-placeholder
+`npm test` is only a candidate: without `--test-cmd`, it returns `run.skipped: true`
+and `run.code: "command_untrusted"`. No available command or a blocked explicit
+command also skips. A skipped run stays `static` and does not itself add
+`tests-failed`; other checks can still fail.
 
-An executed failure stays `executed` and contributes `tests-failed`. An exit-zero command with output the parser cannot recognize can have `parsed: null` and `allPassed: true`. Report that as successful command execution with unknown parsed test count, not “all requirements tested.” Only run commands from a workspace you trust: `--run-tests` executes project code.
+An executed failure stays `executed` and contributes `tests-failed`. An exit-zero command with output the parser cannot recognize can have `parsed: null` and `allPassed: true`. Report that as successful command execution with unknown parsed test count, not “all requirements tested.” Only run commands from a workspace you trust: the explicit execution path runs project code.
 
 These two boundary fields are present in the single-task JSON result, not promised for each `--all` aggregate entry. Static source checks count recognized declaration patterns; they do not run tests or establish coverage. Git checks compare working changes, not a reviewer's approval of a particular commit.
 
