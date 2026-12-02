@@ -18,9 +18,9 @@ Install Leerness 2.1.0 with `npm install -g leerness@2.1.0`. Before updating an 
 
 **🇰🇷 한국어 전문: [README.ko.md](./README.ko.md)**
 
-**Leerness 2.0.0 is published** on [npm](https://www.npmjs.com/package/leerness/v/2.0.0) and [GitHub Releases](https://github.com/gugu9999gu/leerness/releases/tag/v2.0.0) (2026-11-09). Verify registry version and artifact integrity before installing; a development checkout alone does not prove a future release.
+Check the published version on [npm](https://www.npmjs.com/package/leerness) and read the [latest GitHub release notes](https://github.com/gugu9999gu/leerness/releases/latest).
 
-Version 2.0.0 changes observable 1.x contracts: ordinary handoff reads no longer record sessions or run environment diagnostics, default JSON can omit diagnostics, and `doctor.healthy` can be `null`. Read the [2.0.0 changes, upgrade and rollback notes](docs/release-notes-2.0.0.md) before updating hooks or JSON consumers. Installing a package does not by itself update project instructions or restore project data.
+If you are upgrading from 1.x, the changes introduced in 2.0.0 affect hooks and JSON consumers. Ordinary handoff reads no longer record sessions or run environment diagnostics, default JSON can omit diagnostics, and `doctor.healthy` can be `null`. See the [2.0.0 compatibility and recovery notes](docs/release-notes-2.0.0.md). Installing a package does not by itself update project instructions or restore project data.
 
 ---
 
@@ -28,29 +28,29 @@ Version 2.0.0 changes observable 1.x contracts: ordinary handoff reads no longer
 
 For a read-only project handoff in Claude Code or Codex, use the [standalone skill without npm](docs/standalone-skill.md).
 
-Unpinned `npx` resolves the current npm `latest` tag. Pin `leerness@2.0.0` when you need reproducible installation or testing.
+The commands below use the version installed above. For a one-off run with `npx`, specify the same package version if you need reproducible results.
 
 ```bash
-npx -y leerness init . --yes   # adds .leerness/ memory + guard files to your project
-npx leerness handoff .         # read context; see version-specific recording behavior below
+leerness init . --yes   # adds .leerness/ memory + guard files to your project
+leerness handoff .      # reads stored project context
 ```
 
 `init` preserves existing Git hooks by default. Opt in to the handoff pre-commit hook with `leerness init . --yes --enforce` or `leerness enforce install`. That hook requires `leerness handoff . --record` within the last 24 hours; ordinary `handoff .` only reads. Existing installed hooks remain active until explicitly removed with `leerness enforce remove`.
 
-In Leerness 2.0.0, ordinary `handoff`, `handoff --compact` and `handoff --json` read stored context without session or freshness writes, environment/provider inventories, or automatic workspace migration. This applies on the first read without a Leerness cache too; it is not a timing guarantee. Use `handoff --record` when presence or a freshness receipt is required, `handoff --inspect` for diagnostics, and `handoff --writeback` only when automation explicitly needs legacy state updates. `--no-record` suppresses recording. A session that has only read is invisible to other sessions, so an empty session list does not prove nobody else is working. See [the exact flag effects and read limits](docs/lean-readonly.md).
+Since Leerness 2.0.0, ordinary `handoff`, `handoff --compact` and `handoff --json` read stored context without session or freshness writes, environment/provider inventories, or automatic workspace migration. This applies on the first read without a Leerness cache too; it is not a timing guarantee. Use `handoff --record` when presence or a freshness receipt is required, `handoff --inspect` for diagnostics, and `handoff --writeback` only when automation explicitly needs legacy state updates. `--no-record` suppresses recording. A session that has only read is invisible to other sessions, so an empty session list does not prove nobody else is working. See [the exact flag effects and read limits](docs/lean-readonly.md).
 
 For an existing project using `.harness/`, ordinary observation commands leave it in place; a stateful command can still trigger the legacy workspace transition. Inspect an isolated project copy first with `leerness migrate-workspace-dir <project-copy> --dry-run`; omit `--dry-run` only for an explicitly chosen migration. The migration retains the legacy tree in ignored `.leerness-backup/` after canonical copies and hashes verify, preserves an existing structured-state substrate, remaps old observability runs, and rewrites operational path references. It refuses independently live conflicting state, an existing backup destination, or escaping links/junctions. Retain hidden files, untracked originals and all existing backups; Git alone may not contain them. Follow the [upgrade and recovery procedure](docs/release-notes-2.0.0.md#upgrade-with-originals-preserved).
 
 New migration backups store large workspace files in compressed, SHA-256-checked blocks. Small files and explicit install candidates remain readable under `files/`. To recover a compact snapshot with packed files, run `node "<snapshot>/restore.cjs" "<new-directory>"` and find the complete archived tree under `<new-directory>/files/`. Keep the entire snapshot together and treat its objects as read-only. Identical blocks can share storage with the preceding snapshot on filesystems with hard links. Each snapshot can be copied and restored independently. `--keep N` retains the latest N snapshots of the selected format (default 10). `leerness migrate . --plain-backup` writes the previous unpacked layout. Compact retention leaves earlier plain and legacy workspace backups in place.
 
-For Cursor, `npx leerness adapter cursor --path .` preserves existing project hooks and generates a local `sessionStart` bridge that maps the host's session address to `LEERNESS_SESSION_ID`. Verify hook execution and rule applicability in the actual installed editor before relying on them. If the host supplies no session identity, provide one explicitly; with Leerness 2.0.0, request `handoff --record` when a receipt is required.
+For Cursor, `leerness adapter cursor --path .` preserves existing project hooks and generates a local `sessionStart` bridge that maps the host's session address to `LEERNESS_SESSION_ID`. Verify hook execution and rule applicability in the actual installed editor before relying on them. If the host supplies no session identity, provide one explicitly. Request `handoff --record` when a receipt is required.
 
 Your project now has agent-independent memory. To see the flagship feature — catching a false "done" claim:
 
 ```bash
-npx leerness task add "Implement payment API"   # prints the new id, e.g. T-0002 — use it below
-npx leerness task update T-0002 --status done --evidence "payment.js implemented + tested"
-npx leerness verify-claim T-0002   # exit 1 — payment.js does not exist. Claim rejected.
+leerness task add "Implement payment API"   # prints the new id, e.g. T-0002 — use it below
+leerness task update T-0002 --status done --evidence "payment.js implemented + tested"
+leerness verify-claim T-0002   # exit 1 — payment.js does not exist. Claim rejected.
 ```
 
 Now write the implementation and record evidence, then run the **same** `verify-claim T-0002` again. A successful check means the applicable evidence checks passed; creating a file alone does not prove that the payment API works.
@@ -69,7 +69,7 @@ You never have to type a command yourself. Paste this into Claude Code, Cursor, 
 
 The agent installs and operates it for you. Newly generated AGENTS/CLAUDE/Cursor/Copilot guidance makes Leerness tools optional unless an actual owner or project policy requires them. Retained custom text and existing rules remain authoritative. Existing instructions need an explicit, rehearsed project migration; external editor applicability needs its own check.
 
-Prefer pure natural language? leerness ships an **MCP server with 104 tools** (`leerness mcp serve`). Connect it once to Claude Desktop / Claude Code and just ask: *"what was I working on?"*, *"did the AI actually finish T-0001?"*
+Connect `leerness mcp serve` to an MCP client such as Claude Desktop and ask it to read your handoff or check a task's evidence. The default `full` profile exposes 104 tools. Use `leerness mcp serve --profile core` for 22 tools. To see which tools your connection exposes, request `tools/list` from that server.
 
 Explicit-input rule applicability advisory: [`rule assess` and `leerness_rule_assess`](docs/rule-applicability.md). This does not change existing rules or gates.
 
@@ -139,9 +139,9 @@ By default leerness is **cooperative**: your AI agent runs the commands because 
 leerness ci init          # writes .github/workflows/leerness-gate.yml — runs `leerness gate` on every PR
 ```
 
-The generated workflow is production-grade: it **pins the leerness version** (reproducible — the gate's verdict can't change from a silent upgrade), runs with **least-privilege permissions** (`contents: read`), and cancels superseded runs.
+Commit the generated workflow. It pins the Leerness version, requests `contents: read`, and cancels superseded runs. To block a merge on failure, configure GitHub branch protection to require its `gate` job.
 
-Then make that check **required** in GitHub branch protection. Now a PR that skips verification (or whose claims fail) **cannot merge** — the gate runs independently of the agent, returns a non-zero exit code, and blocks. That is the difference between a guideline and a guardrail. For exact per-claim enforcement, run `leerness gate --claims` — it adds a 6th check that runs `verify-claim` on **every** completed task and fails the gate if any "done" task's evidence doesn't match reality (the default 5-check gate already blocks false-done via heuristics; `--claims` makes it precise). A task is a completed claim when its tracker status is exactly `done`, `completed`, `verified` or `완료` (any case, also in brackets as older trackers wrote it, `[완료]`); `unverified`, `not-done` or `미완료` are not.
+The generated workflow runs the five default gate checks. To check the evidence for every completed task in CI, add `--claims` to its gate command. This sixth check uses the same static rules as `verify-claim` and applies the repository's claims baseline, if present. A failure outside that baseline fails the gate. A completed claim has tracker status `done`, `completed`, `verified` or `완료`, ignoring case and optional brackets such as `[완료]`. Functional correctness still needs tests for the task's acceptance criteria.
 
 For a mature repository that predates strict claim verification, do not rewrite historical evidence merely to make the gate green. Create an explicit, reviewed debt boundary instead:
 

@@ -19,9 +19,9 @@ Claude Code와 Codex에서 npm 설치 없이 기존 프로젝트를 인수인계
 
 [![npm](https://img.shields.io/npm/v/leerness)](https://www.npmjs.com/package/leerness) · ![MCP tools](https://img.shields.io/badge/MCP--tools-104-blue) · **런타임 의존성 0** · **install-script 0** · offline-first · Node ≥ 18 · MIT
 
-**Leerness 2.0.0은 2026-11-09 정식 공개됐습니다.** [npm 패키지](https://www.npmjs.com/package/leerness/v/2.0.0)와 [GitHub 릴리스](https://github.com/gugu9999gu/leerness/releases/tag/v2.0.0)에서 확인할 수 있습니다. 설치 전에 실제 npm 버전과 무결성을 확인하세요.
+[npm 패키지](https://www.npmjs.com/package/leerness)에서 배포 버전을, [최신 GitHub 릴리스](https://github.com/gugu9999gu/leerness/releases/latest)에서 변경 내역을 확인할 수 있습니다.
 
-2.0.0은 일반 handoff의 세션 기록·환경 진단을 기본 실행에서 제외하고, 기본 JSON의 진단 필드를 생략할 수 있으며, `doctor.healthy`가 `null`일 수 있습니다. 훅·JSON 연동을 바꾸기 전에 [2.0.0 호환성·업그레이드·롤백 안내](docs/release-notes-2.0.0.md)를 확인하세요. 패키지 설치만으로 기존 지침이나 프로젝트 데이터가 모두 마이그레이션·복원되지는 않습니다.
+1.x에서 업그레이드하는 경우에는 2.0.0부터 달라진 훅과 JSON 동작을 확인하세요. 일반 handoff는 세션 기록·환경 진단을 생략하며, 기본 JSON에 진단 필드가 없거나 `doctor.healthy`가 `null`일 수 있습니다. 패키지 설치와 기존 지침·프로젝트 데이터의 복구 절차는 [2.0.0 호환성·업그레이드·롤백 안내](docs/release-notes-2.0.0.md)를 참고하세요.
 
 새 마이그레이션 백업은 작업 폴더의 큰 파일을 압축 블록에 보관합니다. 작은 파일과 명시적인 설치 대상 원본은 `files/`에서 바로 읽을 수 있습니다. 압축된 파일을 포함한 스냅샷은 `node "<스냅샷>/restore.cjs" "<새 폴더>"`로 복원하면 `<새 폴더>/files/`에서 전체 백업을 확인할 수 있습니다. 스냅샷은 폴더 단위로 보관하고 내부 블록은 읽기 전용으로 취급하세요. 하드링크를 지원하면 직전 세대의 동일 블록이 디스크 공간을 공유하며, 한 세대만 따로 복사해도 SHA-256 검증과 복원이 가능합니다. `--keep N`은 선택한 형식의 최근 N개를 유지합니다(기본 10개). 기존 비압축 파일 트리는 `leerness migrate . --plain-backup`으로 생성합니다. 압축 세대의 보관 개수에는 이전 일반 백업과 레거시 작업 폴더의 백업이 포함되지 않습니다.
 
@@ -61,12 +61,9 @@ MIT, **런타임 의존성 0**, offline-first, 모든 상태가 *당신의* 저�
 
 ## 빠른 시작
 
-다음은 정식 공개된 2.0.0의 설치 예시입니다. 명령은 용도별 선택 사항이며 기존 사용자·프로젝트 규칙을 우선합니다.
+문서 첫머리의 명령으로 버전을 고정해 설치한 뒤, 프로젝트 폴더에서 필요한 명령을 실행하세요. 기존 사용자·프로젝트 규칙을 우선합니다.
 
 ```bash
-# 공개 버전 설치 (런타임 의존성 0 — 추가 패키지 없음)
-npm install -g leerness@2.0.0
-
 # 프로젝트 초기화 (.leerness/ 거버넌스 문서 + .claude/.cursor/.github 어댑터 생성)
 # 기본 init은 기존 Git 훅을 보존함. 훅 설치 선택: leerness init . --enforce 또는 leerness enforce install
 # 설치한 훅은 최근 24시간 내 `leerness handoff . --record`를 요구함. 기존 훅 해제: leerness enforce remove
@@ -83,13 +80,13 @@ leerness gate .                 # verify + audit + scan secrets + encoding + laz
 leerness session close .
 ```
 
-2.0.0의 일반 `handoff`, `handoff --compact`, `handoff --json`은 저장된 맥락을 읽으며 세션·freshness 기록, 환경/provider 목록 조회, 자동 워크스페이스 마이그레이션을 수행하지 않습니다. Leerness 캐시가 없는 첫 조회에도 같지만 실행 시간 보장은 아닙니다. 세션 존재·freshness 영수증이 필요하면 `--record`, 진단은 `--inspect`, 구형 자동화의 상태 갱신은 `--writeback`을 명시하세요. `--no-record`는 기록 요청을 억제합니다. 조회만 한 세션은 다른 세션에게 보이지 않으므로 빈 목록이 다른 작업자의 부재를 뜻하지 않습니다. [정확한 옵션 효과와 읽기 한계](docs/lean-readonly.md)를 확인하세요.
+2.0.0부터 일반 `handoff`, `handoff --compact`, `handoff --json`은 저장된 맥락을 읽으며 세션·freshness 기록, 환경/provider 목록 조회, 자동 워크스페이스 마이그레이션을 수행하지 않습니다. Leerness 캐시가 없는 첫 조회에도 같지만 실행 시간 보장은 아닙니다. 세션 존재·freshness 영수증이 필요하면 `--record`, 진단은 `--inspect`, 구형 자동화의 상태 갱신은 `--writeback`을 명시하세요. `--no-record`는 기록 요청을 억제합니다. 조회만 한 세션은 다른 세션에게 보이지 않으므로 빈 목록이 다른 작업자의 부재를 뜻하지 않습니다. [정확한 옵션 효과와 읽기 한계](docs/lean-readonly.md)를 확인하세요.
 
-기존 `.harness/`는 2.0.0의 일반 관측 명령에서 그대로 유지되며, 상태를 쓰는 명령은 기존 워크스페이스 전환을 일으킬 수 있습니다. 먼저 원본 전체를 보존한 격리 복사본에서 `leerness migrate-workspace-dir <project-copy> --dry-run`으로 확인하고, 명시적으로 전환하기로 선택한 경우에만 `--dry-run`을 빼세요. canonical 복사와 해시 검증이 모두 끝난 뒤에만 레거시 원본 트리를 ignored `.leerness-backup/`으로 원자적 이동해 바이트 단위로 보존하고, 기존 `.leerness/` 구조화 상태 substrate도 유지합니다. 구형 관측 run은 `.leerness/cache/agent-runs/`로 분리하고 실제 경로 참조만 갱신합니다. 두 디렉터리에 독립적인 live 상태가 있거나 백업 이름이 이미 존재하거나 링크/junction이 프로젝트 밖을 가리키면 자동 병합하지 않고 차단합니다. 경로처럼 보이는 일반 명령 본문은 마이그레이션 대상으로 해석하지 않습니다. 숨김·미추적 파일, 지침과 기존 백업도 보존하세요. 패키지 롤백과 데이터 복원은 별개입니다. [원본 보존·복구 절차](docs/release-notes-2.0.0.md#upgrade-with-originals-preserved)를 따르세요.
+기존 `.harness/`는 일반 관측 명령에서 그대로 유지되며, 상태를 쓰는 명령은 기존 워크스페이스 전환을 일으킬 수 있습니다. 먼저 원본 전체를 보존한 격리 복사본에서 `leerness migrate-workspace-dir <project-copy> --dry-run`으로 확인하고, 명시적으로 전환하기로 선택한 경우에만 `--dry-run`을 빼세요. canonical 복사와 해시 검증이 모두 끝난 뒤에만 레거시 원본 트리를 ignored `.leerness-backup/`으로 원자적 이동해 바이트 단위로 보존하고, 기존 `.leerness/` 구조화 상태 substrate도 유지합니다. 구형 관측 run은 `.leerness/cache/agent-runs/`로 분리하고 실제 경로 참조만 갱신합니다. 두 디렉터리에 독립적인 live 상태가 있거나 백업 이름이 이미 존재하거나 링크/junction이 프로젝트 밖을 가리키면 자동 병합하지 않고 차단합니다. 경로처럼 보이는 일반 명령 본문은 마이그레이션 대상으로 해석하지 않습니다. 숨김·미추적 파일, 지침과 기존 백업도 보존하세요. 패키지 롤백과 데이터 복원은 별개입니다. [원본 보존·복구 절차](docs/release-notes-2.0.0.md#upgrade-with-originals-preserved)를 따르세요.
 
-Cursor용 `leerness adapter cursor --path .`는 기존 project hook을 보존하면서 호스트 세션 주소를 `LEERNESS_SESSION_ID`로 전달하는 로컬 `sessionStart` 브리지를 생성합니다. 실제 설치한 에디터에서 훅 실행과 규칙 적용 범위를 확인한 뒤 사용하세요. 호스트가 세션 식별자를 제공하지 않으면 명시적으로 전달하고, 2.0.0에서 영수증이 필요하면 `handoff --record`를 요청하세요.
+Cursor용 `leerness adapter cursor --path .`는 기존 project hook을 보존하면서 호스트 세션 주소를 `LEERNESS_SESSION_ID`로 전달하는 로컬 `sessionStart` 브리지를 생성합니다. 실제 설치한 에디터에서 훅 실행과 규칙 적용 범위를 확인한 뒤 사용하세요. 호스트가 세션 식별자를 제공하지 않으면 명시적으로 전달하고, 영수증이 필요하면 `handoff --record`를 요청하세요.
 
-2.0.0의 새 canonical AGENTS/CLAUDE/Cursor/Copilot 지침은 호스트 에이전트의 계획·테스트 도구를 재사용하고, 필요한 Leerness 명령만 선택하도록 안내합니다. 기존 사용자 지침·보존 원문·활성 규칙을 임의로 완화하지 않습니다. 실제 프로젝트 갱신은 복사본에서 검토하고 명시적으로 적용하세요. 진단 통과는 작업 완료나 배포 승인이 아니며, 공개 게시·배포는 실제 소유자 승인 요건을 따릅니다.
+2.0.0부터 생성되는 AGENTS/CLAUDE/Cursor/Copilot 지침은 호스트 에이전트의 계획·테스트 도구를 재사용하고, 필요한 Leerness 명령만 선택하도록 안내합니다. 기존 사용자 지침·보존 원문·활성 규칙을 임의로 완화하지 않습니다. 실제 프로젝트 갱신은 복사본에서 검토하고 명시적으로 적용하세요. 진단 통과는 작업 완료나 배포 승인이 아니며, 공개 게시·배포는 실제 소유자 승인 요건을 따릅니다.
 
 ---
 
@@ -99,9 +96,9 @@ Cursor용 `leerness adapter cursor --path .`는 기존 project hook을 보존하
 
 파일 목록은 깊이 5단계, 최대 1,800개까지 수집합니다. Git 변경 상태는 최대 16개 워크트리에서 확인하며 나머지는 ‘미조회’로 표시합니다. 로컬 환경 파일은 `.env.example`만 포함합니다. 문서 리더에는 본문을 생략하거나 일부만 담은 이유를 표시합니다.
 
-## 거짓 완료 차단 — 핵심 차별점
+## 완료 주장의 근거 확인
 
-AI 에이전트가 가장 자주 하는 거짓말 "다 했어요"를, leerness는 **완료 주장을 실제 코드와 대조**해 검증합니다.
+에이전트가 작업을 완료로 기록하면, `verify-claim`으로 그 주장의 근거를 확인할 수 있습니다.
 
 ```bash
 # 에이전트가 "결제 API 연동 완료"라고 주장하지만 코드엔 호출 흔적이 없으면:
@@ -113,7 +110,7 @@ leerness verify-claim T-0001 --require-evidence
 
 `verify-claim`의 통과는 적용된 증거 검사 통과이며 요구사항의 의미적 정확성 보장이 아닙니다. 단건 `--json`의 `evidenceLevel: "executed"`에는 실패한 실행도 포함되고 `semanticVerified`는 항상 `false`입니다. `--run-tests`를 지정해도 명령이 없거나 차단되면 실행을 건너뜁니다. `ok`·`reasons`·`run.skipped`·`run.allPassed`를 함께 확인하세요. [검증 결과 해석 및 실행 예제](docs/verification-evidence.md)를 참고하세요.
 - `lazy detect` — 증거 없는 done, 빈 handoff, 테스트 미실행, 미추적 TODO를 탐지.
-- 정직한 완료는 통과하고 가짜 완료만 exit 1로 차단 — `gate` 또는 CI에 그대로 연결됩니다.
+- `leerness ci init`은 기본 검사 5개를 실행하는 GitHub Actions 워크플로를 생성합니다. 이를 커밋하고 GitHub 브랜치 보호에서 `gate` 작업을 필수 검사로 지정하면 실패 시 병합이 차단됩니다. 완료된 태스크마다 정적 근거 검사도 적용하려면 워크플로의 gate 명령에 `--claims`를 추가하세요. 기존 claims 기준선이 있으면 그 정책도 적용됩니다.
 
 ---
 
@@ -121,7 +118,7 @@ leerness verify-claim T-0001 --require-evidence
 
 - **기억(Memory)** — `task`/`plan`/`decision`/`lesson`/`rule`/`feature`(그래프). canonical JSON 을 단일 진실소스로 저장하고 마크다운은 projection. archive/restore 지원.
 - **인수인계(Handoff)** — `handoff`(세션 시작 컨텍스트), `session close`(마감 보고). 에이전트 교체에도 맥락 보존.
-- **검증(Verification)** — `verify-claim`(증거 강제), `contract verify`(명세↔구현), `verify-code`(테스트/빌드 실행 + 증거 기록).
+- **검증(Verification)** — `verify-claim`(완료 주장의 근거 검사), `contract verify`(명세↔구현), `verify-code`(테스트/빌드 실행 + 증거 기록).
 - **감사(Audit)** — `scan secrets`, `encoding check`, `lazy detect`, `drift check`, `audit`, 그리고 이를 묶는 `gate`.
 - **정책/보안(Policy)** — 8단계 권한 등급 enforce, 외부 에이전트 opt-in, 자연어 영구 룰(`rule add ... --trigger`).
 
@@ -139,7 +136,7 @@ leerness verify-claim T-0001 --require-evidence
 - **선택형 검수 체크포인트**: `review-checkpoint assess --stdin` 및 `leerness_review_checkpoint`로 검수 묶음을 읽기 전용 판정합니다. 모델 호출·검수 승인·상태 저장은 하지 않습니다. [입출력 계약](docs/review-checkpoint-transport.md).
 - **선택형 스냅샷 비교**: `review-snapshot candidate|compare --stdin` 및 `leerness_review_snapshot`으로 전달된 스냅샷 결박 정보를 식별·비교합니다. 실제 소스 조회·저장·모델 호출·검수 승인은 하지 않습니다. [입출력 계약](docs/review-snapshot-transport.md).
 
-- **MCP**: `mcp serve` — stdio JSON-RPC 서버로 104개 도구 노출 (verify-claim --all 일괄 검증 포함)
+- **MCP**: `mcp serve` — stdio JSON-RPC 서버. 기본 `full` 프로필은 104개 도구를 제공하며, 완료 주장을 일괄 검사하는 도구도 포함합니다.
 
 전체 명령은 `leerness commands` 또는 `leerness --help` 로 확인하세요.
 
@@ -180,8 +177,11 @@ leerness agents history --json
 
 **MCP (외부 AI 에이전트에 도구로 노출)**
 ```bash
-leerness mcp serve                          # JSON-RPC over stdio, 104개 도구
+leerness mcp serve                          # 기본 full 프로필, 도구 104개
+leerness mcp serve --profile core           # core 프로필, 도구 22개
 ```
+
+연결한 서버에 `tools/list`를 요청하면 그 프로필에서 사용할 수 있는 도구 목록을 확인할 수 있습니다.
 
 ---
 
@@ -197,7 +197,7 @@ Common-Control / Immutable-Record / Generated-View의 제안 경로를 확인할
 - **원자적 UTF-8 쓰기** — temp + rename 으로 부분쓰기 손상 방지, BOM 자동 strip.
 - **shell 미경유 MCP** — `mcp serve` 의 도구 호출은 셸을 거치지 않고 인자를 직접 전달(명령 주입 차단).
 - **`--json` / 명령별 결과 계약** — 각 명령의 JSON 스키마와 종료 코드를 함께 확인합니다. 기본 handoff의 진단 필드 부재나 `doctor.healthy: null`은 검사 통과가 아닙니다.
-- **모듈 분리(DI)** + **내장 자가검증** — `lib/` 순수 유틸/IO/카탈로그 분리. 2.0.0의 `doctor`는 기본적으로 환경만 관측하며 `selftest.status: "not_run"`, `selftest.ok: null`, `healthy: null`을 반환합니다. 코어 검사는 `leerness selftest --json`으로 명시하거나 `LEERNESS_DOCTOR_SELFTEST=1`로 doctor에 포함하세요. `doctor --selftest` 옵션은 없습니다.
+- **모듈 분리(DI)** + **내장 자가검증** — `lib/` 순수 유틸/IO/카탈로그 분리. `doctor`는 기본적으로 환경만 관측하며 `selftest.status: "not_run"`, `selftest.ok: null`, `healthy: null`을 반환합니다. 코어 검사는 `leerness selftest --json`으로 명시하거나 `LEERNESS_DOCTOR_SELFTEST=1`로 doctor에 포함하세요. `doctor --selftest` 옵션은 없습니다.
 
 ---
 
@@ -205,7 +205,7 @@ Common-Control / Immutable-Record / Generated-View의 제안 경로를 확인할
 
 - **진짜 0-dependency** — SaaS 가 아니라 파일 기반 로컬 운영 메모리. 네트워크 불필요(업데이트 확인 제외).
 - **에이전트 중립** — Claude / Codex / Cursor / Aider / Goose 등 어디에나 적용.
-- **거짓 완료 방지** — 완료 주장에 evidence 를 요구하는 anti-lazy 흐름.
+- **완료 근거 검사** — `verify-claim --require-evidence`로 완료 기록에서 빠진 근거를 확인합니다.
 - **통합 게이트** — 보안·인코딩·드리프트·검증을 `gate` 하나로.
 - **Windows/인코딩 1급 시민** — CP949/BOM 가드, 터미널 인코딩 자동 회복. 출력 언어는 기본 ko · `--language en` 으로 영어.
 - **자기기술(self-describing)** — `about`/`commands`/`capabilities`/`doctor` 로 도구가 스스로 설명.
