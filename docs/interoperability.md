@@ -7,10 +7,18 @@ leerness 는 **에이전트도 에디터도 아닌, 에이전트 위의 운영 �
 | 표면 | 형태 | 용도 |
 |---|---|---|
 | **CLI** | 명령줄 | 모든 에이전트/사람의 기본 진입점 |
-| **MCP** (`leerness mcp serve`) | stdio JSON-RPC (도구 수는 `leerness doctor` 가 실측 출력) | 외부 AI가 직접 도구를 호출한다. `adapter <tool>`은 지원 도구의 설정에 Leerness 서버를 등록한다. |
+| **MCP** (`leerness mcp serve`) | stdio JSON-RPC | 연결한 서버의 `tools/list` 응답이 현재 프로필에서 제공하는 도구 목록이다. `adapter <tool>`은 지원 도구의 설정에 Leerness 서버를 등록한다. |
 | **`.leerness/` state substrate** | 파일(JSON) | 에이전트 간 인수인계 표준 — Claude Code 가 한 작업을 Codex/Goose 가 이어받음. 오프라인·0-deps |
 | **지침 계층** | AGENTS.md / CLAUDE.md / 전역 조건부(`adapter codex --global`) | 문서를 읽는 에이전트 대상 협조 계층 |
-| **강제 계층** | `enforce`(pre-commit) + `ci init`(gate) | **프로토콜 무관** — 어떤 방식으로 붙은 에이전트든 커밋/PR 관문에서 검증 |
+| **로컬 커밋 훅** | `leerness enforce install` | 설치한 pre-commit 훅이 최근 24시간 내의 `handoff --record` 기록을 확인한다. |
+| **PR 병합 검사** | `leerness ci init` | 생성된 워크플로를 커밋하면 PR에서 `leerness gate`가 실행된다. GitHub 브랜치 보호에서 해당 `gate` 작업을 필수로 지정하면 실패 시 병합이 차단된다. |
+
+Leerness 2.1.0의 서버 실행 옵션에 따라 클라이언트에 보이는 도구가 달라진다.
+
+- `leerness mcp serve`는 기본값인 `full`로 104개 도구를 제공한다.
+- `leerness mcp serve --profile core`는 22개 도구를 제공한다.
+
+`leerness doctor --json`의 `mcpTools`는 설치된 전체 도구 목록의 크기다. 클라이언트 연결과 프로필을 확인할 때는 해당 연결에서 `tools/list`를 호출한다.
 
 Cursor 프로젝트에서는 `leerness adapter cursor`가 만든 `.cursor/mcp.json`을 사용한다. Cursor 데스크톱 3.32.10과 Windows Cursor Agent 2026.11.05에서 이 파일을 둔 프로젝트의 서버를 발견했다. 어댑터가 함께 만드는 루트 `.mcp.json`만 둔 대조군에서는 프로젝트 서버가 0개였다. 서버 실행 승인은 Cursor에서 별도로 관리한다. [Cursor MCP 문서](https://cursor.com/docs/mcp)
 
@@ -19,8 +27,8 @@ Cursor 프로젝트에서는 `leerness adapter cursor`가 만든 `.cursor/mcp.js
 **입장: 직접 구현하지 않는다 (고려 후 결정, 2026-07).**
 
 - ACP 의 토폴로지는 에디터(클라이언트) ↔ 코딩 에이전트(서버)다. leerness 는 그 어느 쪽도 아니므로 ACP 서버/클라이언트를 구현할 구조적 자리가 없다.
-- **간접 호환은 이미 성립**: ACP 로 에디터에 붙는 에이전트(Claude Code ACP 어댑터, Gemini CLI 등)는 도구 계층으로 MCP 를 사용한다 → 프로젝트의 `.mcp.json`(leerness adapter 가 병합)을 통해 leerness 의 MCP 도구 전체에 그대로 접근한다.
-- **강제는 이미 커버**: pre-commit enforce 는 접속 프로토콜과 무관하게 작동한다(커밋이 보편 관문).
+- MCP를 지원하는 ACP 에이전트는 호스트에 등록된 Leerness 서버에 연결해 해당 프로필의 도구를 사용할 수 있다. 프로젝트 설정 파일과 서버 실행 승인은 호스트에서 관리한다.
+- 로컬 훅의 기록 확인과 GitHub의 필수 검사는 에이전트가 사용하는 접속 프로토콜과 독립적으로 설정한다.
 - 재검토 트리거: ACP 가 에이전트-측 도구 계층으로 MCP 외 자체 도구 규격을 강제하게 되는 경우.
 
 ## ACP — Agent Communication Protocol (BeeAI/Linux Foundation, 에이전트↔에이전트 REST)
