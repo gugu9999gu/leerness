@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 if (input.barrier) {
-  const git = require('../lib/git'), original = git.gitSpawn;
+  const git = require('../lib/git'),
+    original = git.gitSpawn;
   git.gitSpawn = (args, options) => {
     if (args.includes('update-ref')) {
       fs.writeFileSync(path.join(input.barrier, input.id), 'ready');
@@ -19,6 +20,10 @@ if (input.barrier) {
 }
 try {
   const S = require('../lib/ui-review-authority-floor');
-  const result = S.openUiReviewAuthorityFloor(input.root, JSON.stringify(input.anchor)).observe(JSON.stringify(input.certificate));
+  const result = S.openUiReviewAuthorityFloor(input.root, JSON.stringify(input.anchor)).observe(
+    JSON.stringify(input.certificate),
+  );
   console.log(JSON.stringify({ ok: true, result }));
-} catch (e) { console.log(JSON.stringify({ ok: false, code: e.code || e.message })); }
+} catch (e) {
+  console.log(JSON.stringify({ ok: false, code: e.code || e.message }));
+}

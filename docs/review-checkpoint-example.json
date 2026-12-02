@@ -1,13 +1,20 @@
 {
   "schema": "leerness.review-checkpoint-input/v1",
   "objective": { "id": "example-order-create", "criteria": ["example-order-works"] },
-  "tasks": [{
-    "id": "example-order-api", "objectiveId": "example-order-create",
-    "criteria": ["example-order-works"], "dependsOn": [],
-    "implementation": "implemented", "verification": "passed",
-    "evidenceRefs": ["example:unverified-evidence"],
-    "risk": "normal", "riskTags": [], "aspects": ["code", "tests"]
-  }],
+  "tasks": [
+    {
+      "id": "example-order-api",
+      "objectiveId": "example-order-create",
+      "criteria": ["example-order-works"],
+      "dependsOn": [],
+      "implementation": "implemented",
+      "verification": "passed",
+      "evidenceRefs": ["example:unverified-evidence"],
+      "risk": "normal",
+      "riskTags": [],
+      "aspects": ["code", "tests"]
+    }
+  ],
   "context": { "event": "task-report", "purposeComplete": true, "executionMode": "direct" },
   "snapshot": {
     "kind": "git",
