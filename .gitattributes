@@ -1,3 +1,6 @@
+# Normalize text in Git and use LF for source, documentation and generated text.
 * text=auto eol=lf
+
+# Native Windows helper scripts use CRLF in the working tree.
 *.bat text eol=crlf
 *.ps1 text eol=crlf
