@@ -299,7 +299,7 @@ async function verifyInstalled({ cli, installedRoot, commandSurface }) {
     runCounter: 0,
     updatedAt: null,
   }, null, 2) + '\n');
-  const migrate = runNode(cli, ['migrate-workspace-dir', legacy, '--json'], { cwd: legacy });
+  const migrate = runNode(cli, ['migrate-workspace-dir', legacy, '--full-backup', '--json'], { cwd: legacy });
   const migrated = parseJson(migrate.stdout);
   check('installed migration preserves canonical substrate and remaps legacy runs',
     migrate.status === 0 && migrated && migrated.migrated === true

@@ -105,7 +105,18 @@ for (const [name, opts] of [['default', { args: [] }], ['JSON', { args: ['--writ
 for (const [language, note] of [['en', /Not shown: this file has bytes that are not valid UTF-8\. It was left unchanged\. Save it as UTF-8 to show it here\./], ['ko', /표시하지 않음: UTF-8 로 읽을 수 없는 바이트가 있습니다\. 파일은 바꾸지 않았습니다\. UTF-8 로 저장하면 여기에 표시됩니다\./]]) test('default handoff says a malformed reminder is not shown and loads the rest: ' + language, () => {
   const f = fixture(false, Buffer.from([0xff]));fs.writeFileSync(path.join(f.ws, 'manifest.json'), '{"language":"en","mode":"standard"}');fs.writeFileSync(path.join(f.ws, 'plan.md'), '# Plan body\n');
   const r = unchanged(f, { args: [], env: { LEERNESS_LANG: language } });
-  assert.match(r.stdout, note);assert.match(r.stdout, /=== Plan \(\.leerness\/plan\.md\) ===\n# Plan body/);assert.doesNotMatch(r.stdout, /�/);
+  assert.match(r.stdout, note);assert.match(r.stdout, /plan\.md/);assert.doesNotMatch(r.stdout, /# Plan body|�/);
+  const full = unchanged(f, { args: ['--full'], env: { LEERNESS_LANG: language } });
+  assert.match(full.stdout, note);assert.match(full.stdout, /=== Plan \(\.leerness\/plan\.md\) ===\n# Plan body/);assert.doesNotMatch(full.stdout, /�/);
+});
+test('ordinary handoff delivers a pending user reminder in standard mode while leaving history on demand', () => {
+  const f = fixture(false, '# Pending owner reminder\nKeep the existing interfaces.\n');
+  const brief = () => unchanged(f, { args: [] }).stdout;
+  assert.ok(!brief().includes('Keep the existing interfaces.'));
+  fs.writeFileSync(path.join(f.ws, 'manifest.json'), '{"language":"en","mode":"standard"}');
+  fs.writeFileSync(path.join(f.ws, 'task-log.md'), 'Optional old history');
+  const standard = brief();
+  assert.ok(standard.includes('Keep the existing interfaces.') && !standard.includes('Optional old history'));
 });
 for (const name of ['session-handoff.md', 'current-state.md', 'plan.md', 'progress-tracker.md', 'decisions.md', 'task-log.md']) test('default handoff still refuses malformed bytes in ' + name, () => {
   const f = fixture(false, owned(authored)), file = path.join(f.ws, name);fs.writeFileSync(file, Buffer.from([0xff]));

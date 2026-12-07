@@ -1,6 +1,6 @@
 > **English version: [README.md](./README.md)** — 영어권 우선 정책에 따라 첫 화면은 영문이며, 이 문서가 한국어 전문입니다.
 
-Leerness 2.1.0은 `npm install -g leerness@2.1.0`으로 설치합니다. 기존 프로젝트를 업데이트할 때는 먼저 사본에서 [업그레이드 및 복구 절차](docs/release-candidate-guide.md)를 확인하세요.
+Leerness 2.1.1은 `npm install -g leerness@2.1.1`으로 설치합니다. 기존 프로젝트를 업데이트할 때는 먼저 사본에서 [업그레이드 및 복구 절차](docs/release-candidate-guide.md)를 확인하세요.
 
 # leerness
 
@@ -23,7 +23,9 @@ Claude Code와 Codex에서 npm 설치 없이 기존 프로젝트를 인수인계
 
 1.x에서 업그레이드하는 경우에는 2.0.0부터 달라진 훅과 JSON 동작을 확인하세요. 일반 handoff는 세션 기록·환경 진단을 생략하며, 기본 JSON에 진단 필드가 없거나 `doctor.healthy`가 `null`일 수 있습니다. 패키지 설치와 기존 지침·프로젝트 데이터의 복구 절차는 [2.0.0 호환성·업그레이드·롤백 안내](docs/release-notes-2.0.0.md)를 참고하세요.
 
-새 마이그레이션 백업은 작업 폴더의 큰 파일을 압축 블록에 보관합니다. 작은 파일과 명시적인 설치 대상 원본은 `files/`에서 바로 읽을 수 있습니다. 압축된 파일을 포함한 스냅샷은 `node "<스냅샷>/restore.cjs" "<새 폴더>"`로 복원하면 `<새 폴더>/files/`에서 전체 백업을 확인할 수 있습니다. 스냅샷은 폴더 단위로 보관하고 내부 블록은 읽기 전용으로 취급하세요. 하드링크를 지원하면 직전 세대의 동일 블록이 디스크 공간을 공유하며, 한 세대만 따로 복사해도 SHA-256 검증과 복원이 가능합니다. `--keep N`은 선택한 형식의 최근 N개를 유지합니다(기본 10개). 기존 비압축 파일 트리는 `leerness migrate . --plain-backup`으로 생성합니다. 압축 세대의 보관 개수에는 이전 일반 백업과 레거시 작업 폴더의 백업이 포함되지 않습니다.
+기본 `init`·`update`·`migrate` 백업에는 기존 설치 대상 파일, `.leerness/` 바로 아래의 일반 파일, 선택한 스킬의 설정과 README가 들어갑니다. 실제 경로 목록은 스냅샷의 매니페스트에서 확인할 수 있습니다. 하위 검수 자료와 임시 산출물 등 선택되지 않은 폴더는 프로젝트에 그대로 둡니다. 작업 폴더 전체와 기존 설치 후보까지 보관하려면 `leerness migrate . --full-backup`, 압축하지 않은 전체 백업이 필요하면 `--full-backup --plain-backup`을 사용하세요. `--plain-backup`만 주면 설치 대상 백업의 형식만 바뀝니다. 전체 백업은 실행할 때마다 따로 요청해야 합니다. 업데이트를 위임할 CLI가 이 정책을 지원하는지 확인할 수 없으면 마이그레이션 전에 중단합니다. 전체 모드에서도 아카이브 자신, `.git`, `node_modules`, 심볼릭 링크는 기존과 같이 제외됩니다. 이미 최신 상태여서 적용할 변경이 없으면 백업 생성을 건너뛸 수 있습니다.
+
+작은 파일은 `files/`에서 읽을 수 있습니다. 스냅샷에 `restore.cjs`가 있으면 `node "<스냅샷>/restore.cjs" "<새 폴더>"`로 선택된 파일을 `<새 폴더>/files/`에 복원하세요. 스냅샷은 폴더 단위로 보관합니다. 같은 그룹의 연속 스냅샷은 동일한 압축 블록을 공유할 수 있고 각각 독립적으로 복원됩니다. `--keep N`(기본 10)은 기본 설치 백업, 압축 전체 백업, 비압축 전체 백업에 따로 적용됩니다.
 
 ---
 
@@ -61,6 +63,8 @@ MIT, **런타임 의존성 0**, offline-first, 모든 상태가 *당신의* 저�
 
 ## 빠른 시작
 
+설치한 프로젝트에서는 `.leerness/`가 세션 간 공유 기억의 기본 저장소입니다. 쓰기가 허용된 작업에서 에이전트는 합의한 결정을 `leerness decision add`, 다시 쓸 사실·교훈을 `leerness lesson save`, 검증 근거와 다음 행동을 `leerness task update`로 기록합니다. 관련 작업 ID가 있으면 함께 적습니다. 첫 세션이 열려 있는 동안에도 같은 작업 폴더의 다른 에이전트가 `leerness memory search "<검색어>"`로 기록을 찾을 수 있습니다. MCP에서는 `leerness_context_packet`에 `includeMemory: true`와 작업 ID 또는 `memoryQuery`를 지정합니다. 에이전트가 공유할 사실을 골라 기록하며, 읽기 전용 세션은 기존 기록을 조회합니다.
+
 문서 첫머리의 명령으로 버전을 고정해 설치한 뒤, 프로젝트 폴더에서 필요한 명령을 실행하세요. 기존 사용자·프로젝트 규칙을 우선합니다.
 
 ```bash
@@ -82,7 +86,7 @@ leerness session close .
 
 2.0.0부터 일반 `handoff`, `handoff --compact`, `handoff --json`은 저장된 맥락을 읽으며 세션·freshness 기록, 환경/provider 목록 조회, 자동 워크스페이스 마이그레이션을 수행하지 않습니다. Leerness 캐시가 없는 첫 조회에도 같지만 실행 시간 보장은 아닙니다. 세션 존재·freshness 영수증이 필요하면 `--record`, 진단은 `--inspect`, 구형 자동화의 상태 갱신은 `--writeback`을 명시하세요. `--no-record`는 기록 요청을 억제합니다. 조회만 한 세션은 다른 세션에게 보이지 않으므로 빈 목록이 다른 작업자의 부재를 뜻하지 않습니다. [정확한 옵션 효과와 읽기 한계](docs/lean-readonly.md)를 확인하세요.
 
-기존 `.harness/`는 일반 관측 명령에서 그대로 유지되며, 상태를 쓰는 명령은 기존 워크스페이스 전환을 일으킬 수 있습니다. 먼저 원본 전체를 보존한 격리 복사본에서 `leerness migrate-workspace-dir <project-copy> --dry-run`으로 확인하고, 명시적으로 전환하기로 선택한 경우에만 `--dry-run`을 빼세요. canonical 복사와 해시 검증이 모두 끝난 뒤에만 레거시 원본 트리를 ignored `.leerness-backup/`으로 원자적 이동해 바이트 단위로 보존하고, 기존 `.leerness/` 구조화 상태 substrate도 유지합니다. 구형 관측 run은 `.leerness/cache/agent-runs/`로 분리하고 실제 경로 참조만 갱신합니다. 두 디렉터리에 독립적인 live 상태가 있거나 백업 이름이 이미 존재하거나 링크/junction이 프로젝트 밖을 가리키면 자동 병합하지 않고 차단합니다. 경로처럼 보이는 일반 명령 본문은 마이그레이션 대상으로 해석하지 않습니다. 숨김·미추적 파일, 지침과 기존 백업도 보존하세요. 패키지 롤백과 데이터 복원은 별개입니다. [원본 보존·복구 절차](docs/release-notes-2.0.0.md#upgrade-with-originals-preserved)를 따르세요.
+기존 `.harness/`는 일반 명령에서 그대로 유지됩니다. 상태 쓰기에 전환이 필요하면 명령이 필요한 절차를 안내합니다. 먼저 원본 전체를 보존한 격리 복사본에서 `leerness migrate-workspace-dir <project-copy> --dry-run`으로 확인하고, 전체 사본을 보관하며 전환하기로 한 경우 `--dry-run` 대신 `--full-backup`을 지정하세요. canonical 복사와 해시 검증이 모두 끝난 뒤에만 레거시 원본 트리를 ignored `.leerness-backup/`으로 원자적 이동해 바이트 단위로 보존하고, 기존 `.leerness/` 구조화 상태 substrate도 유지합니다. 구형 관측 run은 `.leerness/cache/agent-runs/`로 분리하고 실제 경로 참조만 갱신합니다. 두 디렉터리에 독립적인 live 상태가 있거나 백업 이름이 이미 존재하거나 링크/junction이 프로젝트 밖을 가리키면 자동 병합하지 않고 차단합니다. 경로처럼 보이는 일반 명령 본문은 마이그레이션 대상으로 해석하지 않습니다. 숨김·미추적 파일, 지침과 기존 백업도 보존하세요. 패키지 롤백과 데이터 복원은 별개입니다. [원본 보존·복구 절차](docs/release-notes-2.0.0.md#upgrade-with-originals-preserved)를 따르세요.
 
 Cursor용 `leerness adapter cursor --path .`는 기존 project hook을 보존하면서 호스트 세션 주소를 `LEERNESS_SESSION_ID`로 전달하는 로컬 `sessionStart` 브리지를 생성합니다. 실제 설치한 에디터에서 훅 실행과 규칙 적용 범위를 확인한 뒤 사용하세요. 호스트가 세션 식별자를 제공하지 않으면 명시적으로 전달하고, 영수증이 필요하면 `handoff --record`를 요청하세요.
 

@@ -23,13 +23,17 @@ const hook = path.join(arena, 'boundary-hook.cjs');
 fs.writeFileSync(hook, String.raw`
 const fs=require('fs'),cp=require('child_process'),path=require('path'),base=process.env.INSTALL_LIB,target=process.env.INSTALL_TARGET,mode=process.env.INSTALL_MODE;
 const write=fs.writeFileSync.bind(fs),bytes=Buffer.from(process.env.INSTALL_WINNER,'base64');let fired=false;
+if(mode==='reject-bulk-walk'){
+  const list=fs.readdirSync.bind(fs);
+  fs.readdirSync=function(p,...args){if(path.resolve(p)===target)throw Error('unexpected walk into raw evidence');return list(p,...args);};
+}
 const inject=p=>{if(!fired&&p===target){fired=true;write(p,bytes);}};
 const io=require(path.join(base,'io')),read=io.read;
 io.read=function(p){const result=read(p);if(mode==='after-capture')inject(p);return result;};
 const mod=require(path.join(base,'managed-text')),capture=mod.captureTextEdit,publish=mod.publishTextEdit;let publications=0;
 mod.captureTextEdit=function(p){if(mode==='before-capture')inject(p);const result=capture(p);if(mode==='after-capture')inject(p);return result;};
 mod.publishTextEdit=function(s,p,t){if(p===target){publications++;if(mode==='copy-failure'&&publications===2)throw Error('injected config copy refusal');if(mode==='surrogate')t+='\uD800';if(mode==='oversize')t='a'.repeat(4*1024*1024+1);}return publish(s,p,t);};
-const rename=fs.renameSync.bind(fs);fs.renameSync=function(a,b){if(mode==='archive-publication' && path.basename(a).startsWith('.building-') && path.basename(b).startsWith('leerness-compact-')) throw Error('injected archive publication failure');if(mode==='publication'&&a===target)inject(a);return rename(a,b);};
+const rename=fs.renameSync.bind(fs);fs.renameSync=function(a,b){if(mode==='archive-publication' && path.basename(a).startsWith('.building-') && /^leerness-(?:install|compact)-/.test(path.basename(b))) throw Error('injected archive publication failure');if(mode==='publication'&&a===target)inject(a);return rename(a,b);};
 const open=fs.openSync.bind(fs);fs.openSync=function(p,flags,...rest){if(mode==='publication'&&p===target&&flags==='wx')inject(p);return open(p,flags,...rest);};
 const spawn=cp.spawnSync.bind(cp);cp.spawnSync=function(a,b,o){if(o?.env?.LEERNESS_REPLACE_TO===target){if(mode==='publication')inject(target);return spawn(a,b,o);}return spawn(a,b,o);};
 const link=fs.linkSync.bind(fs);fs.linkSync=function(a,b){if(mode==='publication')inject(b);return link(a,b);};
@@ -147,6 +151,103 @@ test('migration command refuses malformed README bytes and reports partial work'
   const f = fixture('README.md', Buffer.from([0xff])), r = rejectUnchanged(f, ['migrate', f.dir, '--yes', '--no-setup-agents', '--no-auto-roadmap', '--no-mcp', '--no-official-skills']);assert.match(r.stdout + r.stderr, /README.md.*not rolled back/);
 });
 test('README directory target remains intact on refusal', () => { const f = fixture('README.md', null);fs.mkdirSync(f.file);const child = path.join(f.file, 'keep.txt');fs.writeFileSync(child, sample);const before = state(child);failure(call(f));assert.deepStrictEqual(state(child), before); });
+test('installation snapshot restores selected originals, leaves bulk in place, and retains full backups', () => {
+  const f = fixture('README.md');
+  const archive = path.join(f.ws, 'archive');
+  const note = Buffer.alloc(96 * 1024, 73);
+  fs.writeFileSync(path.join(f.ws, 'session-note.bin'), note);
+  const bulkPaths = ['reviews/closed/proof.bin', 'tmp/build.bin', '.archive-rollback-cutover-old/copy.bin'];
+  for (const rel of bulkPaths) {
+    const file = path.join(f.ws, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, sample);
+  }
+  const flags = [...init(f), '--force', '--keep', '1', '--skills', 'feature-implementation'];
+  const preview = call(f, [...flags, '--dry-run']);
+  success(preview);
+  assert.match(preview.stdout, /--full-backup/);
+  assert(!fs.existsSync(archive));
+  success(call(f, [...flags, '--full-backup']));
+  const full = fs.readdirSync(archive).find(name => name.startsWith('leerness-compact-'));
+  assert(full);
+  const priorReadme = fs.readFileSync(f.file);
+  const skillReadme = '.leerness/skills/feature-implementation/README.md';
+  fs.writeFileSync(path.join(f.dir, skillReadme), authored);
+  const plan = Buffer.from('# Plan\n' + 'Prior agreement\n'.repeat(5000));
+  fs.writeFileSync(path.join(f.ws, 'plan.md'), plan);
+  success(call(f, flags, { mode: 'reject-bulk-walk', target: path.join(f.ws, 'reviews') }));
+  const findInstall = () => fs.readdirSync(archive).filter(name => name.startsWith('leerness-install-'));
+  const first = findInstall()[0];
+  function restore(snapshotName, destName) {
+    const snapshot = path.join(archive, snapshotName);
+    const destination = path.join(arena, destName);
+    success(cp.spawnSync(process.execPath, [path.join(snapshot, 'restore.cjs'), destination], { encoding: 'utf8' }));
+    return path.join(destination, 'files');
+  }
+  const manifest = JSON.parse(text(path.join(archive, first, 'migration-manifest.json')));
+  assert.strictEqual(manifest.scope, 'installation-files');
+  assert(manifest.candidates.includes('.leerness/session-note.bin'));
+  assert(!manifest.candidates.includes('.leerness'));
+  const restored = restore(first, 'selected-originals');
+  const packed = JSON.parse(text(path.join(archive, first, 'packed-files.json'))).files;
+  assert(packed.some(entry => entry.path.join('/') === '.leerness/plan.md'));
+  assert(fs.readFileSync(path.join(restored, '.leerness', 'plan.md')).equals(plan));
+  assert(fs.readFileSync(path.join(restored, 'README.md')).equals(priorReadme));
+  assert.strictEqual(text(path.join(restored, skillReadme)), authored);
+  assert(fs.readFileSync(path.join(restored, '.leerness', 'session-note.bin')).equals(note));
+  for (const rel of bulkPaths) {
+    assert.strictEqual(text(path.join(f.ws, rel)), sample);
+    assert(!fs.existsSync(path.join(restored, '.leerness', rel)));
+  }
+  const failed = call(f, flags, { mode: 'archive-publication' });
+  failure(failed);
+  assert.deepStrictEqual(findInstall(), [first]);
+  success(call(f, flags));
+  assert.strictEqual(findInstall().length, 1);
+  assert.notStrictEqual(findInstall()[0], first);
+  assert(fs.existsSync(path.join(archive, full)));
+  success(call(f, [...flags, '--plain-backup'], { mode: 'reject-bulk-walk', target: path.join(f.ws, 'reviews') }));
+  const plain = fs.readdirSync(archive).find(name => name.startsWith('leerness-unpacked-install-'));
+  const plainDir = path.join(archive, plain);
+  const plainManifest = JSON.parse(text(path.join(plainDir, 'migration-manifest.json')));
+  assert.strictEqual(plainManifest.scope, 'installation-files');
+  assert.strictEqual(plainManifest.format, 'plain');
+  assert(fs.readFileSync(path.join(plainDir, 'files', '.leerness', 'session-note.bin')).equals(note));
+  assert(!fs.existsSync(path.join(plainDir, 'files', '.leerness-before-migration')));
+  assert(!fs.existsSync(path.join(plainDir, 'files', '.leerness', 'reviews')));
+  assert(fs.existsSync(path.join(archive, full)));
+  const fullRestore = restore(full, 'full-after-default-retention');
+  for (const rel of bulkPaths) assert.strictEqual(text(path.join(fullRestore, '.leerness-before-migration', rel)), sample);
+});
+
+test('a delegated update refuses a legacy CLI before it can migrate, including in plain format', () => {
+  const f = fixture('README.md');
+  const calls = path.join(f.dir, 'npm-args.json');
+  const preload = path.join(f.dir, 'legacy-npm.cjs');
+  const npmModule = require.resolve('../lib/npm-process');
+  fs.writeFileSync(preload, `require(${JSON.stringify(npmModule)}).spawnNpmSync = (args, options) => {
+    require('fs').appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, cwd: options.cwd }) + '\\n');
+    return { status: 0, stdout: '2.1.0\\n' };
+  };`);
+  for (const flags of [[], ['--plain-backup']]) {
+    const r = cp.spawnSync(process.execPath, ['--require', preload, cli, 'update', f.dir, '--from', 'local.tgz', '--force', '--yes', ...flags], {
+      cwd: f.dir, encoding: 'utf8', env: { ...process.env, LEERNESS_INTERNAL: '1', LEERNESS_OFFLINE: '1' },
+    });
+    assert.ifError(r.error);
+    failure(r);
+    assert.match(r.stdout + r.stderr, /does not confirm scoped migration/);
+    const invoked = JSON.parse(text(calls).trim());
+    assert.deepStrictEqual(invoked.args.slice(-3), ['leerness', '--version', '--backup-policy']);
+    assert(!invoked.args.includes('migrate'));
+    assert(!fs.existsSync(invoked.cwd));
+    assert(!fs.existsSync(path.join(f.ws, 'archive')));
+    fs.unlinkSync(calls);
+  }
+  const policy = JSON.parse(call(f, ['--version', '--backup-policy']).stdout);
+  assert.strictEqual(policy.protocol, 'leerness.explicit-full-backup/v1');
+  assert.strictEqual(path.resolve(policy.cli), cli);
+});
+
 test('compact migration snapshots restore independently, share repeated bytes, and retain legacy backups', () => {
   const f = fixture('README.md'), archive = path.join(f.ws, 'archive');
   const bin = path.join(f.ws, 'evidence', '샘플.bin');
@@ -162,7 +263,7 @@ test('compact migration snapshots restore independently, share repeated bytes, a
   fs.writeFileSync(legacy, 'legacy');
   const compact = () => fs.readdirSync(archive).filter(name => name.startsWith('leerness-compact-')).sort();
   const migrate = (...options) => {
-    const r = call(f, ['migrate', f.dir, '--force', '--minimal', '--yes', '--no-mcp', '--no-setup-agents', '--no-auto-roadmap', '--no-official-skills', ...options]);
+    const r = call(f, ['migrate', f.dir, '--force', '--minimal', '--yes', '--no-mcp', '--no-setup-agents', '--no-auto-roadmap', '--no-official-skills', '--full-backup', ...options]);
     assert.strictEqual(r.status, 0, r.stderr + r.stdout.slice(-1000));
   };
   migrate('--dry-run');
@@ -198,7 +299,7 @@ test('compact migration snapshots restore independently, share repeated bytes, a
   };
   extract(first, 'first-restored', bytes);
   const beforeFailure = fs.readdirSync(archive).sort();
-  const interrupted = call(f, [...init(f), '--force', '--keep', '1'], { mode: 'archive-publication' });
+  const interrupted = call(f, [...init(f), '--force', '--full-backup', '--keep', '1'], { mode: 'archive-publication' });
   assert.notStrictEqual(interrupted.status, 0);
   assert.match(interrupted.stderr + interrupted.stdout, /injected archive publication failure/);
   assert.deepStrictEqual(fs.readdirSync(archive).sort(), beforeFailure);
@@ -224,7 +325,7 @@ test('compact migration snapshots restore independently, share repeated bytes, a
       const child = cp.spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', windowsHide: true });
       child.on('exit', code => { if (code !== 0) process.exitCode = 1; });
     }
-  `, cli, ...init(f), '--force', '--keep', '1'], {
+  `, cli, ...init(f), '--force', '--full-backup', '--keep', '1'], {
     cwd: f.dir, encoding: 'utf8', timeout: 120000, windowsHide: true,
     env: { ...process.env, LEERNESS_OFFLINE: '1', LEERNESS_NO_STALE_CHECK: '1' },
   });

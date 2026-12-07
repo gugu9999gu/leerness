@@ -419,6 +419,11 @@ async function waitForJson(file, timeoutMs = 10000, installResult = () => null) 
   const hookOutput = JSON.parse(hookRun.stdout);
   assert('cursor sessionStart maps conversation id to LEERNESS_SESSION_ID',
     hookOutput.env && hookOutput.env.LEERNESS_SESSION_ID === 'cursor-conversation-0001', hookOutput);
+  assert('cursor sessionStart presents shared memory guidance', hookOutput.additional_context.includes('default shared memory'), hookOutput);
+  const anonymous = JSON.parse(must('cursor sessionStart without an address', run(process.execPath, [hookScript], {
+    input: JSON.stringify({ hook_event_name: 'sessionStart' })
+  })).stdout);
+  assert('cursor can route memory without inventing an address', !anonymous.env && anonymous.additional_context.includes('.leerness/'), anonymous);
   const beforeSecondAdapter = fs.readFileSync(hooksPath, 'utf8');
   must('cursor adapter idempotence', run(process.execPath, [CLI, 'adapter', 'cursor', '--path', root]));
   const afterSecondAdapter = fs.readFileSync(hooksPath, 'utf8');

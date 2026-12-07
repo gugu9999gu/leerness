@@ -173,7 +173,7 @@ function slowAll(project) {
     await test('no phase of a migration leaves its lock unchanged for long (every fs call slowed)', async () => {
       const d = legacy(60, true);
       fs.writeFileSync(path.join(d, 'AGENTS.md'), `See ${LEGACY_DIR}/progress-tracker.md\n`);
-      const owner = start(['migrate-workspace-dir', d, '--json'], {}, slowAll(d));
+      const owner = start(['migrate-workspace-dir', d, '--full-backup', '--json'], {}, slowAll(d));
       let done = false; owner.then(() => { done = true; });
       let last = 'absent', lastAt = Date.now(), maxGap = 0, changes = 0;
       while (!done) {
@@ -195,10 +195,10 @@ function slowAll(project) {
     });
     await test('a migration that outlasts the wait does not fail the migration waiting for it', async () => {
       const d = legacy(120);
-      const owner = start(['migrate-workspace-dir', d, '--json'], {}, SLOW);
+      const owner = start(['migrate-workspace-dir', d, '--full-backup', '--json'], {}, SLOW);
       for (let i = 0; i < 400 && !fs.existsSync(lockOf(d)); i++) await nap(10);
       assert.ok(fs.existsSync(lockOf(d)), 'the owner took the lock');
-      const waiter = await start(['migrate-workspace-dir', d, '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '1500' });
+      const waiter = await start(['migrate-workspace-dir', d, '--full-backup', '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '1500' });
       const first = await owner;
       assert.strictEqual(first.status, 0, first.out + first.err);
       assert.strictEqual(first.json && first.json.migrated, true, first.out);
@@ -208,10 +208,10 @@ function slowAll(project) {
     });
     await test('a migration whose reference rewrite outlasts the wait does not fail the migration waiting for it', async () => {
       const d = legacy(80, true);
-      const owner = start(['migrate-workspace-dir', d, '--json'], {}, SLOW_REWRITE);
+      const owner = start(['migrate-workspace-dir', d, '--full-backup', '--json'], {}, SLOW_REWRITE);
       for (let i = 0; i < 400 && !fs.existsSync(lockOf(d)); i++) await nap(10);
       assert.ok(fs.existsSync(lockOf(d)), 'the owner took the lock');
-      const waiter = await start(['migrate-workspace-dir', d, '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '1500' });
+      const waiter = await start(['migrate-workspace-dir', d, '--full-backup', '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '1500' });
       const first = await owner;
       assert.strictEqual(first.status, 0, first.out + first.err);
       assert.strictEqual(first.json && first.json.migrated, true, first.out);
@@ -222,10 +222,10 @@ function slowAll(project) {
     });
     await test('a migration whose destination check outlasts the wait does not fail the migration waiting for it', async () => {
       const d = legacy(80);
-      const owner = start(['migrate-workspace-dir', d, '--json'], {}, SLOW_CHECK);
+      const owner = start(['migrate-workspace-dir', d, '--full-backup', '--json'], {}, SLOW_CHECK);
       for (let i = 0; i < 400 && !fs.existsSync(lockOf(d)); i++) await nap(10);
       assert.ok(fs.existsSync(lockOf(d)), 'the owner took the lock');
-      const waiter = await start(['migrate-workspace-dir', d, '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '1500' });
+      const waiter = await start(['migrate-workspace-dir', d, '--full-backup', '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '1500' });
       const first = await owner;
       assert.strictEqual(first.status, 0, first.out + first.err);
       assert.strictEqual(first.json && first.json.migrated, true, first.out);
@@ -236,10 +236,10 @@ function slowAll(project) {
     await test('a wait shorter than the refresh interval still outlasts a progressing migration (100 ms set)', async () => {
        
       const d = legacy(120);
-      const owner = start(['migrate-workspace-dir', d, '--json'], {}, SLOW);
+      const owner = start(['migrate-workspace-dir', d, '--full-backup', '--json'], {}, SLOW);
       for (let i = 0; i < 400 && !fs.existsSync(lockOf(d)); i++) await nap(10);
       assert.ok(fs.existsSync(lockOf(d)), 'the owner took the lock');
-      const waiter = await start(['migrate-workspace-dir', d, '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '100' });
+      const waiter = await start(['migrate-workspace-dir', d, '--full-backup', '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '100' });
       const first = await owner;
       assert.strictEqual(first.status, 0, first.out + first.err);
       assert.strictEqual(waiter.status, 0, waiter.out + waiter.err);
@@ -274,10 +274,10 @@ function slowAll(project) {
         + 'fs.copyFileSync = function (...a) { if (++copies === 10) offset = -30000; return copy.apply(this, a); };\n'
         + 'const real = Date.now; Date.now = () => real() + offset;\n');
       const d = legacy(120);
-      const owner = start(['migrate-workspace-dir', d, '--json'], {}, back);
+      const owner = start(['migrate-workspace-dir', d, '--full-backup', '--json'], {}, back);
       for (let i = 0; i < 400 && !fs.existsSync(lockOf(d)); i++) await nap(10);
       assert.ok(fs.existsSync(lockOf(d)), 'the owner took the lock');
-      const waiter = await start(['migrate-workspace-dir', d, '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '1500' });
+      const waiter = await start(['migrate-workspace-dir', d, '--full-backup', '--json'], { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '1500' });
       const first = await owner;
       assert.strictEqual(first.status, 0, first.out + first.err);
       assert.strictEqual(waiter.status, 0, waiter.out + waiter.err);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.1 - 2026-12-08
+
+- Handoff reads stored document excerpts on demand. The default summary points to the original material, and the existing JSON output remains available.
+- Writable agent sessions receive guidance to save decisions, lessons and task updates in project memory as work proceeds. Another agent can read a saved entry before the session closes.
+- Updates and migrations back up installation files by default. Request a full workspace backup for that run with `--full-backup`. Legacy workspace conversion requires explicit consent to retain the original tree.
+- New installations and migrations ignore local temporary files and raw review evidence in Git.
+- Reviewers can reuse independent evidence after an interrupted collection. Extra tests of a checker must address a specific acceptance risk. Criteria that require evidence from one snapshot still require a fresh comparison.
+
 ## 2.1.0 - 2026-12-01
 
 - Keep the text after a task table byte for byte on its first addition or next update, including Markdown spaces and line endings.

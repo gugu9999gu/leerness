@@ -28,6 +28,35 @@ fs.writeFileSync(capture, `const a=require(${JSON.stringify(path.resolve(__dirna
  
 const dispatch = path.join(arena, 'dispatch-offline.cjs');
 fs.writeFileSync(dispatch, `const a=require(${JSON.stringify(path.resolve(__dirname, '../lib/agents'))});const original=a.agentsCmd;a.agentsCmd=(root,sub,args,deps)=>original(root,sub,args,{...deps,_checkAgent:()=>({status:'ready',version:'fixture'}),_cliChat:()=>{throw Error('Unexpected provider call');}});`);
+for (const lang of ['en', 'ko']) test('default handoff reads sources on demand: ' + lang, () => {
+  const f = fixture(lang);
+  const sourceGuidance = lang === 'ko' ? '의존성·호출부·테스트' : 'dependencies, callers, tests';
+  assert.ok(!call(f, ['handoff', '.']).stdout.includes(sourceGuidance));
+  call(f, ['task', 'add', 'Edit the parser', '--json']);
+  const file = f.file('.leerness/task-log.md'), original = 'original-한글-🧭-' + 'x'.repeat(1800);
+  fs.writeFileSync(file, original);
+  const before = state(file);
+  const hook = path.join(arena, 'exclude-log-' + lang + '.cjs');
+  fs.writeFileSync(hook, `const m=require(${JSON.stringify(require.resolve('../lib/memory-input'))}); const capture=m.captureCheckedFileInput;
+    m.captureCheckedFileInput=(p,...a)=>{if(require('path').resolve(p)===${JSON.stringify(file)}) throw Error('eager task log read');return capture(p,...a)};`);
+  const brief = call(f, ['handoff', '.'], hook).stdout;
+  assert.ok(brief.includes('task-log.md') && brief.includes('handoff --full') && !brief.includes(original));
+  assert.ok(brief.includes(sourceGuidance));
+  const full = call(f, ['handoff', '.', '--full']).stdout;
+  assert.ok(!full.includes(sourceGuidance));
+  assert.ok(full.includes(original) && Buffer.byteLength(full) > Buffer.byteLength(brief));
+  const json = JSON.parse(call(f, ['handoff', '.', '--json']).stdout);
+  assert.strictEqual(json.files.taskLog.content, original);
+  assert.deepStrictEqual(state(file), before);
+  call(f, ['toggle', 'set', 'workflow-distribute', 'off']);
+  assert.ok(!call(f, ['handoff', '.'], hook).stdout.includes(original));
+  call(f, ['toggle', 'set', 'full-reread', 'on']);
+  call(f, ['toggle', 'set', 'workflow-distribute', 'on']);
+  assert.ok(call(f, ['handoff', '.']).stdout.includes(original));
+  call(f, ['toggle', 'set', 'full-reread', 'off']);
+  assert.ok(!call(f, ['handoff', '.'], hook).stdout.includes(original));
+  assert.ok(call(f, ['handoff', '.', '--full']).stdout.includes(original));
+});
 for (const lang of ['en', 'ko']) test('repro generated entry scopes the old blanket reading list: ' + lang, () => {
   const files = core.coreFiles(arena, lang);assert.ok(!files['AGENTS.md'].includes('## Mandatory read order'));
   assert.match(files['AGENTS.md'], /Context reading scope|컨텍스트 읽기 범위/);
@@ -50,6 +79,22 @@ for (const lang of ['en', 'ko']) test('generated owner-only start, writeback and
     assert.ok(!agents.includes('- Close every session with `leerness session close .`'));
   }
 });
+test('omitted sources validate split UTF-8, reject truncated input, and detect a later edit', () => {
+  const f = fixture(), file = f.file('.leerness/task-log.md');
+  const data = Buffer.from('x'.repeat(65535) + '한🧭');
+  fs.writeFileSync(file, data);
+  const { createSnapshot } = require('../lib/stored-read-snapshot');
+  const snapshot = createSnapshot(f.dir);
+  snapshot.validateOmittedText(file);
+  snapshot.verify();
+  const ref = snapshot.revision().selectedSources.find(s => s.path === '.leerness/task-log.md');
+  assert.strictEqual(ref.byteLength, data.length);
+  assert.strictEqual(ref.sha256, require('node:crypto').createHash('sha256').update(data).digest('hex'));
+  const edited = Buffer.from(data);edited[0] = 97;fs.writeFileSync(file, edited);
+  assert.throws(() => snapshot.verify(), { code: 'E_STORE_CHANGED' });
+  fs.writeFileSync(file, data.subarray(0, -1));
+  assert.throws(() => createSnapshot(f.dir).validateOmittedText(file), { code: 'E_TEXT_ENCODING' });
+});
 test('repro delegated dispatch does not demand a second task registration or session closure', () => {
   const data = JSON.parse(call(fixture(), ['agents', 'dispatch', 'Inspect assigned files', '--to', 'codex', '--json'], capture).stdout);
   assert.ok(!data.brief.includes('task add'));assert.ok(!data.brief.includes('session close'));assert.match(data.brief, /assigned task/i);assert.match(data.brief, /current.*rules/i);
@@ -70,6 +115,10 @@ for (const lang of ['en', 'ko']) for (const mode of ['minimal', 'standard', 'adv
   test('generated scopes retain constraints and review criteria: ' + lang + '/' + mode, () => {
     const files = core.coreFiles(arena, lang, [], { mode });
     assert.match(files['AGENTS.md'], /Missing\/stale|누락·오래된/);
+    assert.ok(files['AGENTS.md'].includes(require('../lib/context-reading-guidance').projectMemory(lang)));
+    for (const command of ['decision add', 'lesson save', 'task update', 'memory search']) {
+      assert.ok(files['AGENTS.md'].includes('leerness ' + command), command);
+    }
     assert.strictEqual((files['AGENTS.md'].match(/## (?:Context reading scope|컨텍스트 읽기 범위)/g) || []).length, 1);
      
      
@@ -121,6 +170,11 @@ test('fresh standard and minimal projects stay within their own context budget',
   assert.strictEqual(m.mode, 'minimal');
   assert.strictEqual(m.over, false, JSON.stringify({ total: m.total, budget: m.budget }));
   assert.ok(!m.parts.some(p => p.key === 'referencedDocs'), 'minimal loads referenced documents');
+  call(min, ['task', 'add', 'Edit the parser', '--status', 'in-progress', '--json']);
+  const brief = call(min, ['handoff', '.']).stdout;
+  assert.ok(brief.includes('Edit the parser') && brief.includes('handoff --full'));
+  assert.ok(brief.includes('.leerness/') && brief.includes('leerness handoff --inspect'));
+  assert.ok(!brief.includes('dependencies, callers, tests'));
 });
 test('selected authoring language also controls the reading policy', () => {
   const files = core.coreFiles(arena, 'ko', [], { authoringLanguage: 'en' });

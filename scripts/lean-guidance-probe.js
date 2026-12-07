@@ -127,6 +127,71 @@ test('minimal mode preserves evidence semantics without mandatory CLI lifecycle'
   }
 });
 
+test('open MCP and CLI sessions share project memory across separate agent homes', async () => {
+  const arena = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-shared-memory-'));
+  const cli = path.resolve(__dirname, '../bin/leerness.js');
+  const project = path.join(arena, 'project'), other = path.join(arena, 'other');
+  fs.mkdirSync(project); fs.mkdirSync(other);
+  function sessionEnv(name) {
+    const home = path.join(arena, name);
+    fs.mkdirSync(home);
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(path|pathext|systemroot|windir|comspec)$/i.test(key)));
+    return { ...env, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, TMPDIR: home, TEMP: home, TMP: home,
+      LEERNESS_SESSION_ID: name, LEERNESS_OFFLINE: '1', LEERNESS_NO_PROMPT: '1', LEERNESS_NO_STALE_CHECK: '1' };
+  }
+  const writer = sessionEnv('writer-session'), reader = sessionEnv('reader-session');
+  function run(cwd, args) {
+    const child = cp.spawnSync(process.execPath, [cli, ...args], { cwd, env: reader, encoding: 'utf8', timeout: 90000, windowsHide: true });
+    assert.ifError(child.error); assert.equal(child.status, 0, child.stdout + child.stderr);
+    return child.stdout;
+  }
+  for (const root of [project, other]) run(root, ['init', '.', '--yes', '--language', 'en', '--no-setup-agents', '--no-mcp', '--no-auto-update', '--no-official-skills']);
+  const { id } = JSON.parse(run(project, ['task', 'add', 'Retain the selected calendar', '--status', 'in-progress', '--json']));
+  const server = cp.spawn(process.execPath, [cli, 'mcp', 'serve', '--profile', 'core'], { cwd: project, env: writer, windowsHide: true });
+  const closed = require('node:events').once(server, 'close');
+  const timer = setTimeout(() => server.kill(), 240000);
+  const lines = require('node:readline').createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+  let serial = 0;
+  async function request(method, params) {
+    server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++serial, method, params }) + '\n');
+    const line = await lines.next();
+    assert.equal(line.done, false, 'MCP exited before responding');
+    const reply = JSON.parse(line.value);
+    assert.equal(reply.id, serial); assert.equal(reply.error, undefined);
+    return reply.result;
+  }
+  async function tool(name, args) {
+    const reply = await request('tools/call', { name, arguments: { path: project, ...args } });
+    assert.ok(!reply.isError, JSON.stringify(reply)); return reply.content[0].text;
+  }
+  try {
+    const init = await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'fixture', version: '1' } });
+    assert.ok(init.instructions.includes('.leerness/') && init.instructions.includes('leerness_context_packet'));
+    const title = id + ' Use the trading calendar', reason = 'Market holidays follow the exchange calendar';
+    const lesson = id + ' Verify the holiday fixture first';
+    await tool('leerness_decision_add', { title, reason });
+    await tool('leerness_lesson_save', { text: lesson });
+    const snapshot = () => ['decisions.json', 'decisions.md', 'lessons.json', 'lessons.md'].map(file =>
+      fs.readFileSync(path.join(project, '.leerness', file)));
+    const before = snapshot();
+    const packet = JSON.parse(run(project, ['context', 'packet', '--task', id, '--with-memory', '--json']));
+    const entries = packet.data.memory.flatMap(group => group.entries.map(row => row.value));
+    assert.ok(entries.some(row => row.title === title && row.reason === reason));
+    assert.ok(entries.some(row => row.text === lesson));
+    assert.ok(run(project, ['memory', 'search', 'trading calendar', '--json']).includes(title));
+    assert.deepEqual(snapshot(), before);
+    assert.ok(!run(other, ['memory', 'search', 'trading calendar', '--json']).includes(title));
+    const next = 'Check the next exchange holiday';
+    run(project, ['task', 'update', id, '--status', 'in-progress', '--evidence', 'Calendar fixture passed', '--next', next, '--json']);
+    const latest = JSON.parse(await tool('leerness_context_packet', { task: id, includeMemory: true }));
+    assert.equal(latest.data.task.nextAction, next);
+    assert.equal(latest.data.task.evidence, 'Calendar fixture passed');
+  } finally {
+    server.stdin.end();
+    try { await closed; } finally { clearTimeout(timer); }
+  }
+});
+
 test('owner-authored migration-preserved tail is retained verbatim', () => {
   const tail = '\n<!-- leerness:migration-preserved -->\n## User rule\nNever deploy without independent approval.\n';
   const f = { 'AGENTS.md': '<!-- leerness:managed -->\n# Leerness Agent Instructions\n' + tail };
