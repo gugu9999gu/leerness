@@ -1,6 +1,6 @@
 {
   "name": "leerness",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Persistent project memory, optional evidence checks, and clear handoffs for AI coding agents. CLI + MCP, 0 runtime dependencies.",
   "keywords": [
     "leerness",

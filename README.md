@@ -1,6 +1,6 @@
 # leerness
 
-Install Leerness 2.1.0 with `npm install -g leerness@2.1.0`. Before updating an existing project, follow the [upgrade and rollback guide](docs/release-candidate-guide.md) on a copy.
+Install Leerness 2.1.1 with `npm install -g leerness@2.1.1`. Before updating an existing project, follow the [upgrade and rollback guide](docs/release-candidate-guide.md) on a copy.
 
 ```
 ██╗     ███████╗███████╗██████╗ ███╗   ██╗███████╗███████╗
@@ -26,6 +26,8 @@ If you are upgrading from 1.x, the changes introduced in 2.0.0 affect hooks and 
 
 ## Try it in 30 seconds
 
+In an initialized project, the default home for shared session memory is the project’s `.leerness/` directory. During writable work, the agent records a decision with `leerness decision add`, a reusable fact with `leerness lesson save`, or the current task’s evidence and next step with `leerness task update`. Include the task ID when applicable. Another agent in the same checkout can run `leerness memory search "<term>"` immediately, even while the first session is open. With MCP, use `leerness_context_packet` with `includeMemory: true` and a task ID or `memoryQuery`. Agents select which facts to record. Read-only sessions can consult those records.
+
 For a read-only project handoff in Claude Code or Codex, use the [standalone skill without npm](docs/standalone-skill.md).
 
 The commands below use the version installed above. For a one-off run with `npx`, specify the same package version if you need reproducible results.
@@ -39,9 +41,11 @@ leerness handoff .      # reads stored project context
 
 Since Leerness 2.0.0, ordinary `handoff`, `handoff --compact` and `handoff --json` read stored context without session or freshness writes, environment/provider inventories, or automatic workspace migration. This applies on the first read without a Leerness cache too; it is not a timing guarantee. Use `handoff --record` when presence or a freshness receipt is required, `handoff --inspect` for diagnostics, and `handoff --writeback` only when automation explicitly needs legacy state updates. `--no-record` suppresses recording. A session that has only read is invisible to other sessions, so an empty session list does not prove nobody else is working. See [the exact flag effects and read limits](docs/lean-readonly.md).
 
-For an existing project using `.harness/`, ordinary observation commands leave it in place; a stateful command can still trigger the legacy workspace transition. Inspect an isolated project copy first with `leerness migrate-workspace-dir <project-copy> --dry-run`; omit `--dry-run` only for an explicitly chosen migration. The migration retains the legacy tree in ignored `.leerness-backup/` after canonical copies and hashes verify, preserves an existing structured-state substrate, remaps old observability runs, and rewrites operational path references. It refuses independently live conflicting state, an existing backup destination, or escaping links/junctions. Retain hidden files, untracked originals and all existing backups; Git alone may not contain them. Follow the [upgrade and recovery procedure](docs/release-notes-2.0.0.md#upgrade-with-originals-preserved).
+For an existing project using `.harness/`, ordinary commands leave it in place. Writes that require conversion report how to proceed. Inspect an isolated project copy first with `leerness migrate-workspace-dir <project-copy> --dry-run`; use `--full-backup` in place of `--dry-run` to authorize the retained copy for this migration. The migration retains the legacy tree in ignored `.leerness-backup/` after canonical copies and hashes verify, preserves an existing structured-state substrate, remaps old observability runs, and rewrites operational path references. It refuses independently live conflicting state, an existing backup destination, or escaping links/junctions. Retain hidden files, untracked originals and all existing backups; Git alone may not contain them. Follow the [upgrade and recovery procedure](docs/release-notes-2.0.0.md#upgrade-with-originals-preserved).
 
-New migration backups store large workspace files in compressed, SHA-256-checked blocks. Small files and explicit install candidates remain readable under `files/`. To recover a compact snapshot with packed files, run `node "<snapshot>/restore.cjs" "<new-directory>"` and find the complete archived tree under `<new-directory>/files/`. Keep the entire snapshot together and treat its objects as read-only. Identical blocks can share storage with the preceding snapshot on filesystems with hard links. Each snapshot can be copied and restored independently. `--keep N` retains the latest N snapshots of the selected format (default 10). `leerness migrate . --plain-backup` writes the previous unpacked layout. Compact retention leaves earlier plain and legacy workspace backups in place.
+By default, `init`, `update` and `migrate` save existing installation candidate files, regular files directly inside `.leerness/`, and the manifests and READMEs of the selected skills. The manifest lists the selected paths. Nested review evidence, temporary outputs and other unselected subdirectories stay in the project. Use `leerness migrate . --full-backup` to include the workspace tree and legacy candidates, or add `--plain-backup` to that command for the unpacked full layout. Used alone, `--plain-backup` only changes the format. Each invocation needs its own `--full-backup`. Delegated updates stop before migration if the selected CLI cannot confirm this policy. Full snapshots retain the usual exclusions for the archive itself, `.git`, `node_modules` and symlinks. An up-to-date installation can skip creating a snapshot.
+
+Read the small files under `files/`. If the snapshot includes `restore.cjs`, run `node "<snapshot>/restore.cjs" "<new-directory>"` to restore all selected files under `<new-directory>/files/`. Keep the snapshot together. Identical compressed blocks can share space with the preceding snapshot in the same group, and each snapshot restores independently. `--keep N` (default 10) rotates installation, compact full and plain full snapshots separately.
 
 For Cursor, `leerness adapter cursor --path .` preserves existing project hooks and generates a local `sessionStart` bridge that maps the host's session address to `LEERNESS_SESSION_ID`. Verify hook execution and rule applicability in the actual installed editor before relying on them. If the host supplies no session identity, provide one explicitly. Request `handoff --record` when a receipt is required.
 
@@ -218,7 +222,7 @@ MIT
 <!-- leerness:project-readme:start -->
 ## Leerness Project Harness
 
-이 프로젝트는 Leerness v2.1.0 하네스를 사용합니다. 호스트 에이전트의 계획·검토·테스트 도구를 재사용합니다. `leerness handoff`·`leerness check`·`leerness audit`·`leerness session close`는 관련이 있거나 명시적으로 선택했거나 적용되는 현재 사용자·프로젝트 규칙이 요구할 때만 사용합니다. 완료 주장에는 실제 근거가 필요하며 명령과 쓰기는 해당 범위의 승인이 필요합니다.
+이 프로젝트는 Leerness v2.1.1 하네스를 사용합니다. 호스트 에이전트의 계획·검토·테스트 도구를 재사용합니다. `leerness handoff`·`leerness check`·`leerness audit`·`leerness session close`는 관련이 있거나 명시적으로 선택했거나 적용되는 현재 사용자·프로젝트 규칙이 요구할 때만 사용합니다. 완료 주장에는 실제 근거가 필요하며 명령과 쓰기는 해당 범위의 승인이 필요합니다.
 
 ### 정체성 — AI 에이전트 운영 레이어
 
@@ -272,7 +276,7 @@ leerness memory restore decision <date|title>
 
 ### MCP server (외부 AI 통합)
 
-Leerness v2.1.0는 stdio JSON-RPC MCP server를 내장합니다 — Claude Code · Cursor · Codex CLI 등 외부 AI에 **104개 도구**를 노출:
+Leerness v2.1.1은 stdio JSON-RPC MCP server를 내장합니다 — Claude Code · Cursor · Codex CLI 등 외부 AI에 **104개 도구**를 노출:
 
 ```jsonc
 // 카테고리별
@@ -293,7 +297,7 @@ Leerness v2.1.0는 stdio JSON-RPC MCP server를 내장합니다 — Claude Code 
 `<<autonomous-loop-dynamic>>` 신호는 적용되는 현재 규칙 안에서 범위가 정해진 개발 반복을 요청할 수 있습니다.
 관련 변경과 실제 테스트를 선택합니다. 신호·테스트 통과·session close는 배포 승인이 아니며, npm 게시·Git 태그·main push·다음 라운드 예약은 해당 작업과 대상을 명시한 승인이 필요합니다.
 
-현재 사용 중인 하네스 버전: **2.1.0**.
+현재 사용 중인 하네스 버전: **2.1.1**.
 
 ### 성능 가이드
 

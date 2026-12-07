@@ -47,6 +47,12 @@ atomic ownership enforcement against hostile replacement. This decision removes
 the automatic test-cleanup hazard; it does not claim every path-based removal
 or external-recovery write is atomic under all later replacements.
 
+## Keeping large development files out of checkouts
+
+Keep task decisions, review summaries and durable evidence references in the project. Put disposable build trees, installer copies and long device logs in an OS temporary directory outside `.leerness/`. The default installation snapshot captures individual installation targets and top-level workspace files. Choose `--full-backup` to include nested workspace data such as retained raw logs and scratch in a compact snapshot. For raw files that should remain locally available, `init` and workspace migration add `.leerness/tmp/` and `.leerness/reviews/local-raw/` to `.gitignore`. A review can name its durable artifact and SHA-256. Git continues to track an already committed file, and ignores do not free space in existing checkouts.
+
+For a code-only checkout of the Leerness development repository, the patterns in `scripts/verification-sparse-checkout.txt` omit selected bulky data from two dated review archives. In a fresh `git clone --no-checkout`, run `git sparse-checkout set --no-cone --stdin` with that file as standard input from your source checkout, then check out the intended revision. This saves working-tree space. The objects remain in Git. Use `git sparse-checkout disable` for a full checkout before working with those archived inputs. Release packaging and historical evidence review use a full checkout.
+
 ## Verification
 
 `node --test scripts/memory-cleanup-parent-race-probe.js` checks direct owned

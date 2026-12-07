@@ -4996,16 +4996,18 @@ if (e2eShard.take('B(1.9.348)')) {
     const Bd = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-pb-'));
     cp.spawnSync(process.execPath, [CLI, 'init', A, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
     cp.spawnSync(process.execPath, [CLI, 'init', Bd, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
-    fs.appendFileSync(path.join(A, '.leerness', 'progress-tracker.md'), '| T-9001 | done | AONLYMARK | x | M-1 | 2026-06-05 |\n');
-    fs.appendFileSync(path.join(Bd, '.leerness', 'progress-tracker.md'), '| T-9002 | done | BONLYMARK | x | M-1 | 2026-06-05 |\n');
+    fs.appendFileSync(path.join(A, '.leerness', 'progress-tracker.md'), '| T-9001 | done | AONLYMARK | x | M-1 | 2026-06-05 |\n| T-9003 | in-progress | Active task in project A | x | next A | 2026-06-06 |\n');
+    fs.appendFileSync(path.join(Bd, '.leerness', 'progress-tracker.md'), '| T-9002 | done | BONLYMARK | x | M-1 | 2026-06-05 |\n| T-9004 | in-progress | Active task in project B | x | next B | 2026-06-06 |\n');
     const runIn = (cwd, a) => cp.spawnSync(process.execPath, [CLI, ...a], { cwd, encoding: 'utf8', timeout: 20000 });
     const flagOut = runIn(A, ['handoff', '--path', Bd]);   
     const posOut = runIn(A, ['handoff', Bd]);              
     const cwdOut = runIn(A, ['handoff']);                  
-    const flagOk = childExitMatches(flagOut) && /BONLYMARK/.test(flagOut.stdout) && !/AONLYMARK/.test(flagOut.stdout);
-    const posOk = childExitMatches(posOut) && /BONLYMARK/.test(posOut.stdout) && !/AONLYMARK/.test(posOut.stdout);
-    const cwdOk = childExitMatches(cwdOut) && /AONLYMARK/.test(cwdOut.stdout) && !/BONLYMARK/.test(cwdOut.stdout);
-    ok = flagOk && posOk && cwdOk;
+    const selected = (out, own, other) => childExitMatches(out) && out.stdout.includes(own) && !out.stdout.includes(other);
+    const ordinary = selected(flagOut, 'Active task in project B', 'Active task in project A') && selected(posOut, 'Active task in project B', 'Active task in project A') && selected(cwdOut, 'Active task in project A', 'Active task in project B');
+    const full = selected(runIn(A, ['handoff', '--path', Bd, '--full']), 'BONLYMARK', 'AONLYMARK')
+      && selected(runIn(A, ['handoff', Bd, '--full']), 'BONLYMARK', 'AONLYMARK')
+      && selected(runIn(A, ['handoff', '--full']), 'AONLYMARK', 'BONLYMARK');
+    ok = ordinary && full;
     fs.rmSync(A, { recursive: true, force: true });
     fs.rmSync(Bd, { recursive: true, force: true });
   } catch {}
@@ -9024,13 +9026,15 @@ if (e2eShard.take('B(1.36.95)')) {
     const seg = (o) => o.slice(o.indexOf('=== Decisions'), o.indexOf('=== Task Log') > 0 ? o.indexOf('=== Task Log') : undefined);
      
     fs.writeFileSync(decPath, mkDec(120, 4));
-    const sA = seg(R(['handoff', w5]).o);
+    const brief = R(['handoff', w5]).o;
+    const originalsOnDemand = brief.includes('handoff --full') && !brief.includes('=== Decisions');
+    const sA = seg(R(['handoff', w5, '--full']).o);
     const idsA = (sA.match(/- 결정 (\d{3})/g) || []).map(x => Number(x.slice(-3)));
     const contiguous = idsA.length === 40 && idsA[0] === 81 && idsA[39] === 120 && idsA.every((v, i) => i === 0 || v === idsA[i - 1] + 1);
      
      
     fs.writeFileSync(decPath, mkDec(120, 150));
-    const sB = seg(R(['handoff', w5]).o);
+    const sB = seg(R(['handoff', w5, '--full']).o);
     const mB = sB.match(/(\d+)\/(\d+) 줄/);
     const cntB = (sB.match(/- 결정 \d{3}/g) || []).length;
     const bodyB = sB.slice(sB.indexOf('===\n') + 4).replace(/\n=== [\s\S]*$/, '').trim();
@@ -9039,15 +9043,15 @@ if (e2eShard.take('B(1.36.95)')) {
      
      
     fs.writeFileSync(decPath, 'z'.repeat(2000) + '\n' + 'z'.repeat(1999));
-    const exactSeg = seg(R(['handoff', w5]).o);
+    const exactSeg = seg(R(['handoff', w5, '--full']).o);
     const exactOk = /2\/2 줄/.test(exactSeg) && !/상한으로 잘림/.test(exactSeg);
      
     fs.writeFileSync(decPath, '# D\n- ' + 'y'.repeat(300) + '😀' + 'x'.repeat(3999) + '\n');
-    const oU = R(['handoff', w5]).o;
+    const oU = R(['handoff', w5, '--full']).o;
     const uniOk = !/�/.test(oU) && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(oU);
      
     fs.writeFileSync(path.join(w5, '.leerness', 'task-log.md'), '# Task Log\n' + Array.from({ length: 200 }, (_, i) => `- 작업 ${String(i + 1).padStart(3, '0')}`).join('\n') + '\n');
-    const oT = R(['handoff', w5]).o;
+    const oT = R(['handoff', w5, '--full']).o;
     const sT = oT.slice(oT.indexOf('=== Task Log'));
      
     const taskIds = (sT.match(/- 작업 (\d{3})/g) || []).map(x => Number(x.slice(-3)));
@@ -9056,7 +9060,7 @@ if (e2eShard.take('B(1.36.95)')) {
      
     fs.writeFileSync(decPath, '');
     fs.writeFileSync(path.join(w5, '.leerness', 'task-log.md'), '');
-    const emptyOk = !/1\/1 줄/.test(R(['handoff', w5]).o);
+    const emptyOk = !/1\/1 줄/.test(R(['handoff', w5, '--full']).o);
      
      
     fs.writeFileSync(decPath, mkDec(600, 40));
@@ -9087,11 +9091,11 @@ if (e2eShard.take('B(1.36.95)')) {
     fs.writeFileSync(path.join(w5, '.leerness', 'progress-tracker.md'),
       '# P\n' + Array.from({ length: 48000 }, (_, i) => `| T-${String(i).padStart(5, '0')} | done | ` + 'x'.repeat(80) + ' |').join('\n') + '\n');
     const _t0 = Date.now();
-    R(['handoff', w5]);
+    R(['handoff', w5, '--full']);
     dbg.perf = Date.now() - _t0;
     const perfOk = dbg.perf < 20000;
     dbg.hd = `연속=${contiguous} 상한=${capOk}(${mB ? mB[0] : '-'} 본문 ${bodyB.length}자) 정확상한=${exactOk} 유니코드=${uniOk}/${jsonUniOk} 작업로그=${taskOk} 빈파일=${emptyOk} json=${jsonOk} head방향=${jsonHeadOk} 성능=${perfOk}(${dbg.perf}ms)`;
-    T2 = contiguous && capOk && exactOk && uniOk && jsonUniOk && taskOk && emptyOk && jsonOk && jsonHeadOk && perfOk;
+    T2 = originalsOnDemand && contiguous && capOk && exactOk && uniOk && jsonUniOk && taskOk && emptyOk && jsonOk && jsonHeadOk && perfOk;
     ok = T1 && T2 && T3;
     if (!ok) console.log(`   [P9A 디버그] 템플릿=${T1}(낡은수치 ${dbg.stale} 크기 ${dbg.size}) 무삭제=${T3}(${dbg.nodel}) handoff=${T2}(${dbg.hd})`);
   } catch (e) { console.log('   [P9A 디버그] 예외: ' + ((e && e.message) || e)); }
@@ -10778,7 +10782,7 @@ if (e2eShard.take('H(1.36.105/P-0009B)')) {
     const h0 = (R(['handoff', '.', '--inspect']).stdout) || '';
     const p0 = (R(['handoff', '.']).stdout) || '';
     dbg.defaultOn = /세션 워크플로 6단계/.test(h0) && /=== Current State/.test(h0);
-    dbg.plainRead = /=== Current State/.test(p0) && !/세션 워크플로 6단계/.test(p0);
+    dbg.plainRead = !/=== Current State/.test(p0) && /handoff --full/.test(p0) && !/세션 워크플로 6단계/.test(p0);
     dbg.registered = (((R(['toggle', 'list']).stdout) || '').match(/🟢 ON\s+(workflow-distribute|double-verify|full-reread)/g) || []).length === 3;
      
     const reg = require(path.join(__dirname, '..', 'lib', 'toggles.js')).TOGGLE_REGISTRY;

@@ -106,7 +106,7 @@ try {
     Buffer.from(' .harness/progress-tracker.md\r\n', 'ascii'),
   ]);
   fs.writeFileSync(encodedPath, encodedOriginal);
-  const encodedResult = run(['migrate-workspace-dir', legacyEncoding, '--json']);
+  const encodedResult = run(['migrate-workspace-dir', legacyEncoding, '--full-backup', '--json']);
   passed = check(
     encodedResult.status === 0
       && fs.readFileSync(path.join(legacyEncoding, '.leerness', 'cp949-note.md')).equals(encodedOriginal)
@@ -130,7 +130,7 @@ try {
     runCounter: 0,
     updatedAt: null,
   }, null, 2) + '\n');
-  const migrate = run(['migrate-workspace-dir', legacy, '--json']);
+  const migrate = run(['migrate-workspace-dir', legacy, '--full-backup', '--json']);
   const migrateJson = json(migrate);
   passed = check(
     migrate.status === 0
@@ -172,7 +172,7 @@ try {
   const relativeTarget = path.join(tempRoot, 'relative-target');
   write(path.join(relativeTarget, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
   write(path.join(relativeTarget, '.harness', 'progress-tracker.md'), '# relative-target\n');
-  const relativeResult = run(['migrate-workspace-dir', 'relative-target', '--json']);
+  const relativeResult = run(['migrate-workspace-dir', 'relative-target', '--full-backup', '--json']);
   const relativeJson = json(relativeResult);
   passed = check(
     relativeResult.status === 0 && relativeJson && relativeJson.migrated === true
@@ -205,7 +205,7 @@ try {
   write(path.join(integrationOutside, 'copilot-instructions.md'), 'Read .harness/progress-tracker.md\n');
   const integrationBefore = fs.readFileSync(path.join(integrationOutside, 'copilot-instructions.md'));
   fs.symlinkSync(integrationOutside, path.join(integrationLinked, '.github'), process.platform === 'win32' ? 'junction' : 'dir');
-  const integrationLinkedResult = run(['migrate-workspace-dir', integrationLinked, '--json']);
+  const integrationLinkedResult = run(['migrate-workspace-dir', integrationLinked, '--full-backup', '--json']);
   const integrationLinkedJson = json(integrationLinkedResult);
   passed = check(
     integrationLinkedResult.status !== 0
@@ -225,7 +225,7 @@ try {
     write(path.join(concurrent, '.harness', 'bulk', `f-${String(i).padStart(4, '0')}.md`), `${i}:${'x'.repeat(8192)}\n`);
   }
   const concurrentResults = await Promise.all(Array.from({ length: 6 }, () => runAsync(
-    ['migrate-workspace-dir', concurrent, '--json'],
+    ['migrate-workspace-dir', concurrent, '--full-backup', '--json'],
     { LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS: '10000' },
   )));
   const concurrentJson = concurrentResults.map(json);
@@ -258,16 +258,50 @@ try {
     'read-only-handoff-leaves-legacy-workspace-unmigrated',
     `exits=${autoReads.map((result) => result.status).join()} entries=${fs.readdirSync(autoTarget).join()}`,
   ) && passed;
-  const autoStatus = run(['handoff', '--path', autoTarget, '--json', '--record', '--no-drift-check', '--no-headline']);
+  const guardedCommands = [
+    ['handoff', '--path', autoTarget, '--json', '--record', '--no-drift-check', '--no-headline'],
+    ['migrate-workspace-dir', autoTarget, '--json', '--force'],
+    ['update', autoTarget, '--yes', '--force'],
+    ['migrate', autoTarget, '--yes', '--plain-backup'],
+  ];
+  for (const args of guardedCommands) {
+    const blocked = run(args);
+    passed = check(blocked.status !== 0 && (blocked.stdout + blocked.stderr).includes('workspace-dir-full-backup-required')
+      && fs.readdirSync(autoTarget).join() === '.harness'
+      && fs.readFileSync(path.join(autoTarget, '.harness', 'progress-tracker.md'), 'utf8') === '# auto-target\n',
+    'legacy-retains-original-without-full-backup-' + args[0], blocked.stdout + blocked.stderr) && passed;
+  }
+  const autoStatus = run(['migrate-workspace-dir', autoTarget, '--json', '--full-backup']);
   const autoIgnore = fs.readFileSync(path.join(autoTarget, '.gitignore'), 'utf8').split(/\r?\n/);
   passed = check(
     !fs.existsSync(path.join(autoTarget, '.harness'))
       && fs.existsSync(path.join(autoTarget, '.leerness', 'progress-tracker.md'))
       && fs.existsSync(path.join(autoTarget, '.leerness-backup', 'progress-tracker.md'))
       && PROTECTED_GITIGNORE_LINES.every((line) => autoIgnore.includes(line)),
-    'normal-command-auto-migrates-explicit-path',
+    'explicit-full-backup-converts-legacy-after-ordinary-commands',
     `exit=${autoStatus.status} body=${(autoStatus.stdout || autoStatus.stderr || '').slice(0, 240)}`,
   ) && passed;
+
+  // Exercise Git itself. Previously committed evidence must survive new ignore rules.
+  const scratchRepo = path.join(tempRoot, 'git-storage-policy');
+  const tracked = '.leerness/tmp/tracked-proof.txt';
+  const scratch = '.leerness/tmp/build/device-output.txt';
+  const localRaw = '.leerness/reviews/local-raw/device-output.txt';
+  const summary = '.leerness/reviews/release/decision.md';
+  const proof = '.leerness/reviews/release/proof.json';
+  write(path.join(scratchRepo, tracked), 'original evidence\n');
+  const git = (...args) => cp.execFileSync('git', ['-C', scratchRepo, ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '--', tracked);
+  fs.copyFileSync(path.join(fresh, '.gitignore'), path.join(scratchRepo, '.gitignore'));
+  for (const file of [scratch, localRaw, summary, proof]) write(path.join(scratchRepo, file), 'fixture\n');
+  const ignored = git('check-ignore', '--', scratch, localRaw, summary, proof, tracked).trim().split(/\r?\n/);
+  const evidencePolicy = fs.readFileSync(path.join(fresh, '.leerness', 'test-evidence-policy.md'), 'utf8');
+  passed = check(init.status === 0 && ignored.join('|') === [scratch, localRaw].join('|')
+    && evidencePolicy.includes('.leerness/reviews/local-raw/')
+    && git('ls-files', '--', tracked).trim() === tracked
+    && fs.readFileSync(path.join(scratchRepo, tracked), 'utf8') === 'original evidence\n',
+    'local-scratch-and-raw-ignored-review-and-tracked-evidence-preserved', JSON.stringify(ignored)) && passed;
 
   const topicTarget = path.join(tempRoot, 'topic-target');
   write(path.join(topicTarget, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
@@ -307,7 +341,7 @@ try {
     updatedAt: null,
   }, null, 2) + '\n');
   write(path.join(userInvocation, '.leerness', 'cache', 'sessions', 'prior-agent.json'), '{}\n');
-  const normalMigrate = run(['migrate-workspace-dir', userInvocation, '--json'], { LEERNESS_INTERNAL: '' });
+  const normalMigrate = run(['migrate-workspace-dir', userInvocation, '--full-backup', '--json'], { LEERNESS_INTERNAL: '' });
   const normalJson = json(normalMigrate);
   passed = check(
     normalMigrate.status === 0
@@ -368,7 +402,7 @@ try {
   write(path.join(invalidGitignore, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
   write(path.join(invalidGitignore, '.harness', 'progress-tracker.md'), '# legacy-stays\n');
   fs.mkdirSync(path.join(invalidGitignore, '.gitignore'), { recursive: true });
-  const invalidGitignoreResult = run(['migrate-workspace-dir', invalidGitignore, '--json']);
+  const invalidGitignoreResult = run(['migrate-workspace-dir', invalidGitignore, '--full-backup', '--json']);
   const invalidGitignoreJson = json(invalidGitignoreResult);
   passed = check(
     invalidGitignoreResult.status !== 0
@@ -388,7 +422,7 @@ try {
   write(path.join(rewrittenThenBlocked, '.harness', 'handoff', 'note.md'), identicalNote);
   write(path.join(rewrittenThenBlocked, '.leerness', 'handoff', 'note.md'), identicalNote);
   fs.mkdirSync(path.join(rewrittenThenBlocked, '.gitignore'), { recursive: true });
-  const rewrittenThenBlockedResult = run(['migrate-workspace-dir', rewrittenThenBlocked, '--json']);
+  const rewrittenThenBlockedResult = run(['migrate-workspace-dir', rewrittenThenBlocked, '--full-backup', '--json']);
   const rewrittenThenBlockedJson = json(rewrittenThenBlockedResult);
   passed = check(
     rewrittenThenBlockedResult.status !== 0
@@ -404,7 +438,7 @@ try {
   write(path.join(bomProject, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
   write(path.join(bomProject, '.harness', 'progress-tracker.md'), '# legacy\n');
   fs.writeFileSync(path.join(bomProject, 'AGENTS.md'), Buffer.concat([bom, Buffer.from('Read .harness/session-workflow.md\r\n')]));
-  const bomResult = run(['migrate-workspace-dir', bomProject, '--json']);
+  const bomResult = run(['migrate-workspace-dir', bomProject, '--full-backup', '--json']);
   passed = check(
     bomResult.status === 0
       && fs.readFileSync(path.join(bomProject, 'AGENTS.md')).equals(Buffer.concat([bom, Buffer.from('Read .leerness/session-workflow.md\r\n')])),
@@ -419,7 +453,7 @@ try {
   write(path.join(linked, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
   write(path.join(linked, '.harness', 'progress-tracker.md'), '# legacy\n');
   fs.symlinkSync(outside, path.join(linked, '.leerness'), process.platform === 'win32' ? 'junction' : 'dir');
-  const linkedResult = run(['migrate-workspace-dir', linked, '--force', '--json']);
+  const linkedResult = run(['migrate-workspace-dir', linked, '--full-backup', '--force', '--json']);
   const linkedJson = json(linkedResult);
   passed = check(
     linkedResult.status !== 0
@@ -452,7 +486,7 @@ try {
   write(path.join(collision, '.harness', 'HARNESS_VERSION'), '1.36.161\n');
   write(path.join(collision, '.harness', 'runs', 'same.jsonl'), '{"source":"old-runs"}\n');
   write(path.join(collision, '.harness', 'cache', 'agent-runs', 'same.jsonl'), '{"source":"cache"}\n');
-  const collisionResult = run(['migrate-workspace-dir', collision, '--force', '--json']);
+  const collisionResult = run(['migrate-workspace-dir', collision, '--full-backup', '--force', '--json']);
   const collisionJson = json(collisionResult);
   passed = check(
     collisionResult.status !== 0

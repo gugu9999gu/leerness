@@ -18,10 +18,14 @@ establish every supported combination.
 
 1. Stop agents and other writers using the project.
 2. Keep the current package version and its original installation artifact.
-3. Make a separate copy of the entire project, including hidden and untracked
-   files, `.leerness`, older workspace directories, settings, and backups.
-4. Verify that this copy is readable and retains the original file hashes.
-5. Test the update on another copy. Keep the original project and its copy.
+3. Check which files the installation snapshot covers. Starting with 2.1.1 the default
+   includes installation files and leaves unrelated project data in place.
+4. When you need a full-workspace migration backup, explicitly request
+   `--full-backup` for that run and verify the snapshot manifest. It excludes
+   Git objects, dependencies, symlinks and the archive itself.
+5. For a full-project rollback rehearsal, use an owner-approved separate copy
+   that includes hidden and untracked data and verify its file hashes before
+   testing the update. Keep the original project intact.
 
 Do not use `git clean`, a forced reset, or deletion of `.leerness` or a lock as an
 update or recovery step. Git does not necessarily contain untracked user data.

@@ -131,7 +131,7 @@ const {
   migrateLegacyWorkspace,
 } = require('../lib/workspace-dir');
 
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 
  
  
@@ -308,6 +308,7 @@ function _loadSkillCatalog() {
 function _metadataOnlyInvocation() {
   if (require.main !== module) return false;
   const argv = process.argv.slice(2);
+  if (argv.includes('--version') && argv.includes('--backup-policy')) return true;
   if (argv[0] === 'context' && argv[1] === 'history') return true;
   if (argv[0] === 'memory-migration') return true;
   if (argv[0] === 'rule' && argv[1] === 'assess') return true;
@@ -442,7 +443,7 @@ for (const _bf of _BRIEF_FIELDS) { if (_bf && _bf.flag) _VALUE_FLAGS.add('--' + 
  
  
 const _BOOL_FLAGS = new Set(['--archive-group', '--approval-stdin',
-  '--inspect','--files-only','--plain-backup','--ai','--all','--all-apps','--baseline','--all-presets','--allow-empty','--allow-unrelated','--apply','--audit','--auto','--auto-apply-delivered','--auto-cleanup-branches','--auto-fix','--auto-fix-bom','--auto-fix-encoding','--auto-main-push','--auto-recover','--auto-track','--banner','--bench','--build','--bundle-only','--claims','--close','--compact','--detect','--dry-run','--dry-run-npm','--embedding','--enforce','--fail-on-candidates','--fail-on-violation','--force','--gh-pages','--gh-release','--git-push','--global','--guide','--help','--html','--include-code','--interactive','--json','--last','--lenient','--major','--minimal','--minor','--no-animate','--no-auto-roadmap','--no-auto-update','--no-banner','--no-brainstorm-hits','--no-cache','--no-context-inject','--no-crawl','--no-drift-check','--no-enforce','--no-env','--no-env-detect','--no-feature-impact','--no-headline','--no-init-check','--no-interactive-select','--no-lazy-warn','--no-lessons','--no-longterm-recall','--no-mcp','--no-mem-delta','--no-multiagent-hint','--no-next-actions','--no-npm','--no-official-skills','--no-on-every-change','--no-pre-wake','--no-preserve-link','--no-readme-sync','--no-record','--no-repl','--no-review','--no-save','--no-security-check','--no-security-summary','--no-setup-agents','--no-skill-suggest','--no-stale-check','--no-suggest','--no-synonyms','--no-team-reminders','--no-wakeup-miss','--no-workflow-guide','--no-write','--npm-publish','--offline','--on-every-change','--pack','--parent-migrate','--patch','--publish-npm','--pulse','--quiet','--record','--refresh','--remove','--repair','--repl','--require-evidence','--run-tests','--skeleton','--skip-verify','--strict','--strict-claims','--strict-elements','--strict-exit','--suggest','--version','--writeback','--yes',
+  '--inspect','--files-only','--full-backup','--plain-backup','--ai','--all','--all-apps','--baseline','--all-presets','--allow-empty','--allow-unrelated','--apply','--audit','--auto','--auto-apply-delivered','--auto-cleanup-branches','--auto-fix','--auto-fix-bom','--auto-fix-encoding','--auto-main-push','--auto-recover','--auto-track','--banner','--bench','--build','--bundle-only','--claims','--close','--compact','--detect','--dry-run','--dry-run-npm','--embedding','--enforce','--fail-on-candidates','--fail-on-violation','--force','--gh-pages','--gh-release','--git-push','--global','--guide','--help','--html','--include-code','--interactive','--json','--last','--lenient','--major','--minimal','--minor','--no-animate','--no-auto-roadmap','--no-auto-update','--no-banner','--no-brainstorm-hits','--no-cache','--no-context-inject','--no-crawl','--no-drift-check','--no-enforce','--no-env','--no-env-detect','--no-feature-impact','--no-headline','--no-init-check','--no-interactive-select','--no-lazy-warn','--no-lessons','--no-longterm-recall','--no-mcp','--no-mem-delta','--no-multiagent-hint','--no-next-actions','--no-npm','--no-official-skills','--no-on-every-change','--no-pre-wake','--no-preserve-link','--no-readme-sync','--no-record','--no-repl','--no-review','--no-save','--no-security-check','--no-security-summary','--no-setup-agents','--no-skill-suggest','--no-stale-check','--no-suggest','--no-synonyms','--no-team-reminders','--no-wakeup-miss','--no-workflow-guide','--full','--no-write','--npm-publish','--offline','--on-every-change','--pack','--parent-migrate','--patch','--publish-npm','--pulse','--quiet','--record','--refresh','--remove','--repair','--repl','--require-evidence','--run-tests','--skeleton','--skip-verify','--strict','--strict-claims','--strict-elements','--strict-exit','--suggest','--version','--writeback','--yes',
    
   '--commands','--decision','--errors','--fix','--list','--notes','--print','--raw','--select-all','--skip-git-repo-check','--tests','--verbose','--yolo',
    
@@ -1181,7 +1182,7 @@ leerness memory restore <surface> <target>   # archive → active 복귀 (DELETE
 ## Check limits
 \`leerness encoding check\`는 바이트 형식과 정책 문제, 미검사 범위(coverage), 문장 손상 의심(textIntegrity)을 구분합니다. 큰 파일·읽기 실패·링크·깊이 제한으로 선택 범위를 모두 확인하지 못하면 검사는 불완전합니다. 일부 하네스 문서의 반복 손상 신호는 확정 오류가 아닌 참고 정보이며 자동 복구하지 않습니다. 정상 UTF-8이고 의심 신호가 없어도 문장 의미는 미검증입니다. .ps1 호환성과 유효한 BOM 예외는 별도로 확인합니다.
 `),
-    '.leerness/test-evidence-policy.md': fm('test-evidence-policy', ['검증 결과 기록 시'], ['검증 형식 변경'], `# Test Evidence Policy\n\n매 검증은 \`.leerness/review-evidence.md\`에 누적 기록합니다.\n\n## Format\n\`\`\`\n## YYYY-MM-DD HH:MM\nTask: T-XXXX\nCommand: <명령>\nExit: <코드>\nNote: <주요 결과 요약>\nArtifacts: <스크린샷/로그 경로>\n\`\`\`\n`),
+    '.leerness/test-evidence-policy.md': fm('test-evidence-policy', ['검증 결과 기록 시'], ['검증 형식 변경'], `# Test Evidence Policy\n\n매 검증은 \`.leerness/review-evidence.md\`에 누적 기록합니다.\n\n재생성할 수 있는 대용량 출력은 프로젝트 밖의 임시 폴더에 둡니다. 보관할 로컬 원시 로그는 \`.leerness/reviews/local-raw/\`에 두고, 공유 검수 기록에는 요약과 다시 조회할 수 있는 원본 위치·해시를 남깁니다.\n\n## Format\n\`\`\`\n## YYYY-MM-DD HH:MM\nTask: T-XXXX\nCommand: <명령>\nExit: <코드>\nNote: <주요 결과 요약>\nArtifacts: <스크린샷/로그 경로>\n\`\`\`\n`),
     '.leerness/review-evidence.md': fm('review-evidence', ['진행 보고','릴리즈 검토'], ['검증 결과 기록'], `# Review Evidence\n\nVerification command/result history. Append-only.\n`),
     '.leerness/AX_PLAN_GUIDE.md': fm('ax-plan-guide', ['계획 수립/변경','신규 프로젝트'], ['계획 가이드 변경'], `# AX Plan Guide\n\n1. 사용자 요청이 기존 plan.md 범위 내인지 확인합니다.\n2. 새 범위라면 plan.md(milestone)와 progress-tracker.md(T-id) 양쪽에 추가합니다.\n3. 사용자가 범위를 드랍하면 삭제 대신 dropped 표기를 추가합니다.\n4. 신규 프로젝트는 코딩 전에 plan.md/project-brief.md를 채웁니다.\n`),
     '.leerness/AX_MIGRATION_GUIDE.md': fm('ax-migration-guide', ['마이그레이션 전'], ['마이그레이션 정책 변경'], `# AX Migration Guide\n\n- Back up before changes (\`.leerness/archive/\`).\n- 기존 프로젝트 메모리 보존 (preserve-by-default).\n- .env.example/.gitignore는 라인 단위 머지.\n- 보호 파일을 삭제하지 않습니다.\n- 마이그레이션 보고서는 \`.leerness/migration-report.md\`.\n- 자동: \`leerness update --yes\`가 위 절차를 백업·머지·검증까지 한번에 수행합니다.\n- 레거시 완료 증거는 소급 수정하지 않습니다. 명시적 경계 이전의 현재 실패만 \`leerness verify-claim baseline create --before <T-ID> --yes\`로 격리합니다.\n- claims baseline은 전체 tracker 행+실패 사유 지문이 같을 때만 적용됩니다. 변경·신규 실패·손상 baseline은 fail-closed하며 \`verify-claim --all --raw\`로 원판정을 감사합니다.\n- 생성된 claims baseline은 CLI로 덮어쓰지 않습니다. 새 정책이 필요하면 기존 tracked 파일의 제거/교체를 별도 코드리뷰로 승인합니다.\n`),
@@ -1205,7 +1206,7 @@ leerness memory restore <surface> <target>   # archive → active 복귀 (DELETE
     _files['AGENTS.md'] = `${MARK}\n# Leerness Agent Instructions\n\n## First action every session\n**Read \`.leerness/session-workflow.md\` first and follow its 6-step workflow**: analyze request → plan → distribute → sub-agent work → integrated verification → close. Keep the same flow regardless of round length/complexity — that is what prevents drift.\n\n## Static vs dynamic — the leerness boundary\n**AGENTS.md = static project instructions** (coding rules, test commands, prohibitions, deploy steps — rarely change).\n**leerness = dynamic work state, memory, verification, handoff** (current goal, changed files, failed attempts, verification results, next-agent handoff — change every task).\n- Put rules/commands/prohibitions here in AGENTS.md.\n- Dynamic state (decisions/lessons/plan/progress/verification/handoff) is recorded by leerness in the **default workspace \`.leerness/\`** (decisions.md / lessons.md / plan.md / progress-tracker.md / session-handoff.md) via \`leerness handoff\`, \`decision add\`, \`lesson save\`, etc.\n- (Optional) the JSON state substrate of \`leerness state show|start|record|verify|handoff\` (or MCP \`leerness_state_*\`) lives in \`.leerness/\` — the cross-agent handoff standard, separate from the main workspace.\n- leerness **complements** AGENTS.md, it does not replace it. Static instructions here, dynamic state in leerness.\n\n## Mandatory read order (session start)\n1. **.leerness/session-workflow.md** (6-step workflow — highest priority)\n2. .leerness/context-routing.md\n3. .leerness/session-handoff.md\n4. .leerness/current-state.md\n5. .leerness/plan.md\n6. .leerness/progress-tracker.md\n7. .leerness/guideline.md\n8. .leerness/protected-files.md\n9. .leerness/writeback-policy.md\n10. .leerness/anti-lazy-work-policy.md\n11. **.leerness/rules.md** (user-defined standing rules — follow every session)\n\n## Required behavior\n- Use concise plain text for harness headings, lists and reports; omit decorative emoji. Preserve meaningful symbols, user text, quotations, identifiers and test data.\n- Run \`leerness handoff .\` at session start to load context (handoff prints active rules automatically).\n- **Ask-on-ambiguity duty**: if the user's request has parts open to interpretation (vague qualifiers, pronouns, multiple alternatives, unclear scope), **ask the user instead of guessing**. Ask the questions produced by \`leerness clarify "<request>"\` verbatim. Even without detected signals, when your own judgment is split, asking wins.\n- **Preview-approval duty (new features)**: when the user asks for a new feature, **do not write code first**. ① Register a preview with \`leerness preview add "<feature>" --design "<design/UX>" --features "<list>"\`, ② present it and ask for approval or revisions, ③ on approval run \`leerness preview approve <P-ID>\`; on revision \`leerness preview revise <P-ID> --note "..."\` and re-present. **Never write the feature's code before approve.**\n- **Design-mockup duty (web pages / design work)**: for a new page, redesign, or any visual design request, do not stop at a text description. Run \`leerness preview mockup <P-ID>\` to generate a self-contained HTML mockup scaffold (\`.leerness/previews/<P-ID>-mockup.html\`), **replace the placeholder with a real layout draft (HTML/CSS, no external resources)**, show it to the user in a browser, and ask for revisions or approval. On revision requests, edit the mockup and re-present. **Never write the actual page/feature code before approve.** (If you already built a mockup, attach it with \`preview add ... --mockup <file>\`.)\n- **CRUD by default for data features**: when you build or change a feature that stores or manages data (an entity), first decide which of create, read (list and detail), update and delete each entity needs, then implement every needed operation end to end: storage, API, UI, permissions and validation, tests. Give the reason for any operation you leave out (for example, an audit log is append-only) in the task evidence. Checklist: \`leerness lens crud\`.\n- Classify work with \`leerness route <task-type>\` (planning, feature, bugfix, refactor, research, consistency, release, migration, session-start, session-close, harness-maintenance).\n- Never delete protected files/managed sections — merge, archive, or mark deprecated instead.\n- After meaningful changes update progress-tracker, current-state, task-log, session-handoff.\n- Before claiming completion, self-verify with \`leerness check .\` or \`leerness lazy detect .\` and answer the \`leerness lens\` self-questions per domain (code: "would a senior developer find this needlessly complex?" / design: "would a senior designer and an ordinary user find this pretty and intuitive?").\n- Before changes run the guards: \`leerness scan secrets .\`, \`leerness encoding check .\`.\n- Before duplicating a capability check design-system.md, consistency-policy.md, reuse-map.md.\n- Close every session with \`leerness session close .\` — 9 categories (done/in-progress/incomplete/planned/waiting/on-hold/blocked/dropped/verification) + active-rule verification.\n- Updates: \`leerness update --check\` (detect) → \`leerness update --yes\` (auto-migrate).\n\n## Natural-language retro/insights/brainstorm\n| User phrase | Run immediately |\n|---|---|\n| "retrospective / look back / wrap up" | \`leerness retro\` |\n| "retro for last N days" | \`leerness retro --days N\` |\n| "stats / cumulative metrics / insights" | \`leerness insights\` |\n| "brainstorm about X / materials on X / review before starting X" | \`leerness brainstorm "X"\` |\n\nsession close prints a one-line summary automatically every time and runs a deep retrospective every 5 sessions; call the commands immediately when the user asks explicitly.\n\n## Natural-language standing rules\nWhen the user states a standing rule ("do Y every X"), register it immediately:\n\n| User phrase | Run immediately |\n|---|---|\n| "bump the version every update" | \`leerness rule add "bump version (patch)" --trigger every-update\` |\n| "add patch notes every commit" | \`leerness rule add "add patch notes" --trigger every-commit\` |\n| "deploy at session close" | \`leerness rule add "deploy (release publish)" --trigger session-close\` |\n| "pause/stop rule X" | \`leerness rule pause <ID>\` (find the ID with \`rule list\`) |\n| "remove rule X" | \`leerness rule remove <ID>\` |\n| "stop all rules" | \`leerness rule stop\` |\n| "resume rules" | \`leerness rule resume-all\` or \`leerness rule resume <ID>\` |\n\nAfter registering, report the result (ID + trigger + description) and apply it every session until the user explicitly says stop/remove.\n\n## Rule observations and evidence\nrule verify/session close observe version changes, CHANGELOG modification time and explicit exit codes in same-day test notes. observed is a signal, not whole-rule compliance. Deployment, reviewer identity, prohibitions and applicability need separate evidence. A historical lastVerified date is not proof for the current task.\n\nAt task start, check active-rule conditions and the latest user instructions. Review superseded, retired or conflicting text without silently pausing rules. At close, connect each applicable rule ID to evidence, unknowns, violations and required action. State the condition and reason for not-applicable decisions. Keyword observations and caller-supplied rule assess inputs cannot authorize approval or deployment.\n`;
     _files['CLAUDE.md'] = `${MARK}\n# Claude Code Instructions\n\nFollow AGENTS.md. Always run \`leerness handoff .\` at the start and \`leerness session close .\` before ending a session.\n\n**First action every session**: follow the 6-step workflow in \`.leerness/session-workflow.md\` (analyze → plan → distribute → sub-agent → verify → close). On drift critical, recover with \`leerness drift check --auto-fix\`.\n\n**Before claiming done**: \`leerness verify-claim <T-ID>\` — never say "done" without evidence.\n\nProtected files must not be deleted. Read .leerness/anti-lazy-work-policy.md before claiming completion.\n\n## Natural-language standing rules\nWhen the user states "do Y every X", immediately run \`leerness rule add "Y" --trigger every-X\`. Registered rules are printed by every \`handoff\` and verified by \`session close\`. Only \`rule pause/remove\` when the user explicitly says stop/remove.\n\nSee the "Natural-language standing rules" table in AGENTS.md for the full mapping.\n`;
      
-    _files['.leerness/test-evidence-policy.md'] = fm('test-evidence-policy', ['recording verification results'], ['verification format changes'], `# Test Evidence Policy\n\nEvery verification is appended to \`.leerness/review-evidence.md\`.\n\n## Format\n\`\`\`\n## YYYY-MM-DD HH:MM\nTask: T-XXXX\nCommand: <command>\nExit: <code>\nNote: <key result summary>\nArtifacts: <screenshot/log paths>\n\`\`\`\n`, 'en');
+    _files['.leerness/test-evidence-policy.md'] = fm('test-evidence-policy', ['recording verification results'], ['verification format changes'], `# Test Evidence Policy\n\nEvery verification is appended to \`.leerness/review-evidence.md\`.\n\nKeep disposable large outputs in an OS temporary directory outside the project. Store retained local raw logs in \`.leerness/reviews/local-raw/\` and record a summary, retrievable source and hash in shared evidence.\n\n## Format\n\`\`\`\n## YYYY-MM-DD HH:MM\nTask: T-XXXX\nCommand: <command>\nExit: <code>\nNote: <key result summary>\nArtifacts: <screenshot/log paths>\n\`\`\`\n`, 'en');
     _files['.leerness/review-evidence.md'] = fm('review-evidence', ['progress reports', 'release review'], ['verification results recorded'], `# Review Evidence\n\nVerification command/result history. Append-only.\n`, 'en');
     _files['.leerness/AX_PLAN_GUIDE.md'] = fm('ax-plan-guide', ['planning/plan changes', 'new project'], ['plan guide changes'], `# AX Plan Guide\n\n1. Check whether the user's request is within the current plan.md scope.\n2. If it is new scope, add it to both plan.md (milestone) and progress-tracker.md (T-id).\n3. When the user drops scope, mark it dropped instead of deleting.\n4. For new projects, fill plan.md/project-brief.md before coding.\n`, 'en');
     _files['.leerness/AX_MIGRATION_GUIDE.md'] = fm('ax-migration-guide', ['before migration'], ['migration policy changes'], `# AX Migration Guide\n\n- Back up before changes (\`.leerness/archive/\`).\n- Preserve existing project memory (preserve-by-default).\n- Merge .env.example/.gitignore line by line.\n- Never delete protected files.\n- Migration report: \`.leerness/migration-report.md\`.\n- Automatic: \`leerness update --yes\` performs backup, merge, and verification in one step.\n- Never rewrite legacy completion evidence. Isolate only current failures before an explicit boundary with \`leerness verify-claim baseline create --before <T-ID> --yes\`.\n- A claims baseline applies only while the full tracker row and failure reasons match. Changed/new failures or a corrupt baseline fail closed; audit raw verdicts with \`verify-claim --all --raw\`.\n- The CLI never overwrites a created claims baseline. Approve removal or replacement of the tracked policy file as a separate code-reviewed change.\n`, 'en');
@@ -1371,9 +1372,10 @@ State lives as plain files in \`.leerness/\` (it survives a change of model). Do
 Raise the tier with \`leerness mode set standard\` when you need more.
 `;
 
-function copyRecursiveSafe(src, dst, archiveRoot, packer, fileRoot) {
+function copyRecursiveSafe(src, dst, archiveRoot, packer, fileRoot, fileOnly = false) {
   if (path.relative(archiveRoot, src) === '') return;
   const st = fs.lstatSync(src);
+  if (fileOnly && !st.isFile()) throw new Error('Backup source changed: ' + src);
   if (st.isSymbolicLink()) return;
   if (st.isDirectory()) {
     mkdirp(dst);
@@ -1407,9 +1409,50 @@ function migrationCandidates(root, files) {
 
  
  
-function migrationSnapshots(root, compact) {
+const DIRECT_MERGE_ORIGINALS = new Set([
+  'AGENTS.md', 'CLAUDE.md', '.cursor/rules/leerness.mdc', '.github/copilot-instructions.md',
+  '.leerness/session-workflow.md', '.leerness/review-checklist.md',
+]);
+
+function installationBackupFiles(root, candidates, skills) {
+  const workspace = path.join(root, '.leerness');
+  const names = new Set(candidates);
+  if (fs.lstatSync(workspace, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const entry of fs.readdirSync(workspace, { withFileTypes: true })) {
+      if (entry.isFile()) names.add('.leerness/' + entry.name);
+    }
+  }
+  for (const skill of skills) {
+    if (skill === '.' || skill === '..' || /[\\/:]/.test(skill)) throw new Error('Invalid installation skill directory');
+    names.add('.leerness/skills/' + skill + '/skill.json');
+    names.add('.leerness/skills/' + skill + '/README.md');
+  }
+  const seen = new Set();
+  return [...names].filter(name => {
+    let parent = root;
+    const parts = name.split('/');
+    for (const part of parts.slice(0, -1)) {
+      parent = path.join(parent, part);
+      if (!fs.lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()) return false;
+    }
+    const source = path.join(root, name);
+    if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isFile()) return false;
+    // A generated candidate and the directory listing can spell the same file differently.
+    const actual = fs.realpathSync.native(source);
+    if (seen.has(actual)) return false;
+    seen.add(actual);
+    return true;
+  });
+}
+
+function migrationSnapshotFamily(kind) {
+  return kind === 'install' || kind === 'unpacked-install' ? 'leerness.install-snapshot/v1' : 'leerness.migration-snapshot/v2';
+}
+
+function migrationSnapshots(root, kind) {
   const directory = path.join(root, '.leerness', 'archive');
-  const prefix = compact ? 'leerness-compact-' : 'leerness-plain-';
+  const prefix = 'leerness-' + kind + '-';
+  const family = migrationSnapshotFamily(kind);
   try {
     return fs.readdirSync(directory, { withFileTypes: true })
       .filter(e => e.isDirectory() && e.name.startsWith(prefix))
@@ -1417,7 +1460,7 @@ function migrationSnapshots(root, compact) {
         const dir = path.join(directory, e.name);
         try {
           const manifest = path.join(dir, 'migration-manifest.json');
-          if (!fs.lstatSync(manifest).isFile() || JSON.parse(fs.readFileSync(manifest, 'utf8')).family !== 'leerness.migration-snapshot/v2') return [];
+          if (!fs.lstatSync(manifest).isFile() || JSON.parse(fs.readFileSync(manifest, 'utf8')).family !== family) return [];
           return [{ dir, time: fs.statSync(dir).mtimeMs }];
         } catch { return []; }
       })
@@ -1425,9 +1468,9 @@ function migrationSnapshots(root, compact) {
   } catch { return []; }
 }
 
-function _pruneArchives(root, keep = 10, compact = true, current) {
+function _pruneArchives(root, keep = 10, kind = 'compact', current) {
   let pruned = 0;
-  const older = migrationSnapshots(root, compact).filter(item => item.dir !== current);
+  const older = migrationSnapshots(root, kind).filter(item => item.dir !== current);
   for (const { dir } of older.slice(current ? Math.max(0, keep - 1) : keep)) {
     try { _removeSync(dir, { recursive: true, force: true }); pruned++; } catch {}
   }
@@ -1448,14 +1491,18 @@ function recoverMigrationStages(directory) {
   }
 }
 
-function createBackup(root, reason, files, dry = false) {
+function createBackup(root, reason, files, skills, dry = false) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const compact = !has('--plain-backup');
+  const full = has('--full-backup');
+  const plain = has('--plain-backup');
+  const kind = full ? (plain ? 'plain' : 'compact') : (plain ? 'unpacked-install' : 'install');
   const directory = path.join(root, '.leerness', 'archive');
-  const name = 'leerness-' + (compact ? 'compact-' : 'plain-') + VERSION + '-' + stamp + '-' + require('crypto').randomUUID();
+  const name = 'leerness-' + kind + '-' + VERSION + '-' + stamp + '-' + require('crypto').randomUUID();
   const ar = path.join(directory, name);
-  const candidates = migrationCandidates(root, files);
-  if (dry) return { archiveDir: ar, candidates };
+  const originalCandidates = migrationCandidates(root, files);
+  const candidates = full ? originalCandidates : installationBackupFiles(root, originalCandidates, skills);
+  const scope = full ? 'full-workspace' : 'installation-files';
+  if (dry) return { archiveDir: ar, candidates, scope };
   mkdirp(directory);
   if (!fs.lstatSync(directory).isDirectory()) throw new Error('Invalid migration archive directory: ' + directory);
   recoverMigrationStages(directory);
@@ -1468,23 +1515,24 @@ function createBackup(root, reason, files, dry = false) {
     const fileRoot = path.join(stage, 'files');
     mkdirp(fileRoot);
     let previous;
-    if (compact) {
-      const last = migrationSnapshots(root, true)[0];
+    if (!plain) {
+      const last = migrationSnapshots(root, kind)[0];
       if (last) {
         const objects = path.join(last.dir, 'objects');
         if (fs.lstatSync(objects, { throwIfNoEntry: false })?.isDirectory()) previous = objects;
       }
     }
-    const packer = compact ? require('../lib/migration-archive').createPacker(stage, previous) : null;
+    const packer = plain ? null : require('../lib/migration-archive').createPacker(stage, previous);
     for (const f of candidates) {
-      // The workspace snapshot has its own path. Explicit install candidates stay
-      // directly readable, including the originals used by managedMerge below.
+      // Full snapshots retain the old layout; managedMerge reads its originals directly.
       const dest = path.join(fileRoot, f === '.leerness' ? '.leerness-before-migration' : f);
-      copyRecursiveSafe(path.join(root, f), dest, directory, f === '.leerness' ? packer : null, fileRoot);
+      const fileOnly = !full;
+      const pack = f === '.leerness' || (fileOnly && f.startsWith('.leerness/') && !DIRECT_MERGE_ORIGINALS.has(f));
+      copyRecursiveSafe(path.join(root, f), dest, directory, pack ? packer : null, fileRoot, fileOnly);
     }
     packed = packer ? packer.finish() : false;
     writeUtf8(path.join(stage, 'migration-manifest.json'), JSON.stringify({
-      version: VERSION, reason, createdAt: now(), family: 'leerness.migration-snapshot/v2', format: packed ? 'leerness.migration-files/v1' : 'plain',
+      version: VERSION, reason, createdAt: now(), scope, family: migrationSnapshotFamily(kind), format: packed ? 'leerness.migration-files/v1' : 'plain',
       ...(packed ? { restore: 'node restore.cjs <new-destination>' } : {}),
       policy: 'backup-before-write; preserve-by-default; merge-managed-files; merge-env-and-gitignore', candidates,
     }, null, 2) + '\n');
@@ -1503,8 +1551,8 @@ function createBackup(root, reason, files, dry = false) {
       if (n === 0) warn(`--keep 0: 방금 만든 백업은 보존되어 1개가 남습니다 (keep=1 적용)`);
     }
   }
-  const pruned = _pruneArchives(root, keep, compact, ar);
-  return { archiveDir: ar, candidates, pruned, packed };
+  const pruned = _pruneArchives(root, keep, kind, ar);
+  return { archiveDir: ar, candidates, pruned, packed, scope };
 }
 
  
@@ -1540,7 +1588,7 @@ function managedMerge(file, next, previous, archiveDir, mergeOpts = {}) {
    
    
   let archiveRel = archiveDir ? path.relative(_base, archiveDir).replace(/\\/g, '/') : null;
-  if (['AGENTS.md', 'CLAUDE.md', '.cursor/rules/leerness.mdc', '.github/copilot-instructions.md', '.leerness/session-workflow.md', '.leerness/review-checklist.md'].includes(file) && archiveDir && !mergeOpts.generatedTemplate) {
+  if (DIRECT_MERGE_ORIGINALS.has(file) && archiveDir && !mergeOpts.generatedTemplate) {
      
      
      
@@ -1647,7 +1695,7 @@ function writeMigrationReport(root, backup, actions, opts = {}) {
         }
       }
     } catch {}
-    storage.publishTextEdit(input, p, `# Leerness Migration Report\n\nVersion: ${VERSION}\nDate: ${now()}\nBackup: ${rel(root, backup.archiveDir)}\n${opts.fromV ? `Previous: ${opts.fromV}\n` : ''}${aiReadBlock}\n## Policy\n\n- Existing harness, skill, and instruction files are backed up before migration.\n- Project memory files are preserved by default.\n- Managed instruction files are merged with previous content instead of being blindly overwritten.\n- .env.example/.gitignore are line-merged only.\n\n## Backed Up Candidates\n\n${backup.candidates.map(x => '- ' + x).join('\n')}\n\n## File Actions\n\n| File | Action |\n|---|---|\n${rows}\n`);
+    storage.publishTextEdit(input, p, `# Leerness Migration Report\n\nVersion: ${VERSION}\nDate: ${now()}\nBackup: ${rel(root, backup.archiveDir)}\nScope: ${backup.scope}\n${opts.fromV ? `Previous: ${opts.fromV}\n` : ''}${aiReadBlock}\n## Policy\n\n- The snapshot manifest lists the files selected before migration. Use --full-backup to include workspace subdirectories.\n- Project memory files are preserved by default.\n- Managed instruction files are merged with previous content instead of being blindly overwritten.\n- .env.example/.gitignore are line-merged only.\n\n## Backed Up Candidates\n\n${backup.candidates.map(x => '- ' + _lineSafe(x)).join('\n')}\n\n## File Actions\n\n| File | Action |\n|---|---|\n${rows}\n`);
   });
 }
 
@@ -1992,14 +2040,17 @@ function applyInstallation(root, opts, resolved, authoringSelection) {
   if (_noop) {
     ok(`no-op: coreFiles 이미 v${VERSION} 최신 — 백업/파일쓰기 생략, 부속 구성(.env/훅/스킬)은 정합 확인 계속 (강제: --force)`);
   } else {
-    backup = createBackup(root, opts.force ? 'force' : (opts.migration ? 'migration' : 'init'), files, opts.dry);
+    backup = createBackup(root, opts.force ? 'force' : (opts.migration ? 'migration' : 'init'), files, skills, opts.dry);
+    log(backup.scope === 'installation-files'
+      ? _uiText(root, '백업 범위: 설치 대상 파일과 .leerness 바로 아래 파일. 전체 .leerness 백업: --full-backup', 'Backup scope: installation files and top-level .leerness files. Use --full-backup for the .leerness tree.')
+      : _uiText(root, '백업 범위: 전체 .leerness 폴더와 설치 대상', 'Backup scope: workspace tree and installation candidates.'));
     if (opts.dry) {
       log(`Backup target: ${backup.archiveDir}`);
       log('Files that would be backed up:');
-      backup.candidates.forEach(f => log('- ' + f));
+      backup.candidates.forEach(f => log('- ' + _lineSafe(f)));
     } else {
       ok(`backup created: ${rel(root, backup.archiveDir)}`);
-      if (backup.packed) log(`  Restore all files: node "${rel(root, backup.archiveDir)}/restore.cjs" <new-destination>`);
+      if (backup.packed) log(`  Restore archived files: node "${rel(root, backup.archiveDir)}/restore.cjs" <new-destination>`);
     }
   }
    
@@ -2055,7 +2106,7 @@ function applyInstallation(root, opts, resolved, authoringSelection) {
     log(`# [dry-run] 요약${opts.minimal ? ' (--minimal)' : ''} — 실제 파일은 생성/수정되지 않았습니다`);
     log(`  생성 ${created} · 머지/갱신 ${merged} · 보존 ${preserved} · 총 ${totalFiles}`);
     if (!opts.minimal) log(`  + .gitignore, roadmap.html, .claude hook (실제 실행 시)`);
-    log(`  → 실제 적용: leerness ${opts.migration ? 'migrate' : 'init'} ${rel(process.cwd(), root) || '.'}${opts.minimal ? ' --minimal' : ''}${opts.noEnv ? ' --no-env' : ''} --yes`);
+    log(`  → 실제 적용: leerness ${opts.migration ? 'migrate' : 'init'} ${rel(process.cwd(), root) || '.'}${opts.minimal ? ' --minimal' : ''}${opts.noEnv ? ' --no-env' : ''}${has('--full-backup') ? ' --full-backup' : ''}${has('--plain-backup') ? ' --plain-backup' : ''} --yes`);
     return;
   }
   if (!opts.dry) {
@@ -12588,7 +12639,7 @@ function commandsCmd(root) {
     ],
     config: [
       { cmd: 'init [path]', desc: '워크스페이스 초기화', descEn: 'initialize the workspace' },
-      { cmd: 'migrate [path] [--dry-run]', desc: '업데이트 마이그레이션', descEn: 'update migration' },
+      { cmd: 'migrate [path] [--dry-run] [--full-backup] [--plain-backup]', desc: '업데이트 마이그레이션', descEn: 'update migration' },
       { cmd: 'update [--check|--yes|--force]', desc: '자가 업데이트', descEn: 'self-update' },
       { cmd: 'wakeup-interval get|set|auto|history|record', desc: 'adaptive wakeup', descEn: 'adaptive wakeup interval' },
       { cmd: 'sessions [path] [--json]', desc: '이 프로젝트에 남은 **다른 AI 세션 기록** — 기록만 보여 주고 프로세스 상태는 판정하지 않는다', descEn: 'session records left by other AI sessions in this project — records only; process state is never judged' },
@@ -13216,6 +13267,7 @@ function _migrateWorkspaceDir(root, opts = {}) {
     dryRun: opts.dryRun === true,
     force: opts.force === true,
     version: VERSION,
+    fullBackup: has('--full-backup'),
     referenceGuide: _buildWorkspaceReferenceGuide(root, CANONICAL_WORKSPACE_DIR),
     lockWaitMs: process.env.LEERNESS_WORKSPACE_MIGRATION_LOCK_WAIT_MS,
   });
@@ -14212,7 +14264,7 @@ function workspaceDirCmd(root, sub) {
     } else log(yel(`  ⚠ 작업 디렉터리 충돌: ${conflict.message}`));
     log(`  canonical ${CANONICAL_WORKSPACE_DIR}/ 존재: ${state.canonical.exists ? '✓' : '✗'}`);
     log(`  legacy ${LEGACY_WORKSPACE_DIR}/ 존재: ${state.legacy.exists ? '✓' : '✗'}`);
-    if (result.migrationNeeded) log(yel(`  → 마이그레이션 필요: leerness migrate-workspace-dir ${root}`));
+    if (result.migrationNeeded) log(yel(`  → 마이그레이션 미리보기: leerness migrate-workspace-dir "${root}" --dry-run`));
     if (state.canonical.substrateOnly) log(dim(`  → 기존 구조화 state substrate 는 마이그레이션 때 보존됩니다.`));
     return;
   }
@@ -14364,7 +14416,7 @@ function migrateWorkspaceDirCmd(root) {
     log(red(`  ✗ 마이그레이션 차단: ${report.blockedReason}`));
     for (const error of report.errors || []) log(red(`    - ${error}`));
     if ((report.conflicts || []).length) log(dim(`    충돌: ${report.conflicts.join(', ')}`));
-    log(dim(`  두 디렉터리가 모두 live 상태라면 내용을 합의한 뒤 --force 를 명시하세요. 원본과 덮어쓴 파일은 archive 에 백업됩니다.`));
+    if ((report.conflicts || []).length || report.blockedReason === 'workspace-dir-conflict') log(dim(`  충돌 내용을 확인한 뒤 병합과 전체 백업을 모두 원하면 --force --full-backup 을 명시하세요.`));
     process.exitCode = 1;
     return;
   }
@@ -14373,7 +14425,7 @@ function migrateWorkspaceDirCmd(root) {
   if (report.alreadyCanonical) {
     log(grn(`✓ 이미 canonical ${CANONICAL_WORKSPACE_DIR}/ 를 사용 중입니다.`));
   } else if (dryRun) {
-    log(yel(`  (dry-run — 실제 변경 없음)`));
+    log(yel(`  (dry-run — 실제 변경 없음. .leerness-backup/ 전체 사본을 보관하며 적용하려면 --full-backup)`));
   } else if (report.migrated) {
     log(grn(`✓ 마이그레이션 완료 — 모든 후속 읽기/쓰기는 ${CANONICAL_WORKSPACE_DIR}/ 만 사용합니다.`));
     log(dim(`  legacy backup: ${report.backupDir}`));
@@ -18715,7 +18767,7 @@ function handoff(root) {
   const inspect = has('--inspect') || has('--writeback') || has('--auto-recover');
   if (!inspect && (!has('--record') || has('--no-record') || process.env.LEERNESS_HOOK === '1')) {
     try {
-      const result = _storedHandoffRead(root, { json: has('--json'), compact: has('--compact'), noWorkflowGuide: has('--no-workflow-guide'), noHeadline: has('--no-headline') || has('--quiet') });
+      const result = _storedHandoffRead(root, { json: has('--json'), full: has('--full'), compact: has('--compact'), noWorkflowGuide: has('--no-workflow-guide'), noHeadline: has('--no-headline') || has('--quiet') });
       process.stdout.write(result.text);
     } catch (error) {
       if (error.code !== 'invalid_owner_priorities') throw error;
@@ -20735,6 +20787,7 @@ function hookSessionStartCmd(root) {
     const lines = [_lineSafe(`[leerness] ${detectProjectName(root)} · ${done}/${rows.length}(${pct}%) done · WIP ${wip}${flags.length ? ' · ' + flags.join(' · ') : ''}`)];
     if (nx) lines.push(_lineSafe(_ht(`다음: ${nx.id} [${nx.status}] ${nx.nextAction || nx.request || ''}`, `Next: ${nx.id} [${nx.status}] ${nx.nextAction || nx.request || ''}`)).slice(0, 200));
     lines.push(...require('../lib/loop-guard').summary(root, { git: snapshot.git }, _hL).lines);
+    lines.push(contextReading.projectMemory(_hL));
      
     lines.push(_ht('⚠ 위는 요약 — 전체 컨텍스트는 `leerness handoff .` 실행. (이 주입 끄기: LEERNESS_NO_CONTEXT_INJECT=1)', '⚠ Summary only — run `leerness handoff .` for the full context. (disable this injection: LEERNESS_NO_CONTEXT_INJECT=1)'));
      
@@ -27482,6 +27535,35 @@ function fetchNpmLatest(pkg) {
   });
 }
 
+const scopedMigrationProtocol = 'leerness.explicit-full-backup/v1';
+
+function runDelegatedMigration(root, selector, backupFlags) {
+  const npmArgs = ['exec', '--yes', '--package', selector, '--', 'leerness'];
+  const migrateArgs = ['migrate', root, '--yes', ...backupFlags];
+  // Resolve the requested package outside the project's node_modules/.bin.
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-update-cli-'));
+  try {
+    if (backupFlags.includes('--full-backup')) {
+      return spawnNpmSync([...npmArgs, ...migrateArgs], { cwd, stdio: 'inherit' }).status === 0;
+    }
+    const probe = spawnNpmSync([...npmArgs, '--version', '--backup-policy'], { cwd, encoding: 'utf8' });
+    if (probe.status !== 0) {
+      fail(probe.error?.message || probe.stderr?.trim() || 'Could not load the requested update CLI.');
+      return false;
+    }
+    let target;
+    try { target = JSON.parse(probe.stdout); } catch { /* Older CLIs print only their version. */ }
+    if (target?.protocol !== scopedMigrationProtocol || typeof target.cli !== 'string' || !path.isAbsolute(target.cli)) {
+      fail('The target CLI does not confirm scoped migration. Choose a compatible version, or explicitly request a full backup with --full-backup.');
+      return false;
+    }
+    // Use the entry point that answered the probe, without resolving the package again.
+    return cp.spawnSync(process.execPath, [target.cli, ...migrateArgs], { stdio: 'inherit', windowsHide: true }).status === 0;
+  } finally {
+    _removeSync(cwd, { recursive: true, force: true });
+  }
+}
+
 async function updateCmd(root, opts = {}) {
   root = absRoot(root);
    
@@ -27547,17 +27629,20 @@ async function updateCmd(root, opts = {}) {
     if (a && /^n/i.test(a)) { log('aborted'); return; }
   }
   const runningIsLatest = compareVer(VERSION, nextLeerness) >= 0 && !fromTar;
-  if (!runningIsLatest && !fromTar) {
-    log(`\nDelegating to npx leerness@${nextLeerness} migrate (this fetches the new CLI)…`);
-    const r = spawnNpmSync(['exec', '--yes', '--package', `leerness@${nextLeerness}`, '--', 'leerness', 'migrate', root, '--yes'], { stdio: 'inherit' });
-    if (r.status !== 0) { fail(`delegated migrate exited ${r.status}`); process.exitCode = 1; return; }
-  } else if (fromTar) {
-    log(`\nDelegating to npx -p ${fromTar} leerness migrate (local tarball)…`);
-     
-    const r = spawnNpmSync(['exec', '--yes', '--package', fromTar, '--', 'leerness', 'migrate', root, '--yes'], { stdio: 'inherit' });
-    if (r.status !== 0) { fail(`delegated migrate exited ${r.status}`); process.exitCode = 1; return; }
-     
-    try { const _hv = read(path.join(root, '.leerness', 'HARNESS_VERSION')).trim(); if (_hv) nextLeerness = _hv; } catch {}
+  const backupFlags = ['--plain-backup', '--full-backup'].filter(flag => has(flag));
+  const keep = arg('--keep', null);
+  if (keep !== null) backupFlags.push('--keep', keep);
+  if (!runningIsLatest) {
+    const selector = fromTar ? path.resolve(fromTar) : `leerness@${nextLeerness}`;
+    log(`\nDelegating migration to ${selector}…`);
+    if (!runDelegatedMigration(root, selector, backupFlags)) {
+      fail('Delegated migration did not complete.');
+      process.exitCode = 1;
+      return;
+    }
+    if (fromTar) {
+      try { const _hv = read(path.join(root, '.leerness', 'HARNESS_VERSION')).trim(); if (_hv) nextLeerness = _hv; } catch {}
+    }
   } else {
     log(`\nRunning in-process migrate (already on latest ${VERSION})…`);
     await install(root, { force: !!opts.force, dry: false, migration: true, nonInteractive: true });    
@@ -29273,6 +29358,8 @@ function mcpServeCmd(root) {
       reply({ jsonrpc: '2.0', id, result: {
         protocolVersion: '2024-11-05',
         capabilities: { tools: {} },
+        instructions: contextReading.projectMemory('en')
+          + ' Use leerness_decision_add or leerness_lesson_save with the relevant task ID in the text, and leerness_task_update for progress. Use the same project path to recall records with leerness_context_packet, includeMemory:true and a task or memoryQuery.',
         serverInfo: { name: 'leerness', version: VERSION }
       } });
     } else if (req.method === 'ping') {
@@ -34539,7 +34626,7 @@ Docs: https://www.npmjs.com/package/leerness  |  https://leerness.com
 function help() {
    
   if (_uiLang(arg('--path', process.cwd())) === 'en') { _helpEn(); return; }
-  log(`Leerness v${VERSION}\n\nUsage:\n  leerness init [path] [--language auto|ko|en] [--authoring-language en|ko|inherit] [--skills recommended|all|a,b]\n  leerness migrate [path] [--dry-run] [--force] [--plain-backup] [--keep N]\n  leerness update [path] [--check|--yes|--force|--from <tarball>]\n  leerness auto-update install [path]\n  leerness status [path]\n  leerness verify [path]\n  leerness debug [path]\n  leerness audit [path]\n  leerness check [path]\n  leerness scan secrets [path]\n  leerness encoding check [path]\n  leerness lazy detect [path]\n  leerness memory search "query" [--limit 5]\n  leerness handoff [path] [--all-apps] [--include p1,p2] [--since 24h|3d] [--compact] [--json] [--record] [--inspect]   # 1.9.17-22 워크스페이스 (--compact: LLM 시스템 프롬프트용 1줄 요약)\n  leerness orchestrate "<목표>" [--agents N] [--model qwen2.5:7b-instruct] [--retry-on-fail K]   # 1.9.22 Ollama opt-in (LEERNESS_OLLAMA_BASE_URL 필요)\n  leerness llm-bench record --score N --model X [--label L] [--tokens T]   # 1.9.22 LLM 벤치 히스토리 누적\n  leerness deps <capability> [--run-tests] [--json]   # 1.9.24 depends-on 역방향 추적 + 자동 회귀 sweep\n  leerness memory search "키" [--include-code]   # 1.9.25 소스 코드 본문도 검색 (모순 감지 핵심)\n  leerness brainstorm "주제" [--include-code]    # 1.9.25 코드 본문 hits 포함\n  leerness register-pending "<요청>" [--agent X] [--note Y]   # 1.9.25 다중 세션 in-progress 즉시 등록\n  leerness optimism-check <T-ID> [--json]   # 1.9.26/27 낙관적 표시 감지 (1.9.27: 10 카테고리 + URL/메서드 매핑 + 신뢰도 점수)\n  leerness persona list|show <id>|add <id>   # 1.9.29 페르소나 카탈로그 (보안/성능/UX/testing/docs 5종 내장)\n  leerness review <file> --persona <id1,id2,...>   # 1.9.29 도메인 페르소나 리뷰 프롬프트 자동 생성\n  leerness agents list|check|quota          # 외부 AI CLI 다축 가용성 확인\n  leerness agents resolve \"<task>\" --role <role> [--id <task-id>] [--preset strict|balanced|continuity]   # 역할 유지 + 대체 선택지 (--id: 그 작업의 모델 고정 유지)\n  leerness agents fallback provider|session|direct|hold \"<task>\" --role <role> [--session-provider P --session-model M --session-model-family F]   # 명시 선택·기록\n  leerness agents record completed|failed|reviewed|validated \"<summary>\" [--task T-ID --role R --to P --model M --model-family F --agent P --agent-model M --agent-model-family F --evidence E]\n  leerness agents history [--limit 20]        # 실행자·검수자·결과 provenance\n  leerness agents dispatch \"<task>\" --to <id>   # 활성 CLI 대상 실행 명령 생성 (실 호출 X, 사용자 실행)\n  leerness agents multi "<task>" [--only c1,c2] [--write] [--execute] [--timeout 60]   # 1.9.152/156 활성 N개 일괄 dispatch (--execute: 실 spawn + consensus)\n  leerness provider list|add|remove [args]   # 1.9.157 Provider Registry — 사용자 정의 CLI provider 동적 추가 (OpenRouter/Bedrock 흡수)\n  leerness agents dispatch "<task>" --multi   # 1.9.152 multi 모드 alias (또는 --to all)\n  leerness init [path] [--no-stale-check]                   # 1.9.33 npx 캐시 함정 — 옛 버전 자동 경고 (끄려면 --no-stale-check)\n  leerness which [--json]                                   # 1.9.164 진단: 현재 실행 경로/버전 + npm 캐시 + PATH 후보 (구버전 충돌 해결)\n  leerness selftest [--json]                                # 1.9.258 코어 함수 무결성 자가 검증 (설치 손상/부분설치 감지, CI 친화 exit 1)\n  leerness shell-guard "<command>" [--json]                 # 1.9.260 터미널 명령 셸 호환성 린터 (PowerShell 5.1 && 미지원 등 실행 전 감지, UR-0020)\n  leerness shell-guard --record --cmd "..." --exit N        # 1.9.260 실패한 터미널 명령 기록 → 다음 분석 시 회수\n  leerness path-setup [--apply] [--json]                    # 1.9.254 leerness CLI PATH 자동 등록 (npm global bin 미등록 시)\n  leerness web check|screenshot|extract <url> [--out file.png] [--selector "css"]  # 1.9.165 playwright bridge (opt-in: npm i -g playwright + permissions.browser)\n  leerness pc check|click|type|screenshot [--x N --y N] [--text "s"] [--out f.png]  # 1.9.166 robotjs/nut-tree bridge (opt-in: npm i -g robotjs + permissions.mouse/keyboard, ⚠ full 모드 권장)\n  leerness lsp check|symbols|references <file/name> [--in dir] [--json]  # 1.9.167 LSP 어댑터 MVP (typescript opt-in + regex fallback, 코드 인텔리전스)\n  leerness review-request "<request>" [--json]  # 1.9.176 사용자 요청 사전 검토 (충돌/재사용/효율/권장 단계 — 사용자 명시)\n  leerness contract verify <spec.md> <impl.js> [--json]     # 1.9.35 명세 ↔ 구현 일치 검사 (함수/필드)\n  leerness reuse autodetect [path] [--apply] [--json]       # 1.9.35 src/*.js의 module.exports → reuse-map 후보 등록\n  leerness audit [path] [--fix]                              # 1.9.35 --fix: session-handoff/current-state 자동 갱신\n  leerness verify-claim <T-ID> ... [--strict-claims]   # 1.9.26 verify-claim에 낙관적 표시 자동 검사 통합
+  log(`Leerness v${VERSION}\n\nUsage:\n  leerness init [path] [--language auto|ko|en] [--authoring-language en|ko|inherit] [--skills recommended|all|a,b] [--full-backup] [--plain-backup]\n  leerness migrate [path] [--dry-run] [--force] [--full-backup] [--plain-backup] [--keep N]\n  leerness update [path] [--check|--yes|--force|--from <tarball>]\n  leerness auto-update install [path]\n  leerness status [path]\n  leerness verify [path]\n  leerness debug [path]\n  leerness audit [path]\n  leerness check [path]\n  leerness scan secrets [path]\n  leerness encoding check [path]\n  leerness lazy detect [path]\n  leerness memory search "query" [--limit 5]\n  leerness handoff [path] [--all-apps] [--include p1,p2] [--since 24h|3d] [--compact | --full] [--json] [--record] [--inspect]   # 1.9.17-22 워크스페이스 (--compact: LLM 시스템 프롬프트용 1줄 요약)\n  leerness orchestrate "<목표>" [--agents N] [--model qwen2.5:7b-instruct] [--retry-on-fail K]   # 1.9.22 Ollama opt-in (LEERNESS_OLLAMA_BASE_URL 필요)\n  leerness llm-bench record --score N --model X [--label L] [--tokens T]   # 1.9.22 LLM 벤치 히스토리 누적\n  leerness deps <capability> [--run-tests] [--json]   # 1.9.24 depends-on 역방향 추적 + 자동 회귀 sweep\n  leerness memory search "키" [--include-code]   # 1.9.25 소스 코드 본문도 검색 (모순 감지 핵심)\n  leerness brainstorm "주제" [--include-code]    # 1.9.25 코드 본문 hits 포함\n  leerness register-pending "<요청>" [--agent X] [--note Y]   # 1.9.25 다중 세션 in-progress 즉시 등록\n  leerness optimism-check <T-ID> [--json]   # 1.9.26/27 낙관적 표시 감지 (1.9.27: 10 카테고리 + URL/메서드 매핑 + 신뢰도 점수)\n  leerness persona list|show <id>|add <id>   # 1.9.29 페르소나 카탈로그 (보안/성능/UX/testing/docs 5종 내장)\n  leerness review <file> --persona <id1,id2,...>   # 1.9.29 도메인 페르소나 리뷰 프롬프트 자동 생성\n  leerness agents list|check|quota          # 외부 AI CLI 다축 가용성 확인\n  leerness agents resolve \"<task>\" --role <role> [--id <task-id>] [--preset strict|balanced|continuity]   # 역할 유지 + 대체 선택지 (--id: 그 작업의 모델 고정 유지)\n  leerness agents fallback provider|session|direct|hold \"<task>\" --role <role> [--session-provider P --session-model M --session-model-family F]   # 명시 선택·기록\n  leerness agents record completed|failed|reviewed|validated \"<summary>\" [--task T-ID --role R --to P --model M --model-family F --agent P --agent-model M --agent-model-family F --evidence E]\n  leerness agents history [--limit 20]        # 실행자·검수자·결과 provenance\n  leerness agents dispatch \"<task>\" --to <id>   # 활성 CLI 대상 실행 명령 생성 (실 호출 X, 사용자 실행)\n  leerness agents multi "<task>" [--only c1,c2] [--write] [--execute] [--timeout 60]   # 1.9.152/156 활성 N개 일괄 dispatch (--execute: 실 spawn + consensus)\n  leerness provider list|add|remove [args]   # 1.9.157 Provider Registry — 사용자 정의 CLI provider 동적 추가 (OpenRouter/Bedrock 흡수)\n  leerness agents dispatch "<task>" --multi   # 1.9.152 multi 모드 alias (또는 --to all)\n  leerness init [path] [--no-stale-check]                   # 1.9.33 npx 캐시 함정 — 옛 버전 자동 경고 (끄려면 --no-stale-check)\n  leerness which [--json]                                   # 1.9.164 진단: 현재 실행 경로/버전 + npm 캐시 + PATH 후보 (구버전 충돌 해결)\n  leerness selftest [--json]                                # 1.9.258 코어 함수 무결성 자가 검증 (설치 손상/부분설치 감지, CI 친화 exit 1)\n  leerness shell-guard "<command>" [--json]                 # 1.9.260 터미널 명령 셸 호환성 린터 (PowerShell 5.1 && 미지원 등 실행 전 감지, UR-0020)\n  leerness shell-guard --record --cmd "..." --exit N        # 1.9.260 실패한 터미널 명령 기록 → 다음 분석 시 회수\n  leerness path-setup [--apply] [--json]                    # 1.9.254 leerness CLI PATH 자동 등록 (npm global bin 미등록 시)\n  leerness web check|screenshot|extract <url> [--out file.png] [--selector "css"]  # 1.9.165 playwright bridge (opt-in: npm i -g playwright + permissions.browser)\n  leerness pc check|click|type|screenshot [--x N --y N] [--text "s"] [--out f.png]  # 1.9.166 robotjs/nut-tree bridge (opt-in: npm i -g robotjs + permissions.mouse/keyboard, ⚠ full 모드 권장)\n  leerness lsp check|symbols|references <file/name> [--in dir] [--json]  # 1.9.167 LSP 어댑터 MVP (typescript opt-in + regex fallback, 코드 인텔리전스)\n  leerness review-request "<request>" [--json]  # 1.9.176 사용자 요청 사전 검토 (충돌/재사용/효율/권장 단계 — 사용자 명시)\n  leerness contract verify <spec.md> <impl.js> [--json]     # 1.9.35 명세 ↔ 구현 일치 검사 (함수/필드)\n  leerness reuse autodetect [path] [--apply] [--json]       # 1.9.35 src/*.js의 module.exports → reuse-map 후보 등록\n  leerness audit [path] [--fix]                              # 1.9.35 --fix: session-handoff/current-state 자동 갱신\n  leerness verify-claim <T-ID> ... [--strict-claims]   # 1.9.26 verify-claim에 낙관적 표시 자동 검사 통합
   leerness lens [${_lensDomainList()}] [--json]   # 1.18.3/1.36.97 분야별 자기질문 품질 렌즈 (database·contract·recovery·observability 심화 · axes 8축 경량 — 완료 선언 전 자가 점검)\n  leerness library [show|page] [path] [--json] [--ai]   # 1.36.98 재사용 인벤토리 — 컴포넌트·디자인 토큰 추출 (page: 오프라인 HTML · --ai: 에이전트용 압축)\n  leerness reuse-map [path] [--all-apps] [--include p1,p2] [--strict-elements] [--json] # 1.9.18 중복/잠재중복/depends-on\n  leerness verify-claim <T-ID> [--path .] [--run-tests] [--json]   # 1.9.18-20 evidence 자동 검증 (1.9.20: scenes/scripts 등 도메인 폴더 + jest/mocha 파싱)\n  leerness verify-code [path] [--build] [--bench]  # 1.9.20 --bench: scripts.bench 추가 실행 + evidence 누적\n  leerness session close [path]\n  leerness route <task-type>\n  leerness self check [path]\n  leerness readme sync [path]\n  leerness consistency check [path]\n  leerness consistency merge-design-guide [path]\n  leerness plan show|init|add|drop|progress|sync [args]\n  leerness task list|add|update|drop|fix-evidence|relink [args]\n  leerness skill list|info <name>\n  leerness skill learn <id> --doc <url> --command "..." --capability "..." [--note ...]\n  leerness skill use <id> [--note ...]\n  leerness skill optimize <id> --before "..." --after "..." [--note ...]\n  leerness skill remove <id>\n  leerness skill consolidate [--threshold 0.3]\n  leerness gate [path]                       # verify+audit+scan+encoding+lazy
   leerness lease acquire|release|list|check [file|lease-id] [--session KEY] [--ttl SEC] [--json]  # exact-file opt-in 협업 lease
   leerness loop open|round|decide|status [--json]  # 같은 주제의 반복 검수·수리 회차 기록 (기본 한도 10회) — STOP 은 exit 3
@@ -34615,6 +34702,7 @@ async function main(runtimeEntered = false) {
   }
   const args = nonFlagArgs(); const cmd = args[0] || 'init';
   if (has('--version') || has('-v')) {
+    if (has('--backup-policy')) return log(JSON.stringify({ version: VERSION, protocol: scopedMigrationProtocol, cli: __filename }));
      
     if (has('--banner')) _banner({ quickStart: false });
     return log(VERSION);
@@ -34630,6 +34718,7 @@ async function main(runtimeEntered = false) {
     }
   }
   if (!_validateCommandFlags(cmd, args)) return;
+  if (has('--full') && cmd !== 'handoff') return failJson(has('--json'), 'unsupported_flag', '--full is supported by handoff only.');
   if (has('--inspect') && cmd !== 'handoff') return failJson(has('--json'), 'unsupported_flag', '--inspect is supported by handoff only.');
   if (cmd === 'handoff' && has('--inspect') && has('--compact')) return failJson(has('--json'), 'conflicting_flags', 'Use --inspect without --compact for diagnostic output.');
    

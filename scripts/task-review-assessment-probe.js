@@ -47,6 +47,22 @@ test('missing or unverified criteria cannot be called done', () => {
   s.observation.criteriaResults[0].evidence = [];
   assert.equal(C.assessTaskReview(s).completion.state, 'blocked');
 });
+test('an interrupted comparison keeps the local run and leaves the required live result open', () => {
+  const s = sample();
+  s.manifest.criteria[0].outcome = 'Local queue replay preserves pending jobs.';
+  s.manifest.criteria[1].outcome = 'Independent read-only comparison matches the expected count.';
+  s.observation.frozenDigest = C.scopeDigest(s.manifest);
+  const replay = { id: 'AC-1', status: 'passed', evidence: ['local-replay/run-1'] };
+  s.observation.criteriaResults = [replay, { id: 'AC-2', status: 'unverified', evidence: [] }];
+  const pending = C.assessTaskReview(s);
+  assert.equal(pending.completion.state, 'blocked');
+  assert.ok(pending.completion.reasons.includes('criteria-not-verified'));
+  assert.equal(pending.effects.reviewApproved, false);
+
+  s.observation.criteriaResults[1] = { id: 'AC-2', status: 'passed', evidence: ['live-comparison/run-2'] };
+  assert.equal(C.assessTaskReview(s).completion.state, 'candidate');
+  assert.deepEqual(s.observation.criteriaResults[0], { id: 'AC-1', status: 'passed', evidence: ['local-replay/run-1'] });
+});
 test('unknown extra criterion is a blocker rather than silently ignored', () => {
   const s = sample(); s.observation.criteriaResults.push({ id: 'AC-3', status: 'passed', evidence: ['claim'] });
   assert.deepEqual(C.assessTaskReview(s).completion.unknownCriteria, ['AC-3']);
@@ -282,8 +298,10 @@ for (const lang of ['en', 'ko']) {
     for (const term of ['checked', 'issue-found', 'unverified', 'not-applicable', 'risk-escalation',
       'reviewerSession', 'NEEDS_DECISION', 'TO_GO', 'maxRounds']) assert.ok(t.includes(term), term);
     const terms = lang === 'en'
-      ? ['ALL blocking findings', 'remaining scope', 'every possible defect', 'length limits to the summary']
-      : ['모든 차단 결함', '남은 범위', '모든 가능한 결함', '길이 제한은 요약에 적용'];
+      ? ['ALL blocking findings', 'remaining scope', 'every possible defect', 'length limits to the summary',
+        'falsely pass or fail a frozen criterion', 'expected reason', 'one snapshot', 'Missing required evidence']
+      : ['모든 차단 결함', '남은 범위', '모든 가능한 결함', '길이 제한은 요약에 적용',
+        '어떤 고정 기준을 잘못 통과시키거나 거부할지', '의도한 이유로 실패', '동일 시점의 증거', '필수 근거가 없으면 통과를 보류'];
     for (const term of terms) assert.ok(t.includes(term), term);
   });
 }

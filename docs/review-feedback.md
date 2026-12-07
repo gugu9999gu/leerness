@@ -167,6 +167,28 @@ already cover it; use mutation testing only for a critical boundary whose test
 detection is uncertain; run one source through one check rather than several
 wrappers; never weaken or delete a failing security or data-integrity test.
 
+**When to test a checker.** Name the frozen criterion and the specific mistake
+that could make the checker accept a broken product or reject a working one.
+First look for direct product evidence or an existing test that distinguishes
+those outcomes. If a critical boundary is still uncertain, start with a working
+case and a faulty case. Check that the latter fails for the expected reason.
+Stop when the stated risk is covered. Further mutations need a remaining
+material risk or an explicit contract requirement. A wording change in a report
+can block when it changes the decision or violates a fixed output requirement.
+Ten rounds is a ceiling. Close the review as soon as its criteria are met.
+
+**When a collection is interrupted.** For an expensive run with a live
+dependency, check access before starting when practical. For each completed
+result, use its original command, revision, inputs, dependencies and timestamp
+to decide whether it still covers its criterion. Record reused evidence with
+its original run. If a local queue replay passed and credentials expired during
+an independent read-only comparison, retain the valid replay and retry the
+comparison and checks that depend on it. Keep the review open while a required
+result is missing. If both counts must describe the same database snapshot and
+that snapshot is gone, collect both counts together again. A changed checker
+also invalidates results that relied on its changed behavior. The ledger records
+the reviewer's assessment. It does not resume collectors or authenticate evidence.
+
 ## Resume a stopped review without changing its result
 
 Read `review-feedback show REVIEW-ID --json`. When `resumeEligibility.allowed`

@@ -207,6 +207,7 @@ test('session-start hook is read-only and follows the same owner priority as han
   const result = run(['hook', 'session-start']); readOnly(result);
   const text = JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
   assert.match(text, /Next: T-0002/);
+  assert.match(text, /\.leerness\/ as the default shared memory/);
   assert.doesNotMatch(text, /Next: T-0001/);
 }));
 test('session-start hook reports ambiguous priorities without selecting an arbitrary task', () => fixture(({ run, ws }) => {

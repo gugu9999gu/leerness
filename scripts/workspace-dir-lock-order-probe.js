@@ -163,7 +163,7 @@ function runPeer() {
       restoreObserver = IS_ADMITTED_PEER ? observePeerContention() : observeWriterAdmissionWait();
       if (IS_ADMITTED_PEER) waitForSignal(peerStartFile, 20000);
       return workspace.migrateLegacyWorkspace(root, {
-        version: 'lock-order-peer', lockWaitMs: 20000, at: '2026-08-27T00:00:01.000Z',
+        fullBackup: true, version: 'lock-order-peer', lockWaitMs: 20000, at: '2026-08-27T00:00:01.000Z',
       });
     };
      
@@ -211,7 +211,7 @@ function diagnosePausedCopy() {
 
 function startCopyPeer(entry) {
   const args = entry === 'cli'
-    ? ['--require', __filename, CLI, 'migrate-workspace-dir', root, '--json']
+    ? ['--require', __filename, CLI, 'migrate-workspace-dir', root, '--full-backup', '--json']
     : [__filename, '--peer', root];
   const child = cp.spawn(process.execPath, args, {
     cwd: root, windowsHide: true, timeout: 30000,
@@ -273,7 +273,7 @@ async function copyAdmissionRace(entry) {
     return originalUnlink.call(this, target, ...args);
   };
   try {
-    victim = workspace.migrateLegacyWorkspace(root, { version: 'copy-admission-holder', lockWaitMs: 20000 });
+    victim = workspace.migrateLegacyWorkspace(root, { fullBackup: true, version: 'copy-admission-holder', lockWaitMs: 20000 });
   } catch (error) {
     victimError = { code: error.code, reasonCode: error.reasonCode, message: error.message };
   } finally {
@@ -382,6 +382,7 @@ async function main() {
   let victim;
   try {
     victim = workspace.migrateLegacyWorkspace(root, {
+      fullBackup: true,
       version: 'lock-order-probe',
       lockWaitMs: 20000,
       at: '2026-08-27T00:00:00.000Z',
