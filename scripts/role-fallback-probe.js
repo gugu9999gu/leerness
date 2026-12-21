@@ -1,6 +1,7 @@
 'use strict';
 require('./temp-cleanup').trackTemp(module);  
 
+const syntheticApiKey = 'opaque-uppercase-api-key-value';
 const assert = require('assert');
 const cp = require('child_process');
 const fs = require('fs');
@@ -1204,7 +1205,7 @@ test('execution ledger masks credential-bearing keys without hiding audit metric
         passwordOutput: 'opaque-password-output-value',
         passphrase: 'opaque-passphrase-value',
         passPhrase: 'opaque-pass-phrase-value',
-        APIKey: 'opaque-uppercase-api-key-value',
+        APIKey: syntheticApiKey,
         clientAPIKey: 'opaque-client-uppercase-api-key-value',
         JWTToken: 'opaque-jwt-token-value',
         authorizationPrompt: 'opaque-authorization-prompt-value',

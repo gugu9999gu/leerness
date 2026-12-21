@@ -109,7 +109,7 @@ const { _taskMatchText, _isTrivialNextAction, _isDoneStatus, _isSecretKey, _isPl
   _parseChangelogBetween, _cellSafe, _cellUnescape, _lineSafe, _milestoneSurface, _recentChangesAggregate, _parseLimit, _parseAddTitle, _parseImplExports, _taskPositionalPath, _completionClaimAllowed, _minorKey, _shouldPublishNpm,
   _matchTool, _parsePackageJsonDeps, _parseRequirementsTxt, _buildGlossary, _renderGlossaryMd, GLOSSARY_START, GLOSSARY_END, _briefUnfilled, _planGoalUnfilled, _draftAnchors, _replaceMdSection, _mdSectionBody, _blocksWithOffset, _decisionBlocksWithOffset } = require('../lib/pure-utils');   
  
-const { _evidenceQuality, _parseEvidenceStats, _shellGuardAnalyze, _claimFileInGit, _epistemicHonestyCheck } = require('../lib/analyzers');
+const { _evidenceFileClaims, _evidenceQuality, _parseEvidenceStats, _shellGuardAnalyze, _claimFileInGit, _epistemicHonestyCheck } = require('../lib/analyzers');
  
 const { storeText, storeName, storeString, storeTextList, storeLength, storeNumber, skillDisplay } = require('../lib/store-display');
  
@@ -131,7 +131,7 @@ const {
   migrateLegacyWorkspace,
 } = require('../lib/workspace-dir');
 
-const VERSION = '2.1.1';
+const VERSION = '2.1.2';
 
  
  
@@ -1339,6 +1339,7 @@ leerness memory restore <surface> <target>   # archive → active 복귀 (DELETE
    
    
   if (_out['CLAUDE.md']) _out['CLAUDE.md'] = _out['CLAUDE.md'].replace(/^(# [^\n]+\n)/m, '$1\n@AGENTS.md\n');
+  _out['GEMINI.md'] = contextReading.withGeminiProjectImport('');
   const manifest = JSON.parse(_out['.leerness/manifest.json']);
   manifest.generatedGuidance = require('../lib/generated-guidance').record(_out);
   _out['.leerness/manifest.json'] = JSON.stringify(manifest, null, 2) + '\n';
@@ -1572,6 +1573,7 @@ function _warnLegacySkillFile(root) {
 
  
 function managedMerge(file, next, previous, archiveDir, mergeOpts = {}) {
+  if (file === 'GEMINI.md') return contextReading.withGeminiProjectImport(previous);
   if (file === '.claude/skills/leerness/SKILL.md' && /^---\r?\n/.test(previous)) {
     const [header] = previous.split(/\r?\n---(?:\r?\n|$)/, 1);
     if (/^# leerness-standalone v\d+ sha256=[a-f0-9]{64}\r?$/m.test(header)) return previous;
@@ -1987,7 +1989,7 @@ function applyInstallation(root, opts, resolved, authoringSelection) {
    
   if (_langSwitched) _altFiles = coreFiles(root, previousPolicy.projectLanguage, skills, { ..._coreOpts, authoringPolicy: previousPolicy });
   const managedOverwrite = new Set([
-    'AGENTS.md','CLAUDE.md','.cursor/rules/leerness.mdc','.github/copilot-instructions.md',
+    'AGENTS.md','CLAUDE.md','GEMINI.md','.cursor/rules/leerness.mdc','.github/copilot-instructions.md',
     '.leerness/session-workflow.md',   // 1.36.60 (검수 #1): managed 편입 — 종전엔 재init 시 구 언어/구 버전 그대로 방치
      
      
@@ -6995,7 +6997,14 @@ function _selfTestCases() {
       const legacyPass = '## 2026-08-26\n```\ncargo test --all\n42 passed; 0 failed\n```\n';
       const passingTail = '## 2026-08-26T04:00 verify-code\n- test: exit=0 — `pytest -q`\nTail:\n- child: exit=1\n';
       const manualFail = '## 2026-08-26\nCommand: pytest -q\nExit: 0\nFAIL: expected exit=0 but got 1\n';
+      const structured = '## 2026-08-26T04:03 verify-code (자동)\r\nCommand: leerness verify-code\r\nTasks: lint, typecheck\r\n- lint: exit=0\r\n';
+      const noisyTail = '\r\nTail:\r\n```\r\n## 2026-08-26T04:05 verify-code\r\n- test: exit=0 — npm test\r\n```\r\n';
+      const latest = result => _hasSuccessfulTestRunEvidence(pass + structured + '- typecheck: ' + result + noisyTail);
       return _hasSuccessfulTestRunEvidence(pass) && !_hasSuccessfulTestRunEvidence(blocked)
+        && !_hasSuccessfulTestRunEvidence(pass + structured)
+        && !latest('exit=1') && !latest('exit=126') && !latest('exit=null') && !latest('exit=0.5')
+        && latest('exit=0') && latest('SKIP (tool_not_found)')
+        && !_hasSuccessfulTestRunEvidence(structured.replace('exit=0', 'SKIP') + '- typecheck: SKIP\n')
         && _hasSuccessfulTestRunEvidence(recovered) && !_hasSuccessfulTestRunEvidence(mixed) && _hasSuccessfulTestRunEvidence(pass + "- lint: SKIP (tool_not_found)\n") && !_hasSuccessfulTestRunEvidence(failed)
         && _hasSuccessfulTestRunEvidence(legacyPass) && _hasSuccessfulTestRunEvidence(passingTail)
         && !_hasSuccessfulTestRunEvidence(manualFail);
@@ -18403,17 +18412,36 @@ function encodingCheck(root, opts = {}) {
 
 const _TEST_RUN_EVIDENCE_RE = /\b(npm test|pnpm test|yarn test|pytest|jest|vitest|tsc|eslint|playwright|cypress|go test|cargo test|cargo nextest|rspec|rake test|rake spec|phpunit|dotnet test|mvn test|mvn verify|gradle test|gradlew test|bun test|deno test|mocha|ctest|make test|make check|mix test|swift test|flutter test|dart test|tox|unittest|nose2)\b/i;
 
+const _VERIFY_CODE_RECORD = /^(?:##[ \t]+\d{4}-\d{2}-\d{2}(?:T\S+)?[ \t]+verify-code(?:[ \t]|$)|Command:[ \t]*leerness verify-code[ \t]*$)/im;
+
+function _verifyCodeTasksPassed(summary, taskList) {
+  const tasks = taskList.split(',').map(name => name.trim());
+  const rows = Array.from(summary.matchAll(/^- ([\w:-]+):[ \t]*(.*)$/gm));
+  if (rows.length !== tasks.length) return false;
+  let ran = false;
+  for (const [index, [, name, result]] of rows.entries()) {
+    if (name !== tasks[index]) return false;
+    if (/^SKIP\b/.test(result)) continue;
+    if (!/^exit=0(?:[ \t]|$)/.test(result)) return false;
+    ran = true;
+  }
+  return ran;
+}
+
 function _hasSuccessfulTestRunEvidence(text) {
-   
-   
-  const blocks = String(text || '').split(/\n(?=##\s+\d{4}-\d{2}-\d{2}(?:T|\s))/);
-  const relevant = blocks.filter(block => _TEST_RUN_EVIDENCE_RE.test(block));
-  if (!relevant.length) return false;
-  const latest = relevant[relevant.length - 1];
-   
-   
-   
-  const summary = latest.split(/^Tail:\s*$/im)[0];
+  // A runner can print dates and result lines. Keep its fenced Tail out of record selection.
+  const blocks = String(text || '')
+    .replace(/^Tail:[ \t]*\r?\n```[ \t]*\r?\n[\s\S]*?^```[ \t]*\r?$/gm, 'Tail:')
+    .split(/\r?\n(?=##[ \t]+\d{4}-\d{2}-\d{2}(?:T|\s))/);
+  // Records are appended, sometimes several in the same minute. A failed or
+  // incomplete verify-code run must supersede earlier success even for custom npm scripts.
+  const latest = blocks.findLast(block => _VERIFY_CODE_RECORD.test(block) || _TEST_RUN_EVIDENCE_RE.test(block));
+  if (!latest) return false;
+  const summary = latest.split(/^Tail:[ \t]*$/im, 1)[0];
+  const verifyCode = _VERIFY_CODE_RECORD.test(summary);
+  const tasks = verifyCode && /^Tasks:[ \t]*(.*)$/m.exec(summary);
+  if (tasks) return _verifyCodeTasksPassed(summary, tasks[1]);
+  // Older summaries and hand-written test records predate the Tasks field.
   const exits = Array.from(summary.matchAll(/^\s*-\s+.+?:\s*exit\s*=\s*(null|-?\d+)\b/gim), match => {
     return match[1].toLowerCase() === 'null' ? null : Number(match[1]);
   });
@@ -18427,11 +18455,11 @@ function _hasSuccessfulTestRunEvidence(text) {
     || /\b(?:test|lint|typecheck|build|bench)\s+failed\b/i.test(latest)
     || /\b[1-9]\d*\s+failed\b/i.test(latest);
   if (explicitFailure) return false;
-  const manualExits = Array.from(latest.matchAll(/^\s*Exit\s*:\s*(null|-?\d+)\b/gim), match => {
+  const manualExits = Array.from(summary.matchAll(/^[ \t]*Exit[ \t]*[:=][ \t]*(null|-?\d+)\b/gim), match => {
     return match[1].toLowerCase() === 'null' ? null : Number(match[1]);
   });
   if (manualExits.length) return manualExits.some(code => code === 0) && manualExits.every(code => code === 0);
-  return true;
+  return !verifyCode;
 }
 
  
@@ -21337,41 +21365,8 @@ function verifyClaimCmd(root, taskId, opts = {}) {
   }
 
   const evidence = row.evidence || '';
-   
-   
-   
-   
-   
-   
-  const FILE_EXTS = 'webmanifest|dockerfile|properties|tscn|tres|godot|json5|prisma|java|jsx|tsx|yaml|html|scss|sass|less|gltf|conf|json|toml|lock|mdx|xml|css|svg|yml|cfg|ini|env|php|sql|mjs|cjs|md|js|ts|gd|cs|py|rb|go|rs|kt|sh|h';
-   
-   
-   
-   
-   
-   
-   
-   
-   
-   
-  void FILE_EXTS;    
-  const FILE_RE = require('../lib/analyzers')._EVIDENCE_FILE_RE('g');
-   
-   
-  const filePatterns = [];
-  for (const m of evidence.matchAll(FILE_RE)) {
-    const prev = m.index > 0 ? evidence[m.index - 1] : '';
-    if (prev === '\\' || prev === '/') continue;    
-     
-     
-     
-     
-    if (prev === '#') continue;                                                
-    if (prev === ':' && /^[A-Za-z]$/.test(evidence[m.index - 2] || '')) continue;    
-    filePatterns.push(m[0].replace(/\\/g, '/'));
-  }
-   
-  const files = Array.from(new Set(filePatterns));
+  const fileClaims = _evidenceFileClaims(evidence);
+  const { files } = fileClaims;
    
    
   let declaredPass = null;
@@ -21540,7 +21535,11 @@ function verifyClaimCmd(root, taskId, opts = {}) {
          
          
          
-        const r = runCommandSafe(testCmd, [], { cwd: root, root, encoding: 'utf8', allowShell: true, scrubSecrets: true, userAuthorized: true, timeout: 5 * 60 * 1000, kind: 'verify_claim_test' });
+        // On Windows a project file named Node.js can resolve before node.exe.
+        // Only disambiguate a leading node command, after explicit authorization.
+        const command = process.platform === 'win32' && exists(path.join(root, 'Node.js'))
+          ? testCmd.replace(/^(\s*)node(?=\s|$)/i, '$1node.exe') : testCmd;
+        const r = runCommandSafe(command, [], { cwd: root, root, encoding: 'utf8', allowShell: true, scrubSecrets: true, userAuthorized: true, timeout: 5 * 60 * 1000, kind: 'verify_claim_test' });
          
         if (r.blocked) {
           runResult = { skipped: true, reason: `테스트 명령 차단(${r.error}) — '${testCmd}' 실행 불가 (불일치 판정 아님). leerness permissions set extended 또는 allowList 에 추가 권장` };
@@ -21573,7 +21572,7 @@ function verifyClaimCmd(root, taskId, opts = {}) {
   if (declaredTestCount != null && runResult && !runResult.skipped && runResult.allPassed && runResult.parsed && runResult.parsed.num >= declaredTestCount) declaredTestCount = null;
    
   const isDoneClaim = _isDoneStatus(row.status);
-  const evq = _evidenceQuality(evidence);
+  const evq = _evidenceQuality(evidence, fileClaims);
   const mustHaveEvidence = !has('--lenient') && (isDoneClaim || has('--require-evidence'));
    
    
@@ -31921,7 +31920,7 @@ function adapterCmd(root, tool, opts = {}) {
    
    
   const files = coreFiles(root, lang === 'en' ? 'en' : 'ko', [], { mode: _instMode || undefined, authoringPolicy: authoringLanguage.readPolicy(root, lang) });
-  const managedOverwrite = new Set(['AGENTS.md', 'CLAUDE.md', '.cursor/rules/leerness.mdc', '.github/copilot-instructions.md']);
+  const managedOverwrite = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursor/rules/leerness.mdc', '.github/copilot-instructions.md']);
   const planned = a.keys.filter(k => files[k] != null);
   planned.push(...(a.hookFiles || []));
    
