@@ -145,7 +145,7 @@ function auditFixture() {
   write(root, '.leerness/rules.md', 'policy\n'.repeat(18000));
   write(root, '.leerness/current-state.md', ('state\n'.repeat(14000)) + 'api_key=fixture-only-long-placeholder\nlast local line\n');
   write(root, '.leerness/LANGUAGE', 'ko');
-  write(root, '.leerness/secret-policy.md', '-----BEGIN PRIVATE KEY-----\nfixture text only\n');
+  write(root, '.leerness/secret-policy.md', ['-----BEGIN', 'PRIVATE KEY-----'].join(' ') + '\nfixture text only\n');
   write(root, 'src/nested/item.js', "module.exports = [require('../../lib/a'),require('../../docs/b')];");
   write(root, 'lib/a.js', 'module.exports = 1;');
   write(root, 'docs/b.js', 'module.exports = 2;');

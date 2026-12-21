@@ -1,6 +1,6 @@
 # leerness
 
-Install Leerness 2.1.1 with `npm install -g leerness@2.1.1`. Before updating an existing project, follow the [upgrade and rollback guide](docs/release-candidate-guide.md) on a copy.
+Install Leerness 2.1.2 with `npm install -g leerness@2.1.2`. Before updating an existing project, follow the [upgrade and rollback guide](docs/release-candidate-guide.md) on a copy.
 
 ```
 ██╗     ███████╗███████╗██████╗ ███╗   ██╗███████╗███████╗
@@ -46,6 +46,8 @@ For an existing project using `.harness/`, ordinary commands leave it in place. 
 By default, `init`, `update` and `migrate` save existing installation candidate files, regular files directly inside `.leerness/`, and the manifests and READMEs of the selected skills. The manifest lists the selected paths. Nested review evidence, temporary outputs and other unselected subdirectories stay in the project. Use `leerness migrate . --full-backup` to include the workspace tree and legacy candidates, or add `--plain-backup` to that command for the unpacked full layout. Used alone, `--plain-backup` only changes the format. Each invocation needs its own `--full-backup`. Delegated updates stop before migration if the selected CLI cannot confirm this policy. Full snapshots retain the usual exclusions for the archive itself, `.git`, `node_modules` and symlinks. An up-to-date installation can skip creating a snapshot.
 
 Read the small files under `files/`. If the snapshot includes `restore.cjs`, run `node "<snapshot>/restore.cjs" "<new-directory>"` to restore all selected files under `<new-directory>/files/`. Keep the snapshot together. Identical compressed blocks can share space with the preceding snapshot in the same group, and each snapshot restores independently. `--keep N` (default 10) rotates installation, compact full and plain full snapshots separately.
+
+For Gemini CLI, `leerness init .` creates a project-local `GEMINI.md` that imports `AGENTS.md`. In an existing Leerness project, preview the changes with `leerness adapter gemini --dry-run` and apply them with `leerness adapter gemini`. The adapter preserves your instructions and leaves global and MCP settings alone. See [agent integration](docs/interoperability.md).
 
 For Cursor, `leerness adapter cursor --path .` preserves existing project hooks and generates a local `sessionStart` bridge that maps the host's session address to `LEERNESS_SESSION_ID`. Verify hook execution and rule applicability in the actual installed editor before relying on them. If the host supplies no session identity, provide one explicitly. Request `handoff --record` when a receipt is required.
 
@@ -222,7 +224,7 @@ MIT
 <!-- leerness:project-readme:start -->
 ## Leerness Project Harness
 
-이 프로젝트는 Leerness v2.1.1 하네스를 사용합니다. 호스트 에이전트의 계획·검토·테스트 도구를 재사용합니다. `leerness handoff`·`leerness check`·`leerness audit`·`leerness session close`는 관련이 있거나 명시적으로 선택했거나 적용되는 현재 사용자·프로젝트 규칙이 요구할 때만 사용합니다. 완료 주장에는 실제 근거가 필요하며 명령과 쓰기는 해당 범위의 승인이 필요합니다.
+이 프로젝트는 Leerness v2.1.2 하네스를 사용합니다. 호스트 에이전트의 계획·검토·테스트 도구를 재사용합니다. `leerness handoff`·`leerness check`·`leerness audit`·`leerness session close`는 관련이 있거나 명시적으로 선택했거나 적용되는 현재 사용자·프로젝트 규칙이 요구할 때만 사용합니다. 완료 주장에는 실제 근거가 필요하며 명령과 쓰기는 해당 범위의 승인이 필요합니다.
 
 ### 정체성 — AI 에이전트 운영 레이어
 
@@ -276,7 +278,7 @@ leerness memory restore decision <date|title>
 
 ### MCP server (외부 AI 통합)
 
-Leerness v2.1.1은 stdio JSON-RPC MCP server를 내장합니다 — Claude Code · Cursor · Codex CLI 등 외부 AI에 **104개 도구**를 노출:
+Leerness v2.1.2는 stdio JSON-RPC MCP server를 내장합니다 — Claude Code · Cursor · Codex CLI 등 외부 AI에 **104개 도구**를 노출:
 
 ```jsonc
 // 카테고리별
@@ -297,7 +299,7 @@ Leerness v2.1.1은 stdio JSON-RPC MCP server를 내장합니다 — Claude Code 
 `<<autonomous-loop-dynamic>>` 신호는 적용되는 현재 규칙 안에서 범위가 정해진 개발 반복을 요청할 수 있습니다.
 관련 변경과 실제 테스트를 선택합니다. 신호·테스트 통과·session close는 배포 승인이 아니며, npm 게시·Git 태그·main push·다음 라운드 예약은 해당 작업과 대상을 명시한 승인이 필요합니다.
 
-현재 사용 중인 하네스 버전: **2.1.1**.
+현재 사용 중인 하네스 버전: **2.1.2**.
 
 ### 성능 가이드
 

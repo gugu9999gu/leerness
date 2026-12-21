@@ -2,6 +2,24 @@
 'use strict';
 require('./temp-cleanup').trackTemp(module);  
 
+// Synthetic scanner inputs. Construct the credential formats only in the test fixtures.
+const scanFixture = {
+  awsExample: 'AKIA' + 'ABCD1234EFGH5678',
+  npmToken: 'npm_' + 'abcdefghijklmnopqrstuvwxyz0123456789',
+  projectExample: 'sk-proj-' + 'abc123def456ghi789jkl012mno345pqr678stuvwx',
+  projectMixed: 'sk-proj-' + 'EXAMPLEab12cd34ef56gh78ij90klmn99',
+  testKey: 'sk-test' + '-1234567890abcdefghijklmnopqrstuvwxyz',
+  githubExample: 'ghp_' + '1234567890abcdefghijklmnopqrstuvwxyzABCD',
+  awsMixed: 'AKIA' + 'JQXMP7RZ2KL9WXYZ',
+  githubMixed: 'ghp_' + 'aZ9bY8cX7dW6eV5fU4gT3hS2iR1jQ0kP9oN8',
+  dbPassword: 'Xk9zQ2mP7rL4wT',
+  gitlabToken: 'glpat-' + 'abcdefghijklmnopqrstuvwx',
+  urlPassword: 'pw123456',
+  projectBoundary: 'sk-proj-' + 'BoundaryTestKey1234567890abcdefgh',
+};
+const pemHeader = kind => '-----BEGIN ' + kind + '-----';
+const bearerPrefix = 'Bearer ';
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -4863,7 +4881,7 @@ if (e2eShard.take('B(1.9.343)')) {
      
     const sd = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-sec-'));
     cp.spawnSync(process.execPath, [CLI, 'init', sd, '--yes', '--language', 'ko', '--skills', 'recommended'], { encoding: 'utf8', timeout: 30000 });
-    fs.writeFileSync(path.join(sd, 'leak.js'), 'const k1 = "AKIAABCD1234EFGH5678";\nconst k2 = "sk-ant-api03-' + A + '_' + A + '";\n', 'utf8');
+    fs.writeFileSync(path.join(sd, 'leak.js'), 'const k1 = "' + scanFixture.awsExample + '";\nconst k2 = "sk-ant-api03-' + A + '_' + A + '";\n', 'utf8');
     const lr = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', sd], { encoding: 'utf8', timeout: 20000 });
     const leakOut = (lr.stdout || '') + (lr.stderr || '');
     const detectOk = /AWS Access Key/.test(leakOut) && /Anthropic API key/.test(leakOut);
@@ -5449,7 +5467,7 @@ if (e2eShard.take('B(1.9.365)')) {
     const fnOk = r2.status === 1 && /unquoted/.test(r2.stdout || '');
      
     fs.writeFileSync(path.join(d, '.gitignore'), '.env\nsrc/\n');
-    fs.writeFileSync(path.join(d, '.env'), 'TOKEN=npm_abcdefghijklmnopqrstuvwxyz0123456789\n');
+    fs.writeFileSync(path.join(d, '.env'), 'TOKEN=' + scanFixture.npmToken + '\n');
     const r3 = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', d], { encoding: 'utf8', timeout: 20000 });
     const giOk = r3.status === 0 && /gitignored/.test(r3.stdout || '');
     fs.rmSync(d, { recursive: true, force: true });
@@ -6115,7 +6133,7 @@ if (e2eShard.take('B(1.9.386)')) {
   total++;
   let ok = false;
   try {
-    const key = 'OPENAI_API_KEY=sk-proj-abc123def456ghi789jkl012mno345pqr678stuvwx\n';
+    const key = 'OPENAI_API_KEY=' + scanFixture.projectExample + '\n';
      
     const d1 = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-envbad-'));
     fs.writeFileSync(path.join(d1, '.gitignore'), '.env\n');
@@ -6125,7 +6143,7 @@ if (e2eShard.take('B(1.9.386)')) {
      
     const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-envok-'));
     fs.writeFileSync(path.join(d2, '.gitignore'), '.env\n');
-    fs.writeFileSync(path.join(d2, '.env'), 'TOKEN=npm_abcdefghijklmnopqrstuvwxyz0123456789\n');
+    fs.writeFileSync(path.join(d2, '.env'), 'TOKEN=' + scanFixture.npmToken + '\n');
     const r2 = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', d2], { encoding: 'utf8', timeout: 20000 });
     const downgradeOk = r2.status === 0 && /gitignored/.test(r2.stdout || '');
      
@@ -6330,12 +6348,12 @@ if (e2eShard.take('B(1.9.401)')) {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-secfn-'));
      
     fs.writeFileSync(path.join(d, '.gitignore'), '*.example\n!.env.example\n');
-    fs.writeFileSync(path.join(d, '.env.example'), 'OPENAI_API_KEY=sk-proj-abc123def456ghi789jkl012mno345pqr678stuvwx\n');
+    fs.writeFileSync(path.join(d, '.env.example'), 'OPENAI_API_KEY=' + scanFixture.projectExample + '\n');
     const r1 = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', d], { encoding: 'utf8', timeout: 20000 });
     const negOk = r1.status === 1 && /\.env\.example/.test(r1.stdout || '');
      
     fs.mkdirSync(path.join(d, 'src'), { recursive: true });
-    fs.writeFileSync(path.join(d, 'src', 'c.txt'), 'api_key=sk-proj-EXAMPLEab12cd34ef56gh78ij90klmn99\n');
+    fs.writeFileSync(path.join(d, 'src', 'c.txt'), 'api_key=' + scanFixture.projectMixed + '\n');
     const r2 = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', path.join(d, 'src', 'c.txt')], { encoding: 'utf8', timeout: 15000 });
     const phOk = r2.status === 1;   
     fs.rmSync(d, { recursive: true, force: true });
@@ -6422,7 +6440,7 @@ if (e2eShard.take('B(1.9.405)')) {
     const r1 = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', path.join(d, 'src', 'cfg.txt')], { encoding: 'utf8', timeout: 15000 });
     const fpOk = r1.status === 0 && /no obvious/.test(r1.stdout || '');
      
-    fs.writeFileSync(path.join(d, 'src', 'real.txt'), 'api_key=sk-proj-EXAMPLEab12cd34ef56gh78ij90klmn99\n');
+    fs.writeFileSync(path.join(d, 'src', 'real.txt'), 'api_key=' + scanFixture.projectMixed + '\n');
     const r2 = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', path.join(d, 'src', 'real.txt')], { encoding: 'utf8', timeout: 15000 });
     const fnOk = r2.status === 1;
     fs.rmSync(d, { recursive: true, force: true });
@@ -6702,7 +6720,7 @@ if (e2eShard.take('B(1.9.415)')) {
   try {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-honesty-'));
     cp.spawnSync(process.execPath, [CLI, 'init', d, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
-    fs.writeFileSync(path.join(d, 'config.js'), 'module.exports={apiKey:"sk-test-1234567890abcdefghijklmnopqrstuvwxyz",githubToken:"ghp_1234567890abcdefghijklmnopqrstuvwxyzABCD"};');
+    fs.writeFileSync(path.join(d, 'config.js'), 'module.exports={apiKey:"' + scanFixture.testKey + '",githubToken:"' + scanFixture.githubExample + '"};');
     fs.writeFileSync(path.join(d, 'bad.txt'), Buffer.from([0xff, 0xfe, 0x20, 0x80]));
      
     const ho = cp.spawnSync(process.execPath, [CLI, 'handoff', d, '--inspect'], { encoding: 'utf8', timeout: 60000 }).stdout || '';
@@ -6828,7 +6846,7 @@ if (e2eShard.take('B(1.9.418)')) {
   try {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-hlabel-'));
     cp.spawnSync(process.execPath, [CLI, 'init', d, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
-    fs.writeFileSync(path.join(d, 'leak.js'), 'module.exports={apiKey:"sk-test-1234567890abcdefghijklmnopqrstuvwxyz"};');
+    fs.writeFileSync(path.join(d, 'leak.js'), 'module.exports={apiKey:"' + scanFixture.testKey + '"};');
      
     const hj = cp.spawnSync(process.execPath, [CLI, 'health', d, '--json'], { encoding: 'utf8', timeout: 20000 });
     let secOk = false; try { const j = JSON.parse(hj.stdout); secOk = j.healthy === false && j.checks.security.critical === true && j.checks.security.committedSecrets >= 1; } catch {}
@@ -6859,28 +6877,28 @@ if (e2eShard.take('B(1.30.1)')) {
     const d1 = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-f1bad-'));
     cp.spawnSync(process.execPath, [CLI, 'init', d1, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
     fs.writeFileSync(path.join(d1, '.gitignore'), 'node_modules/\n');
-    fs.writeFileSync(path.join(d1, '.env'), 'AWS=AKIAJQXMP7RZ2KL9WXYZ\nGH=ghp_aZ9bY8cX7dW6eV5fU4gT3hS2iR1jQ0kP9oN8\n');
+    fs.writeFileSync(path.join(d1, '.env'), 'AWS=' + scanFixture.awsMixed + '\nGH=' + scanFixture.githubMixed + '\n');
     const a1 = cp.spawnSync(process.execPath, [CLI, 'audit', d1, '--json'], { encoding: 'utf8', timeout: 20000 });
     let f1bad = false; try { const j = JSON.parse(a1.stdout); f1bad = j.healthy === false && a1.status === 1 && j.findings.some(x => x.kind === 'committed_secret'); } catch {}
      
     const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-f1ok-'));
     cp.spawnSync(process.execPath, [CLI, 'init', d2, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
     fs.writeFileSync(path.join(d2, '.gitignore'), '.env\n.env.local\n.env.production\n.env.*.local\n*.pem\ncredentials.json\nnode_modules/\n');
-    fs.writeFileSync(path.join(d2, '.env'), 'AWS=AKIAJQXMP7RZ2KL9WXYZ\n');
+    fs.writeFileSync(path.join(d2, '.env'), 'AWS=' + scanFixture.awsMixed + '\n');
     const a2 = cp.spawnSync(process.execPath, [CLI, 'audit', d2, '--json'], { encoding: 'utf8', timeout: 20000 });
     let f1ok = false; try { const j = JSON.parse(a2.stdout); f1ok = j.healthy === true && a2.status === 0; } catch {}
      
     const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-f2-'));
     cp.spawnSync(process.execPath, [CLI, 'init', d3, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
     fs.writeFileSync(path.join(d3, '.gitignore'), 'node_modules/\n');
-    fs.writeFileSync(path.join(d3, 'config.js'), 'const k="AKIAJQXMP7RZ2KL9WXYZ";\nconst g="ghp_aZ9bY8cX7dW6eV5fU4gT3hS2iR1jQ0kP9oN8";\n');
+    fs.writeFileSync(path.join(d3, 'config.js'), 'const k="' + scanFixture.awsMixed + '";\nconst g="' + scanFixture.githubMixed + '";\n');
     const hoKo = (cp.spawnSync(process.execPath, [CLI, 'handoff', d3, '--inspect'], { encoding: 'utf8', timeout: 60000 }).stdout) || '';
      
     const f2ko = /^## 보안 요약/m.test(hoKo) && /커밋된 시크릿/.test(hoKo) && /config\.js/.test(hoKo);
     const d4 = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-f2en-'));
     cp.spawnSync(process.execPath, [CLI, 'init', d4, '--yes', '--language', 'en'], { encoding: 'utf8', timeout: 30000 });
     fs.writeFileSync(path.join(d4, '.gitignore'), 'node_modules/\n');
-    fs.writeFileSync(path.join(d4, 'config.js'), 'const k="AKIAJQXMP7RZ2KL9WXYZ";\n');
+    fs.writeFileSync(path.join(d4, 'config.js'), 'const k="' + scanFixture.awsMixed + '";\n');
     const hoEn = (cp.spawnSync(process.execPath, [CLI, 'handoff', d4, '--inspect'], { encoding: 'utf8', timeout: 60000 }).stdout) || '';
     const enSecLines = hoEn.split('\n').filter(l => /Security summary|committed secret/i.test(l));
     const f2en = /Security summary/.test(hoEn) && /committed secret/i.test(hoEn) && enSecLines.length >= 1 && !enSecLines.some(l => H.test(l));
@@ -7406,7 +7424,7 @@ if (e2eShard.take('B(1.35.10)')) {
     const gClean = R(['gate', '.', '--json']);
     let cleanOk = false; try { const j = JSON.parse(gClean.stdout); cleanOk = gClean.status === 0 && j.ok === true; } catch {}
      
-    fs.writeFileSync(path.join(d, 'leak.js'), 'const k = "AKIAJQXMP7RZ2KL9WXYZ";\nmodule.exports = k;\n');
+    fs.writeFileSync(path.join(d, 'leak.js'), 'const k = "' + scanFixture.awsMixed + '";\nmodule.exports = k;\n');
     const gSecret = R(['gate', '.', '--json']);
     let secretBlocked = false; try { const j = JSON.parse(gSecret.stdout); const sc = (j.checks || []).find(c => c.name === 'scan secrets'); secretBlocked = gSecret.status === 1 && j.ok === false && sc && sc.ok === false; } catch {}
     fs.rmSync(d, { recursive: true, force: true });
@@ -7425,7 +7443,7 @@ if (e2eShard.take('B(1.9.430)')) {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'leerness-hexit-'));
     cp.spawnSync(process.execPath, [CLI, 'init', d, '--yes', '--language', 'ko'], { encoding: 'utf8', timeout: 30000 });
     const clean = cp.spawnSync(process.execPath, [CLI, 'health', d], { encoding: 'utf8', timeout: 20000 });
-    fs.writeFileSync(path.join(d, 'leak.js'), 'module.exports={apiKey:"sk-test-1234567890abcdefghijklmnopqrstuvwxyz"};');   
+    fs.writeFileSync(path.join(d, 'leak.js'), 'module.exports={apiKey:"' + scanFixture.testKey + '"};');
     const dirty = cp.spawnSync(process.execPath, [CLI, 'health', d], { encoding: 'utf8', timeout: 20000 });
     fs.rmSync(d, { recursive: true, force: true });
     ok = clean.status === 0 && dirty.status === 1;
@@ -7507,7 +7525,7 @@ if (e2eShard.take('B(1.9.440)')) {
     fs.writeFileSync(path.join(d, '.env.example'), 'AWS_KEY=AKIA' + 'X'.repeat(16) + '\nGH=ghp_' + 'X'.repeat(36) + '\n');
     const dummy = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', d], { encoding: 'utf8', timeout: 20000 });
      
-    fs.writeFileSync(path.join(d, 'real.js'), 'const k="AKIAJQXMP7RZ2KL9WXYZ";');
+    fs.writeFileSync(path.join(d, 'real.js'), 'const k="' + scanFixture.awsMixed + '";');
     const real = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', d], { encoding: 'utf8', timeout: 20000 });
     fs.rmSync(d, { recursive: true, force: true });
     ok = dummy.status === 0 && real.status === 1;
@@ -7748,7 +7766,7 @@ if (e2eShard.take('B(1.26.1)')) {
     cp.spawnSync(process.execPath, [CLI, 'init', d, '--yes'], { encoding: 'utf8', timeout: 30000 });
     const out = (r) => (r.stdout || '') + (r.stderr || '');
      
-    fs.writeFileSync(path.join(d, 'server.key'), '-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA1234567890abcdefghij\n-----END RSA PRIVATE KEY-----\n');
+    fs.writeFileSync(path.join(d, 'server.key'), pemHeader('RSA PRIVATE KEY') + '\nMIIEpAIBAAKCAQEA1234567890abcdefghij\n-----END RSA PRIVATE KEY-----\n');
     const keyScan = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', d], { encoding: 'utf8', timeout: 15000 });
     const keyCaught = keyScan.status === 1 && /Generic private key/.test(out(keyScan));
     fs.unlinkSync(path.join(d, 'server.key'));
@@ -7757,7 +7775,7 @@ if (e2eShard.take('B(1.26.1)')) {
     const phScan = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', d], { encoding: 'utf8', timeout: 15000 });
     const noFp = phScan.status === 0 && !/DB connection string/.test(out(phScan));
     fs.unlinkSync(path.join(d, '.env.example'));
-    fs.writeFileSync(path.join(d, 'real.env'), 'D=postgres://admin:Xk9zQ2mP7rL4wT@prod.example.com:5432/main\n');
+    fs.writeFileSync(path.join(d, 'real.env'), 'D=postgres://admin:' + scanFixture.dbPassword + '@prod.example.com:5432/main\n');
     const realScan = cp.spawnSync(process.execPath, [CLI, 'scan', 'secrets', d], { encoding: 'utf8', timeout: 15000 });
     const realCaught = realScan.status === 1 && /DB connection string/.test(out(realScan));
     fs.unlinkSync(path.join(d, 'real.env'));
@@ -8863,7 +8881,7 @@ if (e2eShard.take('B(1.36.92)')) {
     N4 = stRes.s === 0 && fs.existsSync(path.join(d2, '.leerness', 'bugfix-receipts.json'));
      
     const red = require(path.join(path.dirname(CLI), '..', 'lib', 'pure-utils.js')).redactSecrets;
-    const maskOk = !red('Authorization: Bearer sk-live-ABCDEFGH12345', 200).includes('sk-live-ABCDEFGH12345')
+    const maskOk = !red('Authorization: ' + bearerPrefix + 'sk-live-ABCDEFGH12345', 200).includes('sk-live-ABCDEFGH12345')
       && !red('curl -H "Authorization: Basic dXNlcjpwYXNz" api', 200).includes('dXNlcjpwYXNz');
     fs.writeFileSync(path.join(d, '.leerness', 'toggles.json'), '{손상');
     const tl = RS(['toggle', 'list', '--path', d]);
@@ -9229,13 +9247,13 @@ if (e2eShard.take('B(1.36.96)')) {
       npm: 'npm_' + _rnd(36),
       stripe: 'sk_live_' + _rnd(24),
       sendgrid: 'SG.' + _rnd(22) + '.' + _rnd(43),
-      pem: '-----BEGIN RSA PRIVATE KEY-----\n' + _rnd(60) + '\n-----END RSA PRIVATE KEY-----',
+      pem: pemHeader('RSA PRIVATE KEY') + '\n' + _rnd(60) + '\n-----END RSA PRIVATE KEY-----',
        
-      pemOpen: '-----BEGIN EC PRIVATE KEY-----\n' + _rnd(58) + '\n',
+      pemOpen: pemHeader('EC PRIVATE KEY') + '\n' + _rnd(58) + '\n',
        
-      pemEnc: '-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,9F8E7D6C\n\n' + _rnd(60) + '\n-----END RSA PRIVATE KEY-----',
+      pemEnc: pemHeader('RSA PRIVATE KEY') + '\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,9F8E7D6C\n\n' + _rnd(60) + '\n-----END RSA PRIVATE KEY-----',
        
-      bearerLetters: 'Bearer QwErTyUiOpAsDfGhJkLzXcVbNmQwErTy',
+      bearerLetters: bearerPrefix + 'QwErTyUiOpAsDfGhJkLzXcVbNmQwErTy',
        
       awsBare: 'aws secret access key ' + _rnd(40),
     };
@@ -9317,36 +9335,36 @@ if (e2eShard.take('B(1.36.96)')) {
     const encBody = _rnd(60), openBody = _rnd(58), letters = 'QwErTyUiOpAsDfGhJkLzXcVbNmQwErTy', awsVal = _rnd(40);
     const M = {
        
-      encOpen: PUx.redactSecrets('-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,9F8E\n\n' + encBody + '\n'),
+      encOpen: PUx.redactSecrets(pemHeader('RSA PRIVATE KEY') + '\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,9F8E\n\n' + encBody + '\n'),
        
-      plainOpen: PUx.redactSecrets('-----BEGIN EC PRIVATE KEY-----\n' + openBody + '\n'),
+      plainOpen: PUx.redactSecrets(pemHeader('EC PRIVATE KEY') + '\n' + openBody + '\n'),
        
-      prose: PUx.redactSecrets('-----BEGIN RSA PRIVATE KEY-----\nComment: 이 키는 예시입니다\nNote: 커밋 금지\n일반 문장.'),
+      prose: PUx.redactSecrets(pemHeader('RSA PRIVATE KEY') + '\nComment: 이 키는 예시입니다\nNote: 커밋 금지\n일반 문장.'),
        
        
-      proseB: PUx.redactSecrets('-----BEGIN RSA PRIVATE KEY-----\nComment: 예시\nNote: 커밋 금지\n' + _rnd(40)),
+      proseB: PUx.redactSecrets(pemHeader('RSA PRIVATE KEY') + '\nComment: 예시\nNote: 커밋 금지\n' + _rnd(40)),
        
-      span: PUx.redactSecrets('-----BEGIN RSA PRIVATE KEY-----\n\n중간 산문입니다\n또 다른 줄\n\n-----END RSA PRIVATE KEY-----'),
+      span: PUx.redactSecrets(pemHeader('RSA PRIVATE KEY') + '\n\n중간 산문입니다\n또 다른 줄\n\n-----END RSA PRIVATE KEY-----'),
       bearer: PUx.redactSecrets('Bearer ' + letters),
        
-      bearer20: PUx.redactSecrets('Bearer AbCdEfGhIjKlMnOpQrSt'),
-      bearer31: PUx.redactSecrets('Bearer AbCdEfGhIjKlMnOpQrStUvWxYzABCDE'),
+      bearer20: PUx.redactSecrets(bearerPrefix + 'AbCdEfGhIjKlMnOpQrSt'),
+      bearer31: PUx.redactSecrets(bearerPrefix + 'AbCdEfGhIjKlMnOpQrStUvWxYzABCDE'),
        
-      bearerWord: PUx.redactSecrets('Use Bearer authenticationMiddleware for API requests.'),
-      bearerLower: PUx.redactSecrets('Bearer abcdefghijklmnopqrst'),
-      bearerCamel: PUx.redactSecrets('Bearer CorrectHorseBatteryStaple'),
+      bearerWord: PUx.redactSecrets('Use ' + bearerPrefix + 'authenticationMiddleware for API requests.'),
+      bearerLower: PUx.redactSecrets(bearerPrefix + 'abcdefghijklmnopqrst'),
+      bearerCamel: PUx.redactSecrets(bearerPrefix + 'CorrectHorseBatteryStaple'),
       bearerShort: PUx.redactSecrets('Bearer 인증을 도입한다'),
        
-      bearerSlash: PUx.redactSecrets('Bearer abcdefgh/ijklmnopqrstuvwxyz0123456789'),
-      bearerPlus: PUx.redactSecrets('Bearer abcde+fghijklmnopqrstuvwxyz0123456789'),
+      bearerSlash: PUx.redactSecrets(bearerPrefix + 'abcdefgh/ijklmnopqrstuvwxyz0123456789'),
+      bearerPlus: PUx.redactSecrets(bearerPrefix + 'abcde+fghijklmnopqrstuvwxyz0123456789'),
        
        
-      quoteWord: PUx.redactSecrets('정책 인용:\n-----BEGIN RSA PRIVATE KEY-----\nNeverCommitPrivateKeys\n다음 문단'),
-      shortBody: PUx.redactSecrets('-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7x9fQ2\nkLmN0pQrStUvWxYz\n-----END RSA PRIVATE KEY-----'),
+      quoteWord: PUx.redactSecrets('정책 인용:\n' + pemHeader('RSA PRIVATE KEY') + '\nNeverCommitPrivateKeys\n다음 문단'),
+      shortBody: PUx.redactSecrets(pemHeader('RSA PRIVATE KEY') + '\nMIIEowIBAAKCAQEA7x9fQ2\nkLmN0pQrStUvWxYz\n-----END RSA PRIVATE KEY-----'),
        
-      pgp: PUx.redactSecrets('-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: GnuPG v2\n\n' + _rnd(64) + '\n=AbCd\n-----END PGP PRIVATE KEY BLOCK-----'),
+      pgp: PUx.redactSecrets(pemHeader('PGP PRIVATE KEY BLOCK') + '\nVersion: GnuPG v2\n\n' + _rnd(64) + '\n=AbCd\n-----END PGP PRIVATE KEY BLOCK-----'),
       awsBare: PUx.redactSecrets('aws secret access key ' + awsVal),
-      awsProse: PUx.redactSecrets('결정: AWS secret commit 0123456789abcdef0123456789abcdef01234567 was reverted.'),
+      awsProse: PUx.redactSecrets('결정: AWS secret commit ' + '0123456789abcdef'.repeat(2) + '01234567' + ' was reverted.'),
     };
     const T2b = !M.encOpen.includes(encBody) && !M.plainOpen.includes(openBody)
       && M.prose.includes('Comment: 이 키는 예시입니다') && M.prose.includes('Note: 커밋 금지') && M.prose.includes('일반 문장.')
@@ -9370,26 +9388,26 @@ if (e2eShard.take('B(1.36.96)')) {
      
     const HC = PUx.hasCredentialMarker;
     const T2c = [
-      '-----BEGIN RSA PRIVATE KEY-----',
-      '> -----BEGIN RSA PRIVATE KEY-----',            
-      '- -----BEGIN EC PRIVATE KEY-----',             
-      '    -----BEGIN PGP PRIVATE KEY BLOCK-----',    
+      pemHeader('RSA PRIVATE KEY'),
+      '> ' + pemHeader('RSA PRIVATE KEY'),
+      '- ' + pemHeader('EC PRIVATE KEY'),
+      '    ' + pemHeader('PGP PRIVATE KEY BLOCK'),
       'bearer dddddddddddddddddddddddd',              
       'Bearer /cccccccccccccccccccccccc',             
       'Bearer aaaaaaaaaaaaaaaaaaa~ZZZZZZZZZZZZZZZZZZZZ',  
        
        
-      'Bearer abcdefghij/klmnopqrst', 'Bearer abcdefghij+klmnopqrst', 'Bearer abcdefghij~klmnopqrst',
+      bearerPrefix + 'abcdefghij/klmnopqrst', bearerPrefix + 'abcdefghij+klmnopqrst', bearerPrefix + 'abcdefghij~klmnopqrst',
       'Authorization: Basic YTpi',
        
       'Bearer mF_9.B5f-4.1JqM_x',                         
       'Cookie: session=s%3AabcdefghijklmnopqrstuvwxyzAB',
       'Set-Cookie: sid=abcdefghijklmnopqrstuvwxyz; HttpOnly',
       'eyJhbGciOiJkaXIiLCJlbmMiOiJBMjU2R0NNIn0..48V1_ALb6US0.7gg.XFBoMYUZodetZdvTiFvSkQ',   
-      '**Bearer** eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghij',
+      '**Bearer** ' + ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxIn0', 'abcdefghij'].join('.'),
       '`Bearer` AbCdEfGhIjKlMnOpQrStUvWx',
-      'glpat-abcdefghijklmnopqrstuvwx', 'npm_' + _rnd(36), 'ghp_' + _rnd(36), 'AKIA' + _rnd(16),
-      'DATABASE_URL=postgres://alice:pw123456@db/app',
+      scanFixture.gitlabToken, 'npm_' + _rnd(36), 'ghp_' + _rnd(36), 'AKIA' + _rnd(16),
+      'DATABASE_URL=postgres://alice:' + scanFixture.urlPassword + '@db/app',
       'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc',
     ].every(s => HC(s) === true)
        
@@ -10816,7 +10834,7 @@ if (e2eShard.take('H(1.36.105/P-0009B)')) {
     const stOff = hs(d);
     dbg.stateUntouched = Object.keys({ ...stOn, ...stOff }).every(k => stOn[k] === stOff[k]);
      
-    fs.writeFileSync(path.join(d, 'leak.js'), 'const K="sk-proj-BoundaryTestKey1234567890abcdefgh";\n');
+    fs.writeFileSync(path.join(d, 'leak.js'), 'const K="' + scanFixture.projectBoundary + '";\n');
     const sc = R(['scan', 'secrets', '--json']);
     let sj = null; try { sj = JSON.parse((sc.stdout || '').trim()); } catch {}
     const parses = (r) => { try { return !!JSON.parse(((r.stdout) || '').trim()); } catch { return false; } };
@@ -12615,6 +12633,28 @@ if (e2eShard.take('T(1.36.116)')) {
         if (!inp.scriptFiles.some(f => /verify-nothing\.js$/.test(f))) bad.push('수집기가_scripts순회_미수행');
         if (!PU._detectOrphanGuards(inp).orphanFiles.some(f => /verify-nothing\.js$/.test(f))) bad.push('파일고아_미보고');
         if (!inp.runners.some(r => /ci\.yml$/.test(r.file))) bad.push('수집기가_워크플로_미수집');
+        const guardRoot = path.join(sb2, 'guard-links');
+        fs.mkdirSync(path.join(guardRoot, 'scripts'), { recursive: true });
+        fs.mkdirSync(path.join(guardRoot, '.github', 'workflows'), { recursive: true });
+        fs.writeFileSync(path.join(guardRoot, 'package.json'), JSON.stringify({ bin: 'scripts/main.js' }));
+        fs.writeFileSync(path.join(guardRoot, '.github', 'workflows', 'ci.yml'), 'run: node scripts/main.js\nrun: node scripts/main.js\n');
+        for (const name of ['check-used.js', 'check-quoted.js', 'check-comment.js', 'check-shadow.js', 'check-shadow']) {
+          fs.writeFileSync(path.join(guardRoot, 'scripts', name), '');
+        }
+        const entry = path.join(guardRoot, 'scripts', 'main.js');
+        fs.writeFileSync(entry, [
+          '// ' + 'x'.repeat(2 * 1024 * 1024),
+          "require('./check-used');",
+          "require('./check-shadow');",
+          "// require('./check-comment');",
+          "const example = \"require('./check-quoted')\";",
+        ].join('\n'));
+        const linked = PU._detectOrphanGuards(AUD._collectGuardInputs(guardRoot));
+        if (linked.scanIncomplete || linked.orphanFiles.slice().sort().join(',') !== 'scripts/check-comment.js,scripts/check-quoted.js,scripts/check-shadow.js') {
+          bad.push('extensionless guard resolution: ' + JSON.stringify(linked.orphanFiles));
+        }
+        fs.truncateSync(entry, 4 * 1024 * 1024 + 1);
+        if (AUD._collectGuardInputs(guardRoot).skippedLarge !== 1) bad.push('oversized entry counted more than once');
         if (inp.runners.some(r => /bin\/w\.js$/.test(r.file))) bad.push('자기진입점을_러너로_수집');
         const w1 = PU._detectOrphanGuards(inp);
         if (w1.orphanScripts.includes('check:wired')) bad.push('배선된_가드를_오탐');

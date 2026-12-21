@@ -68,14 +68,14 @@ function initProject(name) {
   return root;
 }
 
-function addDoneWork(root) {
+function addDoneWork(root, evidence = 'cross-runtime fixture implemented') {
   let result = run(['task', 'add', 'cross-runtime verification', '--path', root], root);
   check(result.status === 0, `task add failed (exit ${result.status})`, result);
   const tracker = fs.readFileSync(path.join(root, '.leerness', 'progress-tracker.md'), 'utf8');
   const ids = Array.from(tracker.matchAll(/\|\s*(T-\d{4,})\s*\|/g), match => match[1]);
   const id = ids[ids.length - 1];
   check(!!id, 'task id not found after task add');
-  result = run(['task', 'update', id, '--status', 'done', '--evidence', 'cross-runtime fixture implemented', '--path', root], root);
+  result = run(['task', 'update', id, '--status', 'done', '--evidence', evidence, '--path', root], root);
   check(result.status === 0, `task update failed (exit ${result.status})`, result);
   result = run(['session', 'close', '--path', root], root);
   check(result.status === 0, `session close failed (exit ${result.status})`, result);
@@ -92,6 +92,34 @@ function parseJson(result, label) {
 }
 
 try {
+  // Use the real npm CLI here. None of these commands print runner keywords.
+  const npmRoot = initProject('npm-evidence');
+  write(path.join(npmRoot, 'double.js'), 'module.exports = n => n * 2;\n');
+  write(path.join(npmRoot, 'check.js'), "require('node:assert/strict').equal(require('./double')(4), 8);\n");
+  addDoneWork(npmRoot, 'Files: double.js, check.js');
+  function verifyNpm(script, valid) {
+    write(path.join(npmRoot, 'package.json'), JSON.stringify({
+      name: 'evidence-example', version: '1.0.0', scripts: { [script]: 'node check.js' },
+    }));
+    write(path.join(npmRoot, 'double.js'), 'module.exports = n => n * ' + (valid ? 2 : 3) + ';\n');
+    const verified = run(['verify-code', '.'], npmRoot);
+    const expected = valid ? 0 : 1;
+    check(verified.status === expected, script + ' did not propagate the command exit', verified);
+    const gate = run(['gate', '--claims', '--json'], npmRoot);
+    const result = parseJson(gate, script);
+    check(gate.status === expected && result.ok === valid
+      && result.checks.some(step => step.name === 'lazy detect' && step.ok === valid)
+      && result.checks.every(step => step.name === 'lazy detect' || step.ok),
+      script + ' gate disagrees with the latest verify-code result', gate);
+  }
+  verifyNpm('test:smoke', true);
+  verifyNpm('test', true);
+  for (const script of ['test:smoke', 'lint', 'typecheck']) {
+    verifyNpm(script, false);
+    verifyNpm(script, true);
+  }
+  process.stdout.write('PASS npm smoke, lint and typecheck success, failure and recovery through gate --claims\n');
+
   writeRunner('pytest', '- child: exit=1', 0);
   writeRunner('go', 'ok example.test/module 0.01s', 0);
   writeRunner('cargo', 'test result: ok. 2 passed; 0 failed', 0);

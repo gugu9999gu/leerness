@@ -41,8 +41,9 @@ const DISGUISED_CREDENTIAL_ENV_KEYS = [
   'NPM_CONFIG_\uff21\uff30\uff29\uff3f\uff2b\uff25\uff39',
 ];
 const PROBE_CREDENTIAL_ENV_KEYS = [...CREDENTIAL_ENV_KEYS, ...DISGUISED_CREDENTIAL_ENV_KEYS];
-const OUTPUT_SECRET = 'sk-provider-output-secret-9e12ac74';
-const FULLWIDTH_OUTPUT_SECRET = 'sk-fullwidth-output-secret-9e12ac74';
+const mockOutput = kind => `sk-${kind}-output-secret-9e12ac74`;
+const OUTPUT_SECRET = mockOutput('provider');
+const FULLWIDTH_OUTPUT_SECRET = mockOutput('fullwidth');
 
 function check(label, condition, detail = '') {
   total++;

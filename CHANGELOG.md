@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.2 - 2026-12-21
+
+- Completion checks use the latest recorded test run. A failed, interrupted, incomplete or entirely skipped `verify-code` run can no longer inherit an earlier success. A passing run of custom npm scripts counts even without a default test script.
+- `verify-claim` accepts Node.js runtime labels alongside file evidence. Explicit claims for a file named `Node.js` still require that file. On Windows a project file with that name no longer takes the place of a leading `node` command in an authorized test run.
+- Project initialization and migration connect Gemini CLI to the project's `AGENTS.md` through `GEMINI.md`. Run `leerness adapter gemini --dry-run` to preview the two files. Repeated updates preserve existing guidance and avoid duplicate imports.
+- Audits recognize extensionless CommonJS references to local check scripts. The entry point scan reads files up to 4 MiB within its existing 16 MiB total limit and counts an oversized file once.
+- Windows tests allow more time for the installation and managed text suites. Individual command limits and assertions are unchanged.
+
 ## 2.1.1 - 2026-12-08
 
 - Handoff reads stored document excerpts on demand. The default summary points to the original material, and the existing JSON output remains available.

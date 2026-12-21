@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 require('./temp-cleanup').trackTemp(module);  
+const syntheticApiKey = 'sk-review-synthetic-not-real';
 
 const fs = require('fs');
 const os = require('os');
@@ -878,7 +879,7 @@ try {
     LEERNESS_NPM_PROBE_REJECT_CREDENTIAL_ENV: '1',
     LEERNESS_NPM_PROBE_REQUIRE_EMPTY_USERCONFIG: '1',
     LEERNESS_NPM_PROBE_EXPECT_CODE: npmOtpProbe,
-    OPENAI_API_KEY: 'sk-review-synthetic-not-real',
+    OPENAI_API_KEY: syntheticApiKey,
     NPM_CONFIG__AUTH: npmAuthProbe,
     NPM_CONFIG_OTP: npmOtpProbe,
     LEERNESS_NPM_PROBE_PACK_CONTENT: 'prepared-artifact',
@@ -1027,7 +1028,7 @@ try {
   const cleanupFailure = runCli(['release', 'publish', securePublishDir, '--npm-publish'], overrideEnvCaseInsensitive(fakeEnv, {
     LEERNESS_NPM_TOKEN: publishToken,
     LEERNESS_NPM_PROBE_REJECT_CREDENTIAL_ENV: '1',
-    OPENAI_API_KEY: 'sk-review-synthetic-not-real',
+    OPENAI_API_KEY: syntheticApiKey,
     NODE_OPTIONS: `--require=${cleanupPreload.replace(/\\/g, '/')}`,
   }));
   const cleanupCall = readFakeCalls().find(call => call[0] === 'publish');

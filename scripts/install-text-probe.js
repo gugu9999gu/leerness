@@ -3,7 +3,10 @@ require('./temp-cleanup').trackTemp(module);
 const assert = require('assert'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { createHash } = require('crypto');
 if (!process.argv.includes('--worker')) {
-  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-install-text-', 'INSTALL_PROBE_ROOT', 600000);
+  // Windows CI can spend over ten minutes on the sequential installation and
+  // migration fixtures. Each command retains its own 90- or 120-second limit.
+  const suiteTimeout = process.platform === 'win32' ? 1200000 : 600000;
+  require('./temp-cleanup').runIsolatedWorker(__filename, 'leerness-install-text-', 'INSTALL_PROBE_ROOT', suiteTimeout);
   return;
 }
 const arena = process.env.INSTALL_PROBE_ROOT, cli = path.resolve(__dirname, '../bin/leerness.js');

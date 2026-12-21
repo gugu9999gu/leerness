@@ -9,6 +9,7 @@ const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { _evidenceFileClaims, _evidenceQuality } = require('../lib/analyzers');
 
 const cli = path.resolve(__dirname, '..', 'bin', 'leerness.js');
 const gitModule = path.resolve(__dirname, '..', 'lib', 'git.js');
@@ -145,6 +146,73 @@ try {
   assert.deepStrictEqual(verdicts(failedSweep.data.results), verdicts(failedIndividual.map(x =>
     ({ id: x.data.taskId, ok: x.data.ok, reasons: x.data.reasons }))));
   console.log('PASS: failed Git observation preserves single-task verdicts');
+
+  // The same name can describe a runtime and a claimed source file in one row.
+  for (const [text, expected] of [
+    ['Command: Node.js 26.3.0 격리 Windows 전체 E2E (위 record.json 참조).', ['record.json']],
+    ['실행 환경: Node.js. Tests: 1/1 passed.', []],
+    ['런타임: `node.js`', []],
+    ['Node.js (v22.14.0)에서 실행', []],
+    ['Node.js 2/2 passed', ['Node.js']],
+    ['Files:Node.js 26.3.0', ['Node.js']],
+    ['Files: src/a.js, `Node.js` v22', ['src/a.js', 'Node.js']],
+    ['파일: Node.js 22', ['Node.js']],
+    ['Files: ./Node.js, src/Node.js, src\\Node.js', ['Node.js', 'src/Node.js']],
+    ['C:Node.js #Node.js /Node.js', []],
+  ]) assert.deepStrictEqual(_evidenceFileClaims(text).files, expected, text);
+  assert.strictEqual(_evidenceQuality('Node.js 26.3.0. Tests: 1/1 passed.').hasFile, false);
+  assert.strictEqual(_evidenceQuality('~/src/a.js').hasFile, true, 'external references keep their original quality flag');
+  const labels = [
+    'Files: src/a.js. Command: Node.js 26.3.0.',
+    'Runtime: Node.js 26.3.0.',
+    'Files: src/a.js, Node.js. Runtime: Node.js 26.3.0.',
+    'Files: src/a.js, scripts\\Node.js. Runtime: node v26.3.0.',
+    'Windows Node.js v22.14.0에서 확인. Files: src/a.js.',
+    'Files: Node.js. Runtime: node v26.3.0.',
+    'Files: src/a.js, missing.js. Runtime: Node.js.',
+  ];
+  fs.writeFileSync(tracker, header + labels.map((label, i) =>
+    `| T-000${i + 1} | done | label control | ${label} Tests: 1/1 passed. Exit: 0. | none | 2026-12-16 |\n`).join(''), 'utf8');
+  const verify = id => cliRun(['verify-claim', id, '--require-evidence']);
+  const runtime = verify('T-0001');
+  expectExit(runtime.result, 0, 'runtime label next to a real source file');
+  assert.deepStrictEqual(runtime.data.actual.fileChecks, [{ file: 'src/a.js', exists: true }]);
+  assert.strictEqual(runtime.data.evidence.hasFile, true);
+  assert.strictEqual(runtime.data.semanticVerified, false);
+  const only = verify('T-0002');
+  expectExit(only.result, 1, 'a runtime alone is not file evidence');
+  assert.strictEqual(only.data.evidence.hasFile, false);
+  assert.strictEqual(only.data.declared.files, 0);
+  assert(only.data.reasons.includes('evidence-incomplete'));
+  assert(!only.data.reasons.includes('files-missing'));
+  const labeledSweep = cliRun(['verify-claim', '--all', '--require-evidence', '--strict-claims']);
+  expectExit(labeledSweep.result, 1, 'the sweep reports missing evidence and files');
+  assert.strictEqual(labeledSweep.statuses, 1);
+  const checks = labeledSweep.data.results;
+  assert.deepStrictEqual(checks.map(row => row.ok), [true, false, false, false, true, false, false]);
+  assert(checks[1].reasons.includes('unverifiable-claim'));
+  for (const i of [2, 3, 5, 6]) assert(checks[i].reasons.includes('files-missing'), labels[i]);
+  fs.writeFileSync(path.join(root, 'Node.js'), 'function add(a, b) { return a + b; }\n', 'utf8');
+  const actualFile = verify('T-0003');
+  expectExit(actualFile.result, 0, 'a real Node.js file remains verifiable');
+  assert.deepStrictEqual(actualFile.data.actual.fileChecks.map(row => row.file), ['src/a.js', 'Node.js']);
+  assert.strictEqual(verify('T-0002').data.evidence.hasFile, false, 'a file on disk cannot promote a runtime label');
+  console.log('PASS: runtime labels and explicit Node.js paths stay distinct in single and strict sweep checks');
+
+  fs.writeFileSync(path.join(root, 'check.cjs'), [
+    "require('fs').appendFileSync('calls.txt', process.argv[2]);",
+    "require('node:assert/strict').equal(require('./src/a.js')(), process.argv[2]);",
+  ].join('\n'), 'utf8');
+  for (const expected of ['a', 'b', 'a']) {
+    const cmd = 'node check.cjs ' + expected;
+    const run = cliRun(['verify-claim', 'T-0003', '--require-evidence', '--run-tests', '--test-cmd', cmd]);
+    expectExit(run.result, expected === 'a' ? 0 : 1, cmd);
+    assert.strictEqual(run.data.run.cmd, cmd);
+    assert.strictEqual(run.data.run.skipped, false);
+    assert.strictEqual(run.data.reasons.includes('tests-failed'), expected === 'b');
+  }
+  assert.strictEqual(fs.readFileSync(path.join(root, 'calls.txt'), 'utf8'), 'aba');
+  console.log('PASS: a local Node.js file cannot replace the requested node test runner');
 
   fs.writeFileSync(tracker, header, 'utf8');
   const empty = cliRun(['verify-claim', '--all']);

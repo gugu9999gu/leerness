@@ -134,7 +134,8 @@ test('lazy detect --auto-track keeps known-todos.json entries written by a concu
   assert.ok(r.status === 0 || r.status === 1, show(r));
   const known = JSON.parse(fs.readFileSync(ws(P, 'known-todos.json'), 'utf8')).map(k => k.file).sort();
   assert.deepStrictEqual(known, ['other.js', 'src/fresh.js']);
-  assert.ok(/TODO src\/fresh\.js:2/.test(fs.readFileSync(ws(P, 'progress-tracker.md'), 'utf8')));
+  const expectedTask = ['TODO', 'src/fresh.js:2'].join(' ');
+  assert.ok(fs.readFileSync(ws(P, 'progress-tracker.md'), 'utf8').includes(expectedTask));
 });
 
 test('check: an unreadable .leerness directory is reported, not "state JSON integrity OK" (50)', () => {

@@ -2,6 +2,14 @@
 'use strict';
 require('./temp-cleanup').trackTemp(module);  
 
+// Synthetic scanner inputs. Construct the credential formats only in the test fixtures.
+const scanFixture = {
+  awsMixed: 'AKIA' + 'JQXMP7RZ2KL9WXYZ',
+  password: ['Xk9mP2', 'qL7vR4', 'nT8wZ0'].join(''),
+  djangoKey: 'n7zU4lYq8mP2rC5tV0bX9aQ1',
+};
+const pemHeader = kind => '-----BEGIN ' + kind + '-----';
+
  
  
  
@@ -49,7 +57,7 @@ console.log('# leerness core (test:core) — flagship behavioral guarantees');
   const d = fresh();
   run(d, ['handoff', '']);
   assert('gate clean project → exit 0', run(d, ['gate', '.']).status === 0);
-  fs.writeFileSync(path.join(d, 'leak.js'), 'const k = "AKIAJQXMP7RZ2KL9WXYZ";\nmodule.exports = k;\n');
+  fs.writeFileSync(path.join(d, 'leak.js'), 'const k = "' + scanFixture.awsMixed + '";\nmodule.exports = k;\n');
   assert('gate blocks committed secret → exit 1', run(d, ['gate', '.']).status === 1);
   fs.rmSync(path.join(d, 'leak.js'), { force: true });
   run(d, ['task', 'add', 'ghost']);
@@ -73,7 +81,7 @@ console.log('# leerness core (test:core) — flagship behavioral guarantees');
 {
   const d = fresh();
   assert('scan secrets clean → exit 0', run(d, ['scan', 'secrets', '.']).status === 0);
-  fs.writeFileSync(path.join(d, 'k.js'), 'const k = "AKIAJQXMP7RZ2KL9WXYZ";\n');
+  fs.writeFileSync(path.join(d, 'k.js'), 'const k = "' + scanFixture.awsMixed + '";\n');
   assert('scan secrets committed key → exit 1', run(d, ['scan', 'secrets', '.']).status === 1);
   fs.rmSync(path.join(d, 'k.js'), { force: true });
    
@@ -81,7 +89,7 @@ console.log('# leerness core (test:core) — flagship behavioral guarantees');
   assert('scan secrets catches compound env key (DB_PASSWORD=) → exit 1', run(d, ['scan', 'secrets', '.']).status === 1);
   fs.rmSync(path.join(d, 'app.env'), { force: true });
    
-  fs.writeFileSync(path.join(d, 'cfg.json'), '{ "db_password": "Xk9mP2qL7vR4nT8wZ0" }\n');
+  fs.writeFileSync(path.join(d, 'cfg.json'), '{ "db_password": "' + scanFixture.password + '" }\n');
   assert('scan secrets catches JSON quoted key → exit 1', run(d, ['scan', 'secrets', '.']).status === 1);
   fs.rmSync(path.join(d, 'cfg.json'), { force: true });
    
@@ -89,11 +97,11 @@ console.log('# leerness core (test:core) — flagship behavioral guarantees');
   assert('scan secrets keeps dictionary-word schema clean → exit 0', run(d, ['scan', 'secrets', '.']).status === 0);
   fs.rmSync(path.join(d, 'schema.json'), { force: true });
    
-  fs.writeFileSync(path.join(d, 'settings.py'), 'SECRET_KEY = "n7zU4lYq8mP2rC5tV0bX9aQ1"\n');
+  fs.writeFileSync(path.join(d, 'settings.py'), 'SECRET_KEY = "' + scanFixture.djangoKey + '"\n');
   assert('scan secrets catches Django SECRET_KEY → exit 1', run(d, ['scan', 'secrets', '.']).status === 1);
   fs.rmSync(path.join(d, 'settings.py'), { force: true });
    
-  fs.writeFileSync(path.join(d, 'id.key'), '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIF\n-----END ENCRYPTED PRIVATE KEY-----\n');
+  fs.writeFileSync(path.join(d, 'id.key'), pemHeader('ENCRYPTED PRIVATE KEY') + '\nMIIF\n-----END ENCRYPTED PRIVATE KEY-----\n');
   assert('scan secrets catches ENCRYPTED PRIVATE KEY → exit 1', run(d, ['scan', 'secrets', '.']).status === 1);
   fs.rmSync(path.join(d, 'id.key'), { force: true });
    

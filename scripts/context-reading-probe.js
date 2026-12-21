@@ -211,10 +211,58 @@ test('workspace compact also avoids invented rules', () => {
   assert.match(r.stdout, /counts are not rule text/);
 });
 const install = command => [command, '.', '--yes', '--no-setup-agents', '--no-mcp', '--no-auto-roadmap', '--no-official-skills', '--no-banner'];
+test('Gemini project import preserves existing guidance and ignores examples inside fences', () => {
+  const { withGeminiProjectImport } = require('../lib/context-reading-guidance');
+  const header = '---\r\ntitle: project rules\r\n---\r\n';
+  const body = '# Local policy\r\n~~~text\r\n@AGENTS.md\r\n~~~\r\nKeep this exact ending.';
+  const linked = withGeminiProjectImport(header + body);
+  assert.strictEqual(linked, header + '@./AGENTS.md\r\n\r\n' + body);
+  assert.strictEqual(withGeminiProjectImport(linked), linked);
+  const existing = body + '\r\n@AGENTS.md';
+  assert.strictEqual(withGeminiProjectImport(existing), existing);
+  for (const lang of ['en', 'ko']) {
+    for (const opts of [{}, { minimal: true }, { mode: 'minimal' }]) {
+      const files = core.coreFiles(arena, lang, [], opts);
+      assert.strictEqual(files['GEMINI.md'], '@./AGENTS.md\n');
+      assert.ok(files['AGENTS.md'].includes('.leerness/'));
+    }
+  }
+});
+for (const lang of ['en', 'ko']) test('Gemini adapter previews and connects project guidance once: ' + lang, () => {
+  const dir = path.join(arena, (++sequence) + '-gemini');fs.mkdirSync(dir);
+  const f = { dir, lang, file: name => path.join(dir, name) };
+  const agents = f.file('AGENTS.md'), gemini = f.file('GEMINI.md');
+  const header = '---\r\ntitle: 팀 지침\r\n---\r\n';
+  const body = '# Custom policy\r\n@./team.md\r\nKeep this ending.';
+  if (lang === 'ko') {
+    fs.writeFileSync(gemini, header + body);
+    fs.writeFileSync(agents, '# Project\nPreserve custom instructions.\n');
+  }
+  const args = ['adapter', 'gemini', '--json'];
+  const before = fs.readdirSync(dir).map(name => state(f.file(name)));
+  const preview = JSON.parse(call(f, [...args, '--dry-run']).stdout);
+  assert.deepStrictEqual(fs.readdirSync(dir).map(name => state(f.file(name))), before);
+  assert.deepStrictEqual(preview.files, ['AGENTS.md', 'GEMINI.md']);
+  const result = JSON.parse(call(f, args).stdout);
+  assert.deepStrictEqual(result.files.map(row => row.file), preview.files);
+  assert.ok(text(agents).includes('.leerness/'));
+  if (lang === 'ko') assert.ok(text(agents).includes('Preserve custom instructions.'));
+  assert.strictEqual(text(gemini), lang === 'ko' ? header + '@./AGENTS.md\r\n\r\n' + body : '@./AGENTS.md\n');
+  const linked = state(gemini), instructions = text(agents);
+  call(f, args);
+  assert.deepStrictEqual(state(gemini), linked);
+  assert.strictEqual(text(agents), instructions);
+  assert.ok(!fs.existsSync(f.file('.mcp.json')));
+});
 for (const lang of ['en', 'ko']) test('actual init and legacy migration preserve custom rules and state: ' + lang, () => {
   const dir = path.join(arena, (++sequence) + '-install');fs.mkdirSync(dir);
   const f = { dir, lang, file: n => path.join(dir, n) };
   call(f, [...install('init'), '--language', lang]);
+  const gemini = f.file('GEMINI.md');
+  assert.strictEqual(text(gemini), '@./AGENTS.md\n');
+  const customGemini = '\uFEFF# 팀 지침\r\nKeep existing imports.\r\n@./team.md';
+  if (lang === 'en') fs.unlinkSync(gemini);
+  else fs.writeFileSync(gemini, customGemini);
   assert.match(text(f.file('AGENTS.md')), /Context reading scope|컨텍스트 읽기 범위/);
   const note = 'CUSTOM preserve 사용자 원문 e\u0301';
   fs.appendFileSync(f.file('AGENTS.md'), '\n## Custom instructions\n' + note + '\n');
@@ -228,12 +276,16 @@ for (const lang of ['en', 'ko']) test('actual init and legacy migration preserve
   fs.writeFileSync(file, text(file).replace(/\n## (?:Context reading scope|컨텍스트 읽기 범위)\n[\s\S]*?(?=\n## )/, '\n').replace('## Context index (optional reference, not a mandatory full read)', '## Mandatory read order (session start)'));
   fs.writeFileSync(f.file('.leerness/HARNESS_VERSION'), '1.36.188\n');
   call(f, install('migrate'));
+  assert.strictEqual(text(gemini), lang === 'en' ? '@./AGENTS.md\n' :
+    '\uFEFF@./AGENTS.md\r\n\r\n' + customGemini.slice(1));
+  const linkedGemini = state(gemini);
   for (const name of ['AGENTS.md', '.leerness/context-routing.md']) {
     const saved = text(f.file(name));assert.ok(saved.includes(note), name + ': custom content missing');
     assert.match(saved, /Context reading (?:scope|policy)|컨텍스트 읽기 (?:범위|정책)/);
   }
   assert.deepStrictEqual(protectedNames.map(n => state(f.file(n))), before);
   call(f, install('migrate'));
+  assert.deepStrictEqual(state(gemini), linkedGemini);
   for (const name of ['AGENTS.md', '.leerness/context-routing.md']) {
     const saved = text(f.file(name));assert.strictEqual(saved.split(note).length, 2);
     const heading = name === 'AGENTS.md' ? /## (?:Context reading scope|컨텍스트 읽기 범위)/g : /## (?:Context reading policy|컨텍스트 읽기 정책)/g;

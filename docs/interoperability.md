@@ -9,11 +9,13 @@ leerness 는 **에이전트도 에디터도 아닌, 에이전트 위의 운영 �
 | **CLI** | 명령줄 | 모든 에이전트/사람의 기본 진입점 |
 | **MCP** (`leerness mcp serve`) | stdio JSON-RPC | 연결한 서버의 `tools/list` 응답이 현재 프로필에서 제공하는 도구 목록이다. `adapter <tool>`은 지원 도구의 설정에 Leerness 서버를 등록한다. |
 | **`.leerness/` state substrate** | 파일(JSON) | 에이전트 간 인수인계 표준 — Claude Code 가 한 작업을 Codex/Goose 가 이어받음. 오프라인·0-deps |
-| **지침 계층** | AGENTS.md / CLAUDE.md / 전역 조건부(`adapter codex --global`) | 문서를 읽는 에이전트 대상 협조 계층 |
+| **지침 계층** | AGENTS.md / CLAUDE.md / GEMINI.md / 전역 조건부(`adapter codex --global`) | `leerness init .`으로 프로젝트를 초기화하면 Antigravity는 `AGENTS.md`를 직접 읽을 수 있다. 기본 설정의 Gemini CLI는 `GEMINI.md`에서 같은 파일을 불러온다. 지침의 실행 여부는 호스트에 달려 있다. |
 | **로컬 커밋 훅** | `leerness enforce install` | 설치한 pre-commit 훅이 최근 24시간 내의 `handoff --record` 기록을 확인한다. |
 | **PR 병합 검사** | `leerness ci init` | 생성된 워크플로를 커밋하면 PR에서 `leerness gate`가 실행된다. GitHub 브랜치 보호에서 해당 `gate` 작업을 필수로 지정하면 실패 시 병합이 차단된다. |
 
-Leerness 2.1.0의 서버 실행 옵션에 따라 클라이언트에 보이는 도구가 달라진다.
+기존 프로젝트에서는 `leerness adapter gemini --dry-run`으로 변경할 두 파일을 확인한 뒤 `leerness adapter gemini`를 실행한다. 기존 지침을 보존하고 `GEMINI.md`에 `@./AGENTS.md`를 한 번만 연결한다. `leerness migrate .`로도 연결할 수 있다. Gemini 어댑터는 개인 전역 설정과 MCP 서버 설정을 변경하지 않는다.
+
+서버 실행 옵션에 따라 클라이언트에 보이는 도구가 달라진다.
 
 - `leerness mcp serve`는 기본값인 `full`로 104개 도구를 제공한다.
 - `leerness mcp serve --profile core`는 22개 도구를 제공한다.

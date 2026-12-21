@@ -10,7 +10,10 @@ if (!process.argv.includes('--worker')) {
     for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) {
       env[key] = path.join(arena, key.toLowerCase());fs.mkdirSync(env[key], { recursive: true });
     }
-    const r = cp.spawnSync(process.execPath, [__filename, '--worker'], { encoding: 'utf8', timeout: 150000, windowsHide: true, env });
+    // This worker runs the whole matrix of real CLI calls sequentially. Keep
+    // the 30-second deadline on each call even on slower Windows runners.
+    const suiteTimeout = process.platform === 'win32' ? 900000 : 150000;
+    const r = cp.spawnSync(process.execPath, [__filename, '--worker'], { encoding: 'utf8', timeout: suiteTimeout, windowsHide: true, env });
     process.stdout.write(r.stdout || '');process.stderr.write(r.stderr || '');
     if (r.error) process.stderr.write(r.error.message + '\n');
     if (r.status !== 0) process.stderr.write(`Worker exit: ${r.status}; signal: ${r.signal || 'none'}\n`);
